@@ -1,0 +1,215 @@
+{
+  "source_manifest_sha256": "53bb2b0df706e5e15c1c696b9dc859a9f306fc743900d08b6970ccc2d0a729e0",
+  "scope": "Local guided mode. New public data are explicit reformulations, not model calls or a blind evaluation. Prior downloads are replayed separately.",
+  "new_public_data": {
+    "knapsack": {
+      "submitted": 7,
+      "verified": 3,
+      "over_limit": 4
+    },
+    "descriptive_regression": {
+      "submitted": 2,
+      "verified": 2
+    }
+  },
+  "controls": {
+    "frozen_inputs_sha256": "09a32b733ed55eb2c8cc2b4f3bec232ad021f7b9ceeb236132737d6a0bc6cd6b",
+    "prior_receipt_sha256": "4c415ef43dc3a4e3cdd6676283514486f5ffaa16d784cbdc3ede6ba3a9a2a02f",
+    "integer": 36,
+    "regression": 24
+  },
+  "downloads": {
+    "mknap1-1": {
+      "origin": "api",
+      "task_id": "20261214-224526-49727aac",
+      "archive_sha256": "a91f84008c63d80153c45e47dabacd7a4ae81bf81e1d12a50f564090d1786ee2",
+      "guidance_sha256": "437609181a92e123e59fa6cea3abd560e2e3692ab3f9be8e43fe677fc38e2e6c",
+      "files_checked": 25,
+      "edited": false,
+      "objective": "3800",
+      "decisions": {
+        "x1": 0,
+        "x2": 1,
+        "x3": 1,
+        "x4": 0,
+        "x5": 0,
+        "x6": 1
+      },
+      "feasible_count": 28,
+      "optimal_count": 1
+    },
+    "mknap1-2": {
+      "origin": "api",
+      "task_id": "20261214-224527-0ff0e154",
+      "archive_sha256": "965b83563556379097744440c4e51e61af34444bc3042dd53bf078104599cfec",
+      "guidance_sha256": "294711d88a7ea5abc7217c07e7d79636c3ee1167382b8e354044016ad78d154a",
+      "files_checked": 25,
+      "edited": false,
+      "objective": "87061/10",
+      "decisions": {
+        "x1": 0,
+        "x2": 1,
+        "x3": 0,
+        "x4": 1,
+        "x5": 1,
+        "x6": 0,
+        "x7": 0,
+        "x8": 1,
+        "x9": 0,
+        "x10": 1
+      },
+      "feasible_count": 644,
+      "optimal_count": 1
+    },
+    "mknap1-3": {
+      "origin": "api",
+      "task_id": "20261214-224528-b620787b",
+      "archive_sha256": "7cc2a2083dbe3a3d030f40de6e622d57c8462a8971e37ba8a3e390e57983ba54",
+      "guidance_sha256": "d9965c65ee147c7d5100c7cba448c006ed2f6c6ab2c01db0f3d07873f1fb4a95",
+      "files_checked": 25,
+      "edited": false,
+      "objective": "4015",
+      "decisions": {
+        "x1": 1,
+        "x2": 1,
+        "x3": 0,
+        "x4": 1,
+        "x5": 0,
+        "x6": 1,
+        "x7": 1,
+        "x8": 0,
+        "x9": 1,
+        "x10": 1,
+        "x11": 0,
+        "x12": 0,
+        "x13": 0,
+        "x14": 1,
+        "x15": 1
+      },
+      "feasible_count": 22158,
+      "optimal_count": 1
+    },
+    "faithful": {
+      "origin": "api",
+      "task_id": "20261214-224533-9579b1f1",
+      "archive_sha256": "197659e6b501637e166e933e36c466fbea4cadb438c6454bc459ee9fd8ebb552",
+      "guidance_sha256": "91bbf31648fbd7c7f01f2232291c1c3aa3d33cf08ec02ca9fb41095e397222c6",
+      "files_checked": 26,
+      "edited": false,
+      "coefficients": {
+        "intercept": "3214436244485/96026710871",
+        "slope": "1030332172000/96026710871"
+      },
+      "observations": 272,
+      "sse": "906817397530006/96026710871"
+    },
+    "rock": {
+      "origin": "api",
+      "task_id": "20261214-224534-df5b1015",
+      "archive_sha256": "607e4ecd9061aab00d1dc390f21a5081b5c035f561a46cba1bc4a9c35b154600",
+      "guidance_sha256": "d5ae51f3b9d1a2702621555523577f90eabcfc2e3706472945cc4a537ff68d2e",
+      "files_checked": 26,
+      "edited": false,
+      "coefficients": {
+        "intercept": "-7660864102890377/16250068871000",
+        "slope": "7129789064889/16250068871000"
+      },
+      "observations": 48,
+      "sse": "50639022087540154419427/1625006887100000"
+    },
+    "cp_sat": {
+      "origin": "prior_browser",
+      "task_id": "20261214-222031-9986768b",
+      "archive_sha256": "638d6c603c202d060d4c2bd0edf04fd961dc7d25b51a0620b994a5b2a47f7e88",
+      "guidance_sha256": "5cdb91470f5d8fbcd3640b75ee1dfc3a939b1e4f8d536e9c0bcb15aff0563592",
+      "files_checked": 25,
+      "edited": false,
+      "objective": "35",
+      "decisions": {
+        "x": 7,
+        "y": 3,
+        "z": 5
+      },
+      "feasible_count": 307,
+      "optimal_count": 1
+    },
+    "cars": {
+      "origin": "prior_browser",
+      "task_id": "20261214-221959-8ef50d7d",
+      "archive_sha256": "f9601a8b66dbbfa7f39802830b38ff6b079663f8e4b4e2322e2c87b4326821e5",
+      "guidance_sha256": "5f512921042b0acefce852de4f80dfc470fc17c13aaf2d0f9db6c9efb1fe046c",
+      "files_checked": 26,
+      "edited": false,
+      "coefficients": {
+        "intercept": "-301042/17125",
+        "slope": "26937/6850"
+      },
+      "observations": 50,
+      "sse": "194429048/17125"
+    },
+    "original": {
+      "origin": "prior_browser",
+      "task_id": "20261214-184718-f17b9a80",
+      "archive_sha256": "3177613c9203056551b78b07ea839e3fb1abbb84b8e3b83d28ef29770d3535db",
+      "guidance_sha256": "3b91f93d49066ca17522a23752aef5b7916cec835c32622073a6a47c1c8036c8",
+      "files_checked": 25,
+      "edited": false,
+      "objective": "23",
+      "decisions": {
+        "x": 3,
+        "y": 2
+      },
+      "feasible_count": 12,
+      "optimal_count": 1
+    },
+    "revised": {
+      "origin": "prior_browser",
+      "task_id": "20261214-211248-938b341b",
+      "archive_sha256": "74a9a93be30312f866df5076a176a53accd67be9c4fad4a72d38bdb61b8cbe61",
+      "guidance_sha256": "27dc8d2baddca74d9fe144c8250c8e0a970be2b6de196b6eac70e27c55f95a86",
+      "files_checked": 25,
+      "edited": true,
+      "objective": "22",
+      "decisions": {
+        "x": 2,
+        "y": 2
+      },
+      "feasible_count": 9,
+      "optimal_count": 1
+    }
+  },
+  "over_limit": {
+    "mknap1-4": {
+      "task_id": "20261214-224532-3361f31d",
+      "stage": "confirmation",
+      "http_status": 400,
+      "task_status": "pending",
+      "published": false,
+      "reason": "candidate_limit"
+    },
+    "mknap1-5": {
+      "task_id": "20261214-224532-76861edc",
+      "stage": "confirmation",
+      "http_status": 400,
+      "task_status": "pending",
+      "published": false,
+      "reason": "candidate_limit"
+    },
+    "mknap1-6": {
+      "task_id": "20261214-224532-cb092cba",
+      "stage": "confirmation",
+      "http_status": 400,
+      "task_status": "pending",
+      "published": false,
+      "reason": "editor_capacity"
+    },
+    "mknap1-7": {
+      "task_id": "20261214-224532-b581aa68",
+      "stage": "confirmation",
+      "http_status": 400,
+      "task_status": "pending",
+      "published": false,
+      "reason": "editor_capacity"
+    }
+  }
+}

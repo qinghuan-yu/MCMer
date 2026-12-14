@@ -21,3 +21,8 @@ backend/tests/fixtures/independent_samples/**/*.csv text eol=lf
 backend/app/guidance/examples/public_cases/**/*.txt text eol=lf
 backend/app/guidance/examples/public_cases/**/*.csv text eol=lf
 backend/app/guidance/examples/public_cases/**/*.json text eol=lf
+# The offline benchmarks bind original file bytes and separate download digests.
+backend/tests/fixtures/guided_benchmarks/**/*.txt text eol=lf
+backend/tests/fixtures/guided_benchmarks/**/*.csv text eol=lf
+backend/tests/fixtures/guided_benchmarks/**/*.json text eol=lf
+backend/tests/fixtures/guided_benchmarks/**/*.zip binary

@@ -1,0 +1,2875 @@
+{
+  "dataset_sha256": "09a32b733ed55eb2c8cc2b4f3bec232ad021f7b9ceeb236132737d6a0bc6cd6b",
+  "cases": [
+    {
+      "case": "integer-00",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 0,
+          "q_2": 3
+        },
+        "objective": "3",
+        "feasible_count": 14,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c2",
+            "activity": "3",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c3",
+            "activity": "15",
+            "lower": null,
+            "upper": "15",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "-6",
+            "lower": "-7",
+            "upper": null,
+            "lower_slack": "1",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-01",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 4,
+          "b": 5,
+          "c": 0
+        },
+        "objective": "-29",
+        "feasible_count": 7,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "5",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c4",
+            "activity": "-22",
+            "lower": null,
+            "upper": "-7",
+            "lower_slack": null,
+            "upper_slack": "15"
+          },
+          {
+            "label": "c5",
+            "activity": "14",
+            "lower": "6",
+            "upper": null,
+            "lower_slack": "8",
+            "upper_slack": null
+          },
+          {
+            "label": "c6",
+            "activity": "-13",
+            "lower": "-13",
+            "upper": "-13",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-02",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 2,
+          "q_2": 0,
+          "q_3": 1,
+          "q_4": 1
+        },
+        "objective": "9",
+        "feasible_count": 66,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c3",
+            "activity": "1",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c4",
+            "activity": "1",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c5",
+            "activity": "-2",
+            "lower": null,
+            "upper": "-2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c6",
+            "activity": "6",
+            "lower": "4",
+            "upper": null,
+            "lower_slack": "2",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-03",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 5,
+          "b": 0
+        },
+        "objective": "-10",
+        "feasible_count": 2,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "5",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c3",
+            "activity": "15",
+            "lower": null,
+            "upper": "16",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c4",
+            "activity": "25",
+            "lower": "25",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          },
+          {
+            "label": "c5",
+            "activity": "15",
+            "lower": "15",
+            "upper": "15",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-04",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 0,
+          "q_2": 5,
+          "q_3": 4
+        },
+        "objective": "39",
+        "feasible_count": 35,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "-18",
+            "lower": null,
+            "upper": "-11",
+            "lower_slack": null,
+            "upper_slack": "7"
+          },
+          {
+            "label": "c5",
+            "activity": "1",
+            "lower": "-5",
+            "upper": null,
+            "lower_slack": "6",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-05",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 0,
+          "b": 3,
+          "c": 0,
+          "d": 2
+        },
+        "objective": "-5",
+        "feasible_count": 13,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "3",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c4",
+            "activity": "2",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c5",
+            "activity": "-5",
+            "lower": null,
+            "upper": "-2",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c6",
+            "activity": "16",
+            "lower": "14",
+            "upper": null,
+            "lower_slack": "2",
+            "upper_slack": null
+          },
+          {
+            "label": "c7",
+            "activity": "13",
+            "lower": "13",
+            "upper": "13",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-06",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 4,
+          "q_2": 0
+        },
+        "objective": "6/5",
+        "feasible_count": 3,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "4",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c3",
+            "activity": "20",
+            "lower": null,
+            "upper": "20",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "20",
+            "lower": "19",
+            "upper": null,
+            "lower_slack": "1",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-07",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 1,
+          "b": 4,
+          "c": 3
+        },
+        "objective": "-2/5",
+        "feasible_count": 2,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "1",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c2",
+            "activity": "4",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c3",
+            "activity": "3",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "16",
+            "lower": null,
+            "upper": "20",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c5",
+            "activity": "23",
+            "lower": "21",
+            "upper": null,
+            "lower_slack": "2",
+            "upper_slack": null
+          },
+          {
+            "label": "c6",
+            "activity": "-2",
+            "lower": "-2",
+            "upper": "-2",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-08",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 0,
+          "q_2": 2,
+          "q_3": 2,
+          "q_4": 3
+        },
+        "objective": "11/10",
+        "feasible_count": 99,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "3",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c5",
+            "activity": "25",
+            "lower": null,
+            "upper": "25",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c6",
+            "activity": "-17",
+            "lower": "-18",
+            "upper": null,
+            "lower_slack": "1",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-09",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 0,
+          "b": 4
+        },
+        "objective": "-4/5",
+        "feasible_count": 1,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "6"
+          },
+          {
+            "label": "c2",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "-12",
+            "lower": null,
+            "upper": "-9",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c4",
+            "activity": "4",
+            "lower": "1",
+            "upper": null,
+            "lower_slack": "3",
+            "upper_slack": null
+          },
+          {
+            "label": "c5",
+            "activity": "8",
+            "lower": "8",
+            "upper": "8",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-10",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 2,
+          "q_2": 0,
+          "q_3": 0
+        },
+        "objective": "4/5",
+        "feasible_count": 12,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c4",
+            "activity": "4",
+            "lower": null,
+            "upper": "8",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c5",
+            "activity": "4",
+            "lower": "-1",
+            "upper": null,
+            "lower_slack": "5",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-11",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 1,
+          "b": 4,
+          "c": 4,
+          "d": 0
+        },
+        "objective": "-31/10",
+        "feasible_count": 10,
+        "optimal_count": 5,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "1",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c2",
+            "activity": "4",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c3",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "0",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "6"
+          },
+          {
+            "label": "c5",
+            "activity": "-19",
+            "lower": null,
+            "upper": "-19",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c6",
+            "activity": "17",
+            "lower": "15",
+            "upper": null,
+            "lower_slack": "2",
+            "upper_slack": null
+          },
+          {
+            "label": "c7",
+            "activity": "11",
+            "lower": "11",
+            "upper": "11",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-12",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 1,
+          "q_2": 1
+        },
+        "objective": "3/100",
+        "feasible_count": 7,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "1",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "1",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c3",
+            "activity": "1",
+            "lower": null,
+            "upper": "1",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "0",
+            "lower": "-4",
+            "upper": null,
+            "lower_slack": "4",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-13",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 4,
+          "b": 0,
+          "c": 3
+        },
+        "objective": "-31/100",
+        "feasible_count": 4,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "4",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c3",
+            "activity": "3",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c4",
+            "activity": "1",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c5",
+            "activity": "19",
+            "lower": "6",
+            "upper": null,
+            "lower_slack": "13",
+            "upper_slack": null
+          },
+          {
+            "label": "c6",
+            "activity": "5",
+            "lower": "5",
+            "upper": "5",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-14",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 3,
+          "q_2": 1,
+          "q_3": 0,
+          "q_4": 4
+        },
+        "objective": "-3/20",
+        "feasible_count": 12,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "3",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "1",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c4",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c5",
+            "activity": "-8",
+            "lower": null,
+            "upper": "-7",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c6",
+            "activity": "4",
+            "lower": "4",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-15",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 0,
+          "b": 5
+        },
+        "objective": "-1/20",
+        "feasible_count": 1,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "10",
+            "lower": null,
+            "upper": "12",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c4",
+            "activity": "15",
+            "lower": "15",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          },
+          {
+            "label": "c5",
+            "activity": "15",
+            "lower": "15",
+            "upper": "15",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-16",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 2,
+          "q_2": 0,
+          "q_3": 4
+        },
+        "objective": "3/25",
+        "feasible_count": 43,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c3",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "-8",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "10"
+          },
+          {
+            "label": "c5",
+            "activity": "6",
+            "lower": "6",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-17",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 6,
+          "b": 2,
+          "c": 0,
+          "d": 3
+        },
+        "objective": "-1/20",
+        "feasible_count": 6,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "6",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "6"
+          },
+          {
+            "label": "c4",
+            "activity": "3",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c5",
+            "activity": "-7",
+            "lower": null,
+            "upper": "-5",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c6",
+            "activity": "17",
+            "lower": "14",
+            "upper": null,
+            "lower_slack": "3",
+            "upper_slack": null
+          },
+          {
+            "label": "c7",
+            "activity": "-1",
+            "lower": "-1",
+            "upper": "-1",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-18",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 3,
+          "q_2": 0
+        },
+        "objective": "3/1000000000",
+        "feasible_count": 7,
+        "optimal_count": 2,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "3",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "6"
+          },
+          {
+            "label": "c3",
+            "activity": "-6",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "12"
+          },
+          {
+            "label": "c4",
+            "activity": "-3",
+            "lower": "-3",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-19",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 1,
+          "b": 2,
+          "c": 5
+        },
+        "objective": "11/1000000000",
+        "feasible_count": 2,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "1",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "2",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c3",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "15",
+            "lower": null,
+            "upper": "18",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c5",
+            "activity": "0",
+            "lower": "0",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          },
+          {
+            "label": "c6",
+            "activity": "-15",
+            "lower": "-15",
+            "upper": "-15",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-20",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 0,
+          "q_2": 4,
+          "q_3": 6,
+          "q_4": 3
+        },
+        "objective": "43/1000000000",
+        "feasible_count": 104,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c2",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "6",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "3",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c5",
+            "activity": "7",
+            "lower": null,
+            "upper": "30",
+            "lower_slack": null,
+            "upper_slack": "23"
+          },
+          {
+            "label": "c6",
+            "activity": "25",
+            "lower": "22",
+            "upper": null,
+            "lower_slack": "3",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-21",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 3,
+          "b": 2
+        },
+        "objective": "-1/1000000000",
+        "feasible_count": 1,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "3",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "11",
+            "lower": null,
+            "upper": "14",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c4",
+            "activity": "13",
+            "lower": "13",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          },
+          {
+            "label": "c5",
+            "activity": "19",
+            "lower": "19",
+            "upper": "19",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-22",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 5,
+          "q_2": 1,
+          "q_3": 5
+        },
+        "objective": "9/200000000",
+        "feasible_count": 92,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "1",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c3",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "-17",
+            "lower": null,
+            "upper": "-16",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c5",
+            "activity": "15",
+            "lower": "10",
+            "upper": null,
+            "lower_slack": "5",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-23",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 1,
+          "b": 0,
+          "c": 2,
+          "d": 2
+        },
+        "objective": "-3/250000000",
+        "feasible_count": 9,
+        "optimal_count": 2,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "1",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c3",
+            "activity": "2",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c4",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c5",
+            "activity": "1",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c6",
+            "activity": "-6",
+            "lower": "-8",
+            "upper": null,
+            "lower_slack": "2",
+            "upper_slack": null
+          },
+          {
+            "label": "c7",
+            "activity": "-2",
+            "lower": "-2",
+            "upper": "-2",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-24",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 1,
+          "q_2": 1
+        },
+        "objective": "-3/1000",
+        "feasible_count": 2,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "1",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c2",
+            "activity": "1",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c3",
+            "activity": "2",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c4",
+            "activity": "4",
+            "lower": "4",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-25",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 2,
+          "b": 0,
+          "c": 3
+        },
+        "objective": "-7/1000",
+        "feasible_count": 2,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "2",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c3",
+            "activity": "3",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "-15",
+            "lower": null,
+            "upper": "-5",
+            "lower_slack": null,
+            "upper_slack": "10"
+          },
+          {
+            "label": "c5",
+            "activity": "-1",
+            "lower": "-3",
+            "upper": null,
+            "lower_slack": "2",
+            "upper_slack": null
+          },
+          {
+            "label": "c6",
+            "activity": "1",
+            "lower": "1",
+            "upper": "1",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-26",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 5,
+          "q_2": 5,
+          "q_3": 1,
+          "q_4": 4
+        },
+        "objective": "9/1000",
+        "feasible_count": 25,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "5",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "1",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c4",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c5",
+            "activity": "6",
+            "lower": null,
+            "upper": "9",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c6",
+            "activity": "31",
+            "lower": "31",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-27",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 4,
+          "b": 2
+        },
+        "objective": "-3/500",
+        "feasible_count": 1,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "2",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c3",
+            "activity": "26",
+            "lower": null,
+            "upper": "29",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c4",
+            "activity": "24",
+            "lower": "23",
+            "upper": null,
+            "lower_slack": "1",
+            "upper_slack": null
+          },
+          {
+            "label": "c5",
+            "activity": "14",
+            "lower": "14",
+            "upper": "14",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-28",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 0,
+          "q_2": 5,
+          "q_3": 0
+        },
+        "objective": "7/200",
+        "feasible_count": 56,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c2",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c4",
+            "activity": "-10",
+            "lower": null,
+            "upper": "0",
+            "lower_slack": null,
+            "upper_slack": "10"
+          },
+          {
+            "label": "c5",
+            "activity": "25",
+            "lower": "15",
+            "upper": null,
+            "lower_slack": "10",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-29",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 2,
+          "b": 4,
+          "c": 0,
+          "d": 0
+        },
+        "objective": "1/50",
+        "feasible_count": 1,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "2",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c2",
+            "activity": "4",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c4",
+            "activity": "0",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c5",
+            "activity": "30",
+            "lower": null,
+            "upper": "31",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c6",
+            "activity": "14",
+            "lower": "12",
+            "upper": null,
+            "lower_slack": "2",
+            "upper_slack": null
+          },
+          {
+            "label": "c7",
+            "activity": "-18",
+            "lower": "-18",
+            "upper": "-18",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-30",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 0,
+          "q_2": 0
+        },
+        "objective": "0",
+        "feasible_count": 7,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "0",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c2",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "0",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "0",
+            "lower": "-8",
+            "upper": null,
+            "lower_slack": "8",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-31",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 1,
+          "b": 2,
+          "c": 0
+        },
+        "objective": "1/5000000000",
+        "feasible_count": 3,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "1",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "4"
+          },
+          {
+            "label": "c2",
+            "activity": "2",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "6"
+          },
+          {
+            "label": "c4",
+            "activity": "5",
+            "lower": null,
+            "upper": "7",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c5",
+            "activity": "4",
+            "lower": "1",
+            "upper": null,
+            "lower_slack": "3",
+            "upper_slack": null
+          },
+          {
+            "label": "c6",
+            "activity": "11",
+            "lower": "11",
+            "upper": "11",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-32",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 2,
+          "q_2": 1,
+          "q_3": 0,
+          "q_4": 5
+        },
+        "objective": "-1/5000000000",
+        "feasible_count": 7,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "2",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "1",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c3",
+            "activity": "0",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c4",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c5",
+            "activity": "-4",
+            "lower": null,
+            "upper": "-1",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c6",
+            "activity": "14",
+            "lower": "14",
+            "upper": null,
+            "lower_slack": "0",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-33",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 3,
+          "b": 2
+        },
+        "objective": "-11/5000000000",
+        "feasible_count": 1,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "3",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "1"
+          },
+          {
+            "label": "c2",
+            "activity": "2",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "2"
+          },
+          {
+            "label": "c3",
+            "activity": "-7",
+            "lower": null,
+            "upper": "-7",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "-11",
+            "lower": "-14",
+            "upper": null,
+            "lower_slack": "3",
+            "upper_slack": null
+          },
+          {
+            "label": "c5",
+            "activity": "4",
+            "lower": "4",
+            "upper": "4",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-34",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "q_1": 2,
+          "q_2": 3,
+          "q_3": 5
+        },
+        "objective": "23/5000000000",
+        "feasible_count": 53,
+        "optimal_count": 1,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "2",
+            "lower": null,
+            "upper": "2",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "3",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c3",
+            "activity": "5",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c4",
+            "activity": "27",
+            "lower": null,
+            "upper": "27",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c5",
+            "activity": "-2",
+            "lower": "-5",
+            "upper": null,
+            "lower_slack": "3",
+            "upper_slack": null
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "integer-35",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "a": 3,
+          "b": 1,
+          "c": 1,
+          "d": 0
+        },
+        "objective": "-3/5000000000",
+        "feasible_count": 13,
+        "optimal_count": 2,
+        "constraints": [
+          {
+            "label": "c1",
+            "activity": "3",
+            "lower": null,
+            "upper": "3",
+            "lower_slack": null,
+            "upper_slack": "0"
+          },
+          {
+            "label": "c2",
+            "activity": "1",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c3",
+            "activity": "1",
+            "lower": null,
+            "upper": "4",
+            "lower_slack": null,
+            "upper_slack": "3"
+          },
+          {
+            "label": "c4",
+            "activity": "0",
+            "lower": null,
+            "upper": "5",
+            "lower_slack": null,
+            "upper_slack": "5"
+          },
+          {
+            "label": "c5",
+            "activity": "0",
+            "lower": null,
+            "upper": "6",
+            "lower_slack": null,
+            "upper_slack": "6"
+          },
+          {
+            "label": "c6",
+            "activity": "15",
+            "lower": "14",
+            "upper": null,
+            "lower_slack": "1",
+            "upper_slack": null
+          },
+          {
+            "label": "c7",
+            "activity": "7",
+            "lower": "7",
+            "upper": "7",
+            "lower_slack": "0",
+            "upper_slack": "0"
+          }
+        ]
+      },
+      "files": 25
+    },
+    {
+      "case": "line-00",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-3",
+          "slope": "0"
+        },
+        "observations": 2,
+        "normal_equations": {
+          "determinant": "1",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "0"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-01",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-45",
+          "slope": "91/10"
+        },
+        "observations": 5,
+        "normal_equations": {
+          "determinant": "50",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "191859/10"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-02",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-34521",
+          "slope": "69/10"
+        },
+        "observations": 11,
+        "normal_equations": {
+          "determinant": "1210",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "576769/10"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-03",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-19115/2907",
+          "slope": "2330/969"
+        },
+        "observations": 18,
+        "normal_equations": {
+          "determinant": "8721",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "169843862/2907"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-04",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-712/31",
+          "slope": "-517/496"
+        },
+        "observations": 31,
+        "normal_equations": {
+          "determinant": "76880",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "58729635/496"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-05",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "42516/20825",
+          "slope": "-3266/20825"
+        },
+        "observations": 50,
+        "normal_equations": {
+          "determinant": "520625",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "4649455628/20825"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-06",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-12962518/8103",
+          "slope": "2585/8103"
+        },
+        "observations": 73,
+        "normal_equations": {
+          "determinant": "2366076",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "2560583420/8103"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-07",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-3",
+          "slope": "0"
+        },
+        "observations": 120,
+        "normal_equations": {
+          "determinant": "17278800",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "0"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-08",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-32",
+          "slope": "-32"
+        },
+        "observations": 2,
+        "normal_equations": {
+          "determinant": "1",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "0"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-09",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-58/5",
+          "slope": "101/10"
+        },
+        "observations": 5,
+        "normal_equations": {
+          "determinant": "50",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "204931/10"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-10",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-106736/11",
+          "slope": "213/110"
+        },
+        "observations": 11,
+        "normal_equations": {
+          "determinant": "1210",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "6005811/110"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-11",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-9619/2907",
+          "slope": "-1783/969"
+        },
+        "observations": 18,
+        "normal_equations": {
+          "determinant": "8721",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "201797780/2907"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-12",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-565/31",
+          "slope": "-4199/2480"
+        },
+        "observations": 31,
+        "normal_equations": {
+          "determinant": "76880",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "320842319/2480"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-13",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "59981/4165",
+          "slope": "-19942/20825"
+        },
+        "observations": 50,
+        "normal_equations": {
+          "determinant": "520625",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "2783366624/20825"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-14",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-3",
+          "slope": "0"
+        },
+        "observations": 73,
+        "normal_equations": {
+          "determinant": "2366076",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "0"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-15",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-81373/39270",
+          "slope": "293/13090"
+        },
+        "observations": 120,
+        "normal_equations": {
+          "determinant": "17278800",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "846713009/1785"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-16",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "66",
+          "slope": "84"
+        },
+        "observations": 2,
+        "normal_equations": {
+          "determinant": "1",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "0"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-17",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-8",
+          "slope": "43/10"
+        },
+        "observations": 5,
+        "normal_equations": {
+          "determinant": "50",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "329851/10"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-18",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-688067/11",
+          "slope": "688/55"
+        },
+        "observations": 11,
+        "normal_equations": {
+          "determinant": "1210",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "202732/5"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-19",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-3082/323",
+          "slope": "1211/969"
+        },
+        "observations": 18,
+        "normal_equations": {
+          "determinant": "8721",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "32891524/969"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-20",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-512/31",
+          "slope": "-263/248"
+        },
+        "observations": 31,
+        "normal_equations": {
+          "determinant": "76880",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "12045691/124"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-21",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-3",
+          "slope": "0"
+        },
+        "observations": 50,
+        "normal_equations": {
+          "determinant": "520625",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "0"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-22",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "2525247/2701",
+          "slope": "-510/2701"
+        },
+        "observations": 73,
+        "normal_equations": {
+          "determinant": "2366076",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "853868360/2701"
+        }
+      },
+      "files": 26
+    },
+    {
+      "case": "line-23",
+      "passed": true,
+      "status": "completed",
+      "proof": {
+        "subproblem_id": "confirmed",
+        "node_id": "estimate",
+        "operator_id": "regression.basis_least_squares",
+        "coefficients": {
+          "intercept": "-791783/172788",
+          "slope": "-42657/287980"
+        },
+        "observations": 120,
+        "normal_equations": {
+          "determinant": "17278800",
+          "sum_residuals": "0",
+          "sum_x_residuals": "0",
+          "sse": "400054942247/863940"
+        }
+      },
+      "files": 26
+    }
+  ],
+  "passed": 60,
+  "total": 60
+}

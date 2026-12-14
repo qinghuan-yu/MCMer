@@ -1,0 +1,138 @@
+{
+  "tested_commit": "e092a773861166e7d7adc43e964b6bbf5ca8b6ac",
+  "description": "Local model proposals, accepted without editing. Public instances rendered as explicit constraints and descriptive OLS questions. Reference values never enter the submitted question or attachment.",
+  "or_library": {
+    "source": "C. C. Petersen (1967), Computational experience with variants of the Balas algorithm applied to the selection of R&D projects. Management Science 13(9), 736-750. OR-Library, J. E. Beasley.",
+    "format": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/mknapinfo.html",
+    "url": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/mknap1.txt",
+    "sha256": "727c5f90b6acafa0896ce4b5b5559e2995303b735ee083a07e9b724738fac283",
+    "transformation": "The six single-space separator lines are stored as empty lines. All seven instances retained in file order. Binary decisions become nonnegative integers with upper bound 1. Zero terms omitted. Published objective omitted from input.",
+    "verification": "Independent binary enumeration for cases 1-3, exact agreement with published objective, feasible point count and all optimal choices. Cases 4-7 exceed capacity and must not publish."
+  },
+  "r_datasets": {
+    "faithful": {
+      "source": "Old Faithful eruption times and waits in minutes. W. Härdle.",
+      "documentation": "https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/faithful.html",
+      "url": "https://github.com/vincentarelbundock/Rdatasets/blob/1dcc2bf5f955cc1224a3e1307256e1fe86b68dae/csv/datasets/faithful.csv",
+      "git_blob_sha1": "7097a2ae19e1adb5433c82f3e5e823d668bbeaf0",
+      "sha256": "5043db1e2c51c8e8fd67e0868c768ae589770cc76ad0ac0c5b7afd1fca31fc57",
+      "transformation": "Unmodified CSV. All rows in the original order, descriptive fit with intercept. Row numbers are not predictors.",
+      "verification": "Independent pairwise differences using rational arithmetic. Verify both coefficients and the residual sum of squares. No externally certified regression parameters."
+    },
+    "rock": {
+      "source": "Petroleum rock samples from BP Research. Image analysis by Ronit Katz, University of Oxford.",
+      "documentation": "https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/rock.html",
+      "url": "https://github.com/vincentarelbundock/Rdatasets/blob/1dcc2bf5f955cc1224a3e1307256e1fe86b68dae/csv/datasets/rock.csv",
+      "git_blob_sha1": "c2d329f83cd604c11a5555a956122b2041b0bdd7",
+      "sha256": "6dfbd52bc247177469e716fdc8395e43f0f776f5c08f88ad275d3993f25da2fd",
+      "transformation": "Unmodified CSV. All rows in the original order, descriptive fit with intercept. Row numbers are not predictors.",
+      "verification": "Independent pairwise differences using rational arithmetic. Verify both coefficients and the residual sum of squares. No externally certified regression parameters."
+    }
+  },
+  "references": {
+    "mknap1-1": {
+      "items": 6,
+      "resources": 10,
+      "official": "3800",
+      "binary_vectors": 64,
+      "feasible": 28,
+      "optimal_items": [
+        [
+          2,
+          3,
+          6
+        ]
+      ]
+    },
+    "mknap1-2": {
+      "items": 10,
+      "resources": 10,
+      "official": "8706.1",
+      "binary_vectors": 1024,
+      "feasible": 644,
+      "optimal_items": [
+        [
+          2,
+          4,
+          5,
+          8,
+          10
+        ]
+      ]
+    },
+    "mknap1-3": {
+      "items": 15,
+      "resources": 10,
+      "official": "4015",
+      "binary_vectors": 32768,
+      "feasible": 22158,
+      "optimal_items": [
+        [
+          1,
+          2,
+          4,
+          6,
+          7,
+          9,
+          10,
+          14,
+          15
+        ]
+      ]
+    },
+    "mknap1-4": {
+      "items": 20,
+      "resources": 10,
+      "official": "6120",
+      "binary_vectors": 1048576
+    },
+    "mknap1-5": {
+      "items": 28,
+      "resources": 10,
+      "official": "12400",
+      "binary_vectors": 268435456
+    },
+    "mknap1-6": {
+      "items": 39,
+      "resources": 5,
+      "official": "10618",
+      "binary_vectors": 549755813888
+    },
+    "mknap1-7": {
+      "items": 50,
+      "resources": 5,
+      "official": "16537",
+      "binary_vectors": 1125899906842624
+    },
+    "faithful": {
+      "x": "eruptions",
+      "y": "waiting",
+      "n": 272,
+      "slope": "1030332172000/96026710871",
+      "intercept": "3214436244485/96026710871",
+      "sse": "906817397530006/96026710871"
+    },
+    "rock": {
+      "x": "area",
+      "y": "peri",
+      "n": 48,
+      "slope": "7129789064889/16250068871000",
+      "intercept": "-7660864102890377/16250068871000",
+      "sse": "50639022087540154419427/1625006887100000"
+    }
+  },
+  "input_sha256": {
+    "mknap1.txt": "1e469c3ce6131f47bef6bd0af19e48d0f25bbe71c4eec76aa8cab43a24e01278",
+    "inputs/faithful.csv": "5043db1e2c51c8e8fd67e0868c768ae589770cc76ad0ac0c5b7afd1fca31fc57",
+    "inputs/rock.csv": "6dfbd52bc247177469e716fdc8395e43f0f776f5c08f88ad275d3993f25da2fd",
+    "inputs/faithful.txt": "49e4a37f7e52c2646f7ffc644b33bb429484bec83547df9821244933f78535ad",
+    "inputs/rock.txt": "db9dcfd13ebf2f0365ded58832b7840bc8b1abfa3f19b5e640f7b180706238b2",
+    "inputs/mknap1-1.txt": "6ea33581876e6e91bc9126c58aa52053595a074f32577af0651e48ed970c2f52",
+    "inputs/mknap1-2.txt": "49aa4ea512f23205ab5b92c2f22753caa31bd8705b71d25adf16357623e5d1a7",
+    "inputs/mknap1-3.txt": "6fb2da3b8f90634220e85e63ef1d209371159ebc92cf8189c70326771bf015f8",
+    "inputs/mknap1-4.txt": "2fc32f66207154ec678b7ab496156e44277256bfca2e64915376b3bdb4c904a2",
+    "inputs/mknap1-5.txt": "91e63edaa78f69bead71ab6b58acb7ee9ee398387053eaddd7d4024a3a145e80",
+    "inputs/mknap1-6.txt": "938bbf453540eae9c163d51d0a10ff9ecf6cee0692f6cd4e22438b412f3dcc2b",
+    "inputs/mknap1-7.txt": "d8ab5493757f4c59afbf8c13afb99873c02e4e6b8c869ca62e409f4fab138b7a"
+  }
+}
