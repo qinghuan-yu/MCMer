@@ -113,5 +113,9 @@ def test_integer_optimum_matches_exhaustive_enumeration(tmp_path, monkeypatch):
     # 非负性和后两条约束分别给出 x <= 4、y <= 4，下面覆盖整个整数域。
     feasible = [(i, j) for i, j in product(range(5), repeat=2) if -i + j <= 1 and 3*i + 2*j <= 12 and 2*i + 3*j <= 12]
     assert (x, y) in feasible and solution["objective_value"] == y == max(j for i, j in feasible)
+    text = markdown.decode("utf-8")
+    assert "枚举 25 个候选点，11 个可行点，最优解共 2 个" in text
+    assert "全部最优解 (x, y) 为 (1, 2)、(2, 2)" in text
+    assert "唯一最优解" not in text
     for key, value in (("x", x), ("y", y), ("objective_value", y)):
         assert f"| {key} | {value} |" in markdown.decode("utf-8")

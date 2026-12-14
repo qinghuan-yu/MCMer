@@ -1,0 +1,19 @@
+{
+  "convention": "L 左，R 右，F 正，B 后，D 底，U 顶，按加工顺序。水平刀不重置垂直方向。",
+  "permutations": 720,
+  "points": [
+    {"r": "1", "e": "0", "cost": "374", "orders": ["DFLUBR", "DFULBR"]},
+    {"r": "3/2", "e": "0", "cost": "875/2", "orders": ["FDLBUR", "FLDBUR"]},
+    {"r": "8", "e": "0", "cost": "1081/2", "orders": ["FLBDRU"], "best_greedy": "1085/2"}
+  ],
+  "interval": {
+    "r": "3/2",
+    "range": ["2", "15"],
+    "best_intercept_by_switches": {"1": "885/2", "2": "913/2", "3": "875/2"},
+    "breakpoint": "5/2",
+    "before": ["FDLBUR", "FLDBUR"],
+    "at": ["FDLBUR", "FDBLUR", "FLDBUR"],
+    "after": ["FDBLUR"]
+  },
+  "zero_switch_rule": "按移除厚度除以对应单位面积费用降序，要求相邻交换论证。"
+}

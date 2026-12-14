@@ -93,6 +93,19 @@ export function guidanceResultTitle(
   return '三层验证通过'
 }
 
+function coverageReason(reason: unknown): string {
+  const text = String(reason)
+  const blocked = /^upstream subproblems are blocked: (.+?)(?: Full diagnostic: \S+\.)?$/.exec(text)
+  return blocked ? `依赖的子问题 ${blocked[1].split(/,\s*/).join('、')} 尚未完成。` : text
+}
+
+function recoveryAction(action: unknown): string {
+  const text = String(action)
+  return text === "Regenerate this subproblem's Model IR from its locked facts and available evidence, then submit it for review again."
+    ? '请补齐缺失条件或修订题面，再重新建模并审核。'
+    : text
+}
+
 export function normalizeCapabilityCoverage(
   payload?: SubproblemCapabilityPayload[] | null,
 ): SubproblemCapabilityView[] {
@@ -112,8 +125,8 @@ export function normalizeCapabilityCoverage(
       modelFamilies: Array.isArray(item?.model_families) ? item.model_families.map(String) : [],
       requiredOperators: Array.isArray(item?.required_operators) ? item.required_operators.map(String) : [],
       missingOperators: Array.isArray(item?.missing_operators) ? item.missing_operators.map(String) : [],
-      blockingReasons: Array.isArray(item?.blocking_reasons) ? item.blocking_reasons.map(String) : [],
-      recoveryActions: Array.isArray(item?.recovery_actions) ? item.recovery_actions.map(String) : [],
+      blockingReasons: Array.isArray(item?.blocking_reasons) ? item.blocking_reasons.map(coverageReason) : [],
+      recoveryActions: Array.isArray(item?.recovery_actions) ? item.recovery_actions.map(recoveryAction) : [],
     }
   })
 }

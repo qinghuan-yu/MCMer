@@ -22,6 +22,7 @@ from app.guidance.model_ir import (
     SolvableModelIR,
     declared_artifact_ids,
 )
+from app.guidance.model_ir_compiler import file_input_errors, file_input_paths, output_variable_mismatch
 from app.guidance.model_ir_drafts import (
     FormulationContext,
     IndexedLinearFormulationDraft,
@@ -78,6 +79,7 @@ def _validate_generation_draft_slice(
     expected_id: str,
     registry: OperatorRegistry,
     problem_spec: ProblemSpec,
+    evidence_profile: Mapping[str, Any] | None = None,
 ) -> FactCoverage:
     identifiers = [item.subproblem_id for item in draft.subproblems]
     if identifiers != [expected_id]:
@@ -115,15 +117,24 @@ def _validate_generation_draft_slice(
         variables=subproblem.variables, final_answers=subproblem.final_answers,
         operator_outputs=[output for invocation in subproblem.operators for output in invocation.outputs],
     )
+    variables = {v.id: v for v in subproblem.variables}
+    files = file_input_paths(evidence_profile, subproblem.data)
+    problems = []
     for invocation in subproblem.operators:
         definition = registry.get(invocation.operator_id)
         definition.validate_call(inputs=invocation.inputs, parameters=invocation.parameters, outputs=invocation.outputs)
+        for alias, port in zip(invocation.outputs, definition.outputs.values(), strict=True):
+            if mismatch := output_variable_mismatch(variables.get(alias), port):
+                problems.append(mismatch)
+        problems.extend(file_input_errors(invocation.node_id, definition, invocation.inputs, files).values())
         undeclared = set(invocation.outputs) - declared_outputs
         if undeclared:
             raise ValueError(
                 f"operator output is not declared by Model IR: {sorted(undeclared)!r}; "
                 "outputs must use declared artifact aliases, not registered port names"
             )
+    if problems:
+        raise ValueError("; ".join(problems[:6]))
     operator_ids = {item.operator_id for item in subproblem.operators}
     if "indexed_linear_model" in components:
         operator_ids.add("optimization.milp")

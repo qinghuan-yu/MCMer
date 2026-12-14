@@ -29,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY backend/ ./
 COPY --from=math-harness /usr/local/bin/node /usr/local/bin/node
 COPY --from=math-harness /harness/node_modules /app/dsh/node_modules
-RUN python -m pip install --upgrade pip && pip install .
+RUN python -m pip install --upgrade pip && python -m pip install --constraint constraints.txt .
 
 # 预创建持久化目录
 RUN mkdir -p /app/project/work_dir /app/.local /app/logs

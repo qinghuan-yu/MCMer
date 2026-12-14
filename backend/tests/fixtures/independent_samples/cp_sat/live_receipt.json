@@ -1,0 +1,250 @@
+{
+  "case_id": "cp_sat",
+  "mode": "live",
+  "case_sha256": "047c142a3627e3052cce0597242a63a25cb083ad7bbddfe73c25b3dd29935168",
+  "limits": {
+    "model": "deepseek-flash",
+    "endpoint": "https://api.deepseek.com",
+    "max_calls": 12,
+    "max_total_tokens": 250000,
+    "max_total_run_seconds": 720,
+    "max_runs": 1,
+    "max_cny": 2
+  },
+  "source_revision": "bd0e1d5c8a3f06369700849fd2be16cb96d5509f",
+  "working_tree_code_sha256": "b6aa4c8d7402cd22d70f9b62bdc70e878cede1187749c3ee09c67f0d13171880",
+  "math_runtime": {
+    "node": "v24.11.1",
+    "package_lock_sha256": "5b73197b1f26fddd488940be80925a0d93c234786953bbd9d1a5a98d47dd2e30",
+    "installed_code_sha256": "69811787ddd63f41bf4ace0433a003480031441ef5734f4b82d83d4e41e7d996"
+  },
+  "calls": [
+    {
+      "number": 1,
+      "agent": "GuidanceDecomposerStructure",
+      "seconds": 7.421,
+      "status": "returned",
+      "finish_reason": "stop",
+      "reserved_tokens": 21595,
+      "request_sha256": "2390f1c6d471d4f393b0af264083a915eb4999aa4ebb7b2506e3bdf1aba02634",
+      "response_sha256": "82ab67cab8c8a488d78def0a4335f1a86a1df2f8de57952d89ed441ee00e6170",
+      "prompt_tokens": 2323,
+      "completion_tokens": 1100,
+      "total_tokens": 3423,
+      "prompt_cache_hit_tokens": 1152
+    },
+    {
+      "number": 2,
+      "agent": "GuidanceDecomposerFacts",
+      "seconds": 38.781,
+      "status": "returned",
+      "finish_reason": "stop",
+      "reserved_tokens": 34207,
+      "request_sha256": "3e4208fd272d55ed5fc6399f4e26af334f44372b7b60b78b69609a4e6117dce2",
+      "response_sha256": "b62cdfb714330dbbeddfeda348cf1cf362b8fd7dc5317751082b70efb481a67f",
+      "prompt_tokens": 2513,
+      "completion_tokens": 7289,
+      "total_tokens": 9802,
+      "prompt_cache_hit_tokens": 896
+    },
+    {
+      "number": 3,
+      "agent": "GuidanceModeler",
+      "seconds": 0.609,
+      "status": "returned",
+      "finish_reason": "tool_calls",
+      "reserved_tokens": 40538,
+      "request_sha256": "0dc0a0f58e0af17c5c60e75a54f35c3d265be93fe35069570fbf18443dfecedc",
+      "response_sha256": "ecd708b03bde334d76e9e13e8f0e062545b5171ef752c3084b1aedac366c9e0a",
+      "prompt_tokens": 7571,
+      "completion_tokens": 97,
+      "total_tokens": 7668,
+      "prompt_cache_hit_tokens": 0
+    },
+    {
+      "number": 4,
+      "agent": "GuidanceModeler",
+      "seconds": 1.0,
+      "status": "returned",
+      "finish_reason": "tool_calls",
+      "reserved_tokens": 55740,
+      "request_sha256": "10bac0b38b1047c0ed14596803bf135d1e685aee409301e90b56a91dc753c913",
+      "response_sha256": "a7b54787fe1825a05745af770fcb7bcf910072da2b7234f651a657c5d6f67850",
+      "prompt_tokens": 11039,
+      "completion_tokens": 158,
+      "total_tokens": 11197,
+      "prompt_cache_hit_tokens": 7552
+    },
+    {
+      "number": 5,
+      "agent": "GuidanceModeler",
+      "seconds": 11.938,
+      "status": "returned",
+      "finish_reason": "tool_calls",
+      "reserved_tokens": 66213,
+      "request_sha256": "df61c63ea4a6c691729961b2cc6b3173659f258b00dedb367454333d18205ac9",
+      "response_sha256": "5a2f8e45b73914314016088ecb8e5499c8c53da167320a0ccaf752d6a0e7956f",
+      "prompt_tokens": 13454,
+      "completion_tokens": 3743,
+      "total_tokens": 17197,
+      "prompt_cache_hit_tokens": 11136
+    },
+    {
+      "number": 6,
+      "agent": "GuidanceModeler",
+      "seconds": 1.046,
+      "status": "returned",
+      "finish_reason": "tool_calls",
+      "reserved_tokens": 82372,
+      "request_sha256": "22513bbbb758fc7bee3179863d908033c1b2176f666888f2bb928bb1dca21f9b",
+      "response_sha256": "c95a70f240e8731e5362102a0d76c96842e70f63b9edd4a4d3da629b3bdae497",
+      "prompt_tokens": 17260,
+      "completion_tokens": 110,
+      "total_tokens": 17370,
+      "prompt_cache_hit_tokens": 17024
+    },
+    {
+      "number": 7,
+      "agent": "GuidanceModeler",
+      "seconds": 0.516,
+      "status": "returned",
+      "finish_reason": "tool_calls",
+      "reserved_tokens": 91774,
+      "request_sha256": "5a5dd186b025c2ee50bbfc387627894e66cbea1ab2c78a7ca07865a5cf95f34a",
+      "response_sha256": "06c40d68b4fc40ebf04708b5d5b755cbd74f68ab0f54288e5844169d1c668292",
+      "prompt_tokens": 19784,
+      "completion_tokens": 25,
+      "total_tokens": 19809,
+      "prompt_cache_hit_tokens": 17280
+    },
+    {
+      "number": 8,
+      "agent": "GuidanceModelReviewer_sp1",
+      "seconds": 10.969,
+      "status": "returned",
+      "finish_reason": "stop",
+      "reserved_tokens": 66003,
+      "request_sha256": "9e82c5d317cd5b993830c613984e750b4f847bc3adb33c0624a1aa094a99db46",
+      "response_sha256": "7a650a66cfa41fbc894afee8ed38be55f42cbc2e3e4535f3204e93f5970b0200",
+      "prompt_tokens": 9287,
+      "completion_tokens": 3882,
+      "total_tokens": 13169,
+      "prompt_cache_hit_tokens": 2304
+    }
+  ],
+  "summary": {
+    "status": "completed",
+    "run": 1,
+    "seconds": 75.578,
+    "persistent_config_unchanged": true,
+    "code_unchanged": true,
+    "task_unchanged": true,
+    "attachments_unchanged": true,
+    "credential_scan_passed": true,
+    "calls_total": 8,
+    "known_tokens": 99635,
+    "unknown_usage_calls": 0,
+    "charged_tokens": 99635,
+    "peak_estimate_cny": "0.18529976",
+    "conservative_cny": "0.79708000"
+  },
+  "publication": "verified",
+  "audit_blocks": [],
+  "review": {
+    "decision": "correct",
+    "ledger_sha256": "404c832688ec7e2d413e3b0e6fd736f1eaebfa300cb2493f4eaa6004b21d6338",
+    "summary_sha256": "78788ac812c7f47ad01675bda93dd8d6c9dc3bb5b2759b41581603aa84b397c6",
+    "report_sha256": "0695c4336121a604c4cc7487a1c772a4e25b1c8d5fc40cbefc3ff0a3ff7eb190",
+    "workspace_sha256": "73b8ceda3752bf0f6821abfa11bd0f51505d0ccf579e3f84f7b275da7967a424",
+    "verification_sha256": "4979bf749e88fab9ad6e5e8cdb87569a404a6d7907311fe32ed2d7ed050f631e",
+    "review": {
+      "independent_x_slice_count": 307,
+      "matrix_and_objective_checked": true,
+      "activities": [
+        25.0,
+        41,
+        11
+      ],
+      "maximum": 35,
+      "optimal_points": [
+        [
+          7,
+          3,
+          5
+        ]
+      ],
+      "slacks": [
+        0,
+        4,
+        26
+      ],
+      "published_rows_checked": 24,
+      "unique_questions": 1,
+      "presentation": "Six complete mappings repeat the same four numbers. candidate_design describes a model proposal, not an independent proof."
+    },
+    "checks": {
+      "one_run": true,
+      "usage_checked": true,
+      "endpoint_checked": true,
+      "case_and_source_checked": true,
+      "zip_checked": true,
+      "report_checked": true
+    }
+  },
+  "digests": {
+    "input_catalog.json": "3cd0c205bc56cbf2a7304a881dbad18488548409731ce85df8fc80845889d5d6",
+    "problem_spec.json": "07fc91f4e8caaf88864a022965a78531fc46bee09ed6a12295924a8977089632",
+    "approved_model_ir.json": "115e5baae844e0bb053ee5804578f01c569407f3ac426977a90c770a78305ba4",
+    "model_ir.json": "a59ce5ffccbb2f98ad92626caed03915fda127d7af8e3ed09d9e13ec235d20b2",
+    "model_review.json": "17e99a2a7a5fab25d59e0a79658b718be410ed020ac19a97371acf5c75e5e96d",
+    "execution_manifest.json": "64541aff97479d50e3bf7ac562b41e725af311bc36dce1ea5e2f265cd91ee343",
+    "result_registry.json": "087855189289d746c8ca083c91ab7bc9695f3c7321d3c0097ebfe21b331edabb",
+    "guidance.md": "0695c4336121a604c4cc7487a1c772a4e25b1c8d5fc40cbefc3ff0a3ff7eb190",
+    "verification_report.json": "45f4ed23c705cd6d8b545a0aa96235da728434152d3e65d0740d08ce8deadf98",
+    "guidance_audit_report.json": "5df427935f4a3ddcc0d8bf781136b181d4f26153f0531ed15865bf4b698841c1"
+  },
+  "independent_check": {
+    "passed": true,
+    "external_digest_checked": true,
+    "archive_sha256": "73b8ceda3752bf0f6821abfa11bd0f51505d0ccf579e3f84f7b275da7967a424",
+    "task_id": "run-01",
+    "task_status": "completed",
+    "files_checked": 22,
+    "guidance_sha256": "0695c4336121a604c4cc7487a1c772a4e25b1c8d5fc40cbefc3ff0a3ff7eb190",
+    "calculations": [
+      {
+        "subproblem_id": "sp1",
+        "node_id": "solve_indexed_model",
+        "operator_id": "optimization.milp",
+        "decisions": {
+          "x": 7,
+          "y": 3,
+          "z": 5
+        },
+        "objective": "35",
+        "feasible_count": 307,
+        "optimal_count": 1
+      }
+    ],
+    "scope": "Recalculated registered answers from inputs and model. Unpublished diagnostics and natural-language equivalence are not certified.",
+    "case_id": "cp_sat",
+    "case_sha256": "047c142a3627e3052cce0597242a63a25cb083ad7bbddfe73c25b3dd29935168",
+    "independent": {
+      "candidates": 3536,
+      "feasible": 307,
+      "optimum": 35,
+      "optimal_points": [
+        [
+          7,
+          3,
+          5
+        ]
+      ],
+      "slacks": [
+        0.0,
+        4,
+        26
+      ]
+    }
+  }
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import AsyncGenerator
 from app.artifacts.document_validation import FinalizationValidationError
 from app.guidance.workflow import run_guidance_workflow
+from app.core.llm.budget import BudgetStop, TaskBudget
 from app.schemas.response import TaskResult
 from app.services.task_service import task_manager
 
@@ -100,16 +101,25 @@ async def run_workflow(task_id: str, question: str) -> AsyncGenerator[dict, None
         yield {"error": "任务不存在"}
         return
 
+    async for payload in _run_task(task_id, task):
+        yield payload
+
+
+async def _run_task(task_id: str, task: dict) -> AsyncGenerator[dict, None]:
     task_type = task.get("task_type", "writing")
     if task_type == "polish":
-        from app.polish import workflow as polish_workflow
+        from app.polish.workflow import run_polish_workflow
+        stream = run_polish_workflow(task_id, task)
+    else:
+        stream = run_guidance_workflow(task_id, task)
 
-        async for payload in polish_workflow.run_polish_workflow(task_id, task):
+    try:
+        async for payload in TaskBudget(task, task_manager).run(stream):
             yield payload
-        return
-
-    async for payload in run_guidance_workflow(task_id, task):
-        yield payload
+    except BudgetStop as exc:
+        fields = {"status": "failed", "error_code": exc.code, "error_message": str(exc)}
+        task_manager.update_task_fields(task_id, **fields)
+        yield {"type": "result", "data": {"task_id": task_id, "task_type": task_type, **fields}}
 
 
 async def run_revision_workflow(
@@ -121,7 +131,5 @@ async def run_revision_workflow(
     if not revision_task.get("paper_content") and revision_task.get("parent_task_id"):
         revision_task["paper_content"] = task_manager.load_paper(revision_task.get("parent_task_id", "")) or ""
 
-    from app.polish import workflow as polish_workflow
-
-    async for payload in polish_workflow.run_polish_workflow(revision_task_id, revision_task):
+    async for payload in _run_task(revision_task_id, revision_task):
         yield payload

@@ -3,6 +3,7 @@
 .vscode
 .idea
 
+.local
 .venv
 venv
 **/__pycache__
@@ -21,11 +22,12 @@ backend/__pycache__
 backend/**/*.pyc
 backend/.pytest_cache
 backend/logs
-backend/.env.dev
+backend/.env
+backend/.env.*
+!backend/.env.example
 backend/mcmer_backend.egg-info
 
 work_dir
-backend/.env.prod
 
 *.log
 Thumbs.db

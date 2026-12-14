@@ -150,6 +150,8 @@ async def _run_writer_stage(
     available_images: list[str],
     sub_title: str,
     budget: WorkflowBudget,
+    *,
+    allow_section_fallback: bool = True,
 ) -> str:
     if not budget.writer.sectioned:
         try:
@@ -161,7 +163,7 @@ async def _run_writer_stage(
             return writer_result.response_content
         except RuntimeError as exc:
             error_text = str(exc)
-            if "超时" not in error_text and "timeout" not in error_text.lower():
+            if not allow_section_fallback or ("超时" not in error_text and "timeout" not in error_text.lower()):
                 raise
             logger.warning("WriterAgent 整篇生成超时，切换为分章节写作兜底: %s", error_text)
 

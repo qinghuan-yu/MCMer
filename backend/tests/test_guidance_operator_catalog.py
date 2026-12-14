@@ -50,6 +50,7 @@ def test_catalog_exposes_only_problem_independent_operator_ids() -> None:
         "graph.shortest_path_max_flow",
         "model_selection.continuous_hinge_bic",
         "optimization.constrained_quadratic_multistart",
+        "optimization.cuboid_cut_sequence",
         "optimization.milp",
         "plot.xy_evidence",
         "regression.basis_least_squares",

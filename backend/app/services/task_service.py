@@ -8,11 +8,16 @@ import shutil
 import uuid
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Optional
 
 from app.config.setting import settings
 from app.artifacts.exporters import DocumentFinalizer
+from app.artifacts.workspace_archive import (
+    WorkspaceArchiveIncompleteError, guidance_revision, revision_bytes, unpublished_guidance,
+)
 from app.core.workflow_budget import normalize_workflow_mode
+from app.core.llm.budget import model_policy, usage_summary
 from app.schemas.enums import TaskStatus
 from app.schemas.response import (
     TaskProgress,
@@ -20,10 +25,21 @@ from app.schemas.response import (
     extract_verification_layers,
 )
 from app.services.redis_manager import redis_manager
-from app.services.source_ingest import ingest_pasted_question
+from app.services.source_ingest import ingest_pasted_question, pending_inputs
 from app.utils.document_export import finalize_markdown_export
 from app.utils.markdown import normalize_math_markdown
 from app.utils.log_util import logger
+
+
+def _history_actions(task: dict, can_stop: bool) -> dict:
+    unsettled = bool((task.get("model_budget") or {}).get("unsettled"))
+    return {
+        "offline_example": task.get("offline_example", ""),
+        "modeling_mode": task.get("modeling_mode", "automatic"),
+        "needs_reconciliation": unsettled and task.get("status") in {"failed", "cancelled"},
+        "can_stop": can_stop,
+        "can_delete": not (can_stop or unsettled),
+    }
 
 
 def _resolve_revision_allowed_images(stages: dict | None) -> list[str] | None:
@@ -163,6 +179,10 @@ class TaskManager:
         paper_content: str = "",
         polishing_requirements: str = "",
         workflow_mode: str = "",
+        offline_example: str = "",
+        modeling_mode: str = "automatic",
+        expected_uploads: list[dict] | None = None,
+        guidance_origin: dict | None = None,
     ) -> str:
         """创建新任务（支持作为修订子任务）"""
         task_id = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
@@ -176,6 +196,9 @@ class TaskManager:
             "question": question,
             "status": TaskStatus.PENDING.value,
             "task_type": task_type,
+            "requires_guidance_receipt": task_type in {"guidance", "writing"} or bool(guidance_origin),
+            "expected_uploads": expected_uploads or [],
+            "modeling_mode": modeling_mode,
             "workflow_mode": normalize_workflow_mode(workflow_mode or settings.WORKFLOW_MODE),
             "work_dir": work_dir,
             "created_at": datetime.now().isoformat(),
@@ -194,6 +217,19 @@ class TaskManager:
             "source_markdown_file": "",
             "source_image_manifest": [],
         }
+        if guidance_origin:
+            task_info["guidance_origin"] = dict(guidance_origin)
+        if offline_example:
+            from app.guidance.offline_examples import QUESTIONS, WORKBOOK
+            from app.guidance.public_examples import PublicCase
+
+            task_info["offline_example"] = offline_example
+            if offline_example not in QUESTIONS:
+                task_info.update(PublicCase.load(offline_example).install(task_info))
+            elif offline_example == "regression":
+                shutil.copyfile(WORKBOOK, Path(work_dir) / "data" / WORKBOOK.name)
+        else:
+            task_info["model_budget"] = usage_summary(model_policy(task_info), [])
         if task_type in {"guidance", "writing"} and not parent_task_id:
             task_info.update(ingest_pasted_question(task_info))
         self._active_tasks[task_id] = task_info
@@ -206,16 +242,49 @@ class TaskManager:
         return task_id
 
     def _save_task_info(self, task_id: str, info: dict) -> None:
-        """持久化任务信息到 work_dir"""
+        """Persist a complete snapshot. An unsuccessful write cannot authorize a run."""
+        root = Path(info.get("work_dir") or self._task_work_dir(task_id))
+        root.mkdir(parents=True, exist_ok=True)
+        info["work_dir"] = str(root)
+        staged = None
         try:
-            work_dir = info.get("work_dir") or self._task_work_dir(task_id)
-            os.makedirs(work_dir, exist_ok=True)
-            info["work_dir"] = work_dir
-            info_path = os.path.join(work_dir, "task_info.json")
-            with open(info_path, "w", encoding="utf-8") as f:
+            with NamedTemporaryFile("w", dir=root, encoding="utf-8", delete=False) as f:
+                staged = Path(f.name)
                 json.dump(info, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.warning(f"保存任务信息失败: {e}")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(staged, root / "task_info.json")
+        finally:
+            if staged is not None:
+                staged.unlink(missing_ok=True)
+
+    def claim_suggestion(self, task_id: str, task: dict) -> None:
+        """Make the single request visible to restart recovery before yielding to the provider."""
+        if (task.get("modeling_mode") != "guided" or task.get("status") != "pending" or task.get("auto_started")
+                or task.get("model_confirmation") or task.get("suggestion_status") or task.get("model_calls")):
+            raise ValueError("当前项目不能再申请建议。")
+        changes = {"suggestion_status": "running", "sheet_version": task.get("sheet_version", 0) + 1}
+        self._save_task_info(task_id, {**task, **changes})
+        task.update(changes)
+        self._active_tasks[task_id] = task
+
+    def claim_start(self, task_id: str, task: dict) -> None:
+        """Claim a pending task before scheduling the workflow on the service event loop."""
+        if task.get("status") != TaskStatus.PENDING.value or task.get("auto_started"):
+            raise ValueError("任务已启动或已结束，不能再次启动。")
+        inputs = pending_inputs(task)
+        if inputs["input_error"]:
+            raise ValueError(inputs["input_error"])
+        if inputs["missing_uploads"]:
+            raise ValueError("尚未收到完整附件，请重新上传：" + "、".join(f["filename"] for f in inputs["missing_uploads"]))
+        if inputs["needs_source"]:
+            raise ValueError("请先上传论文原件。" if task.get("task_type") == "polish" else "请先上传题面原件。")
+        if task.get("modeling_mode") == "guided":
+            from app.guidance.confirmation import pending_confirmation
+            pending_confirmation(task)
+        self._save_task_info(task_id, {**task, "auto_started": True})
+        task["auto_started"] = True
+        self._active_tasks[task_id] = task
 
     def _normalize_loaded_task(self, task_id: str, task: dict) -> dict:
         """将重启后遗留的运行中任务修正为失败，避免前端误判为仍在执行。"""
@@ -227,11 +296,16 @@ class TaskManager:
             return task
         if status not in {TaskStatus.RUNNING.value, TaskStatus.PENDING.value}:
             return task
-        if not task.get("auto_started"):
+        if task.get("suggestion_status") == "running":
+            task["suggestion_status"] = "interrupted"
+        elif status == TaskStatus.PENDING.value and not task.get("auto_started"):
+            if not task.get("offline_example") and not task.get("model_budget"):
+                task["model_budget"] = usage_summary(model_policy(task), [])
             return task
 
         task["status"] = TaskStatus.FAILED.value
-        task.setdefault("error_message", "任务在服务重启后中断，请重新发起。")
+        task["error_code"] = "TASK_INTERRUPTED"
+        task["error_message"] = "任务在服务重启后中断，已停止自动执行。请核对已发生的用量和原件，再决定是否重新建模。"
         self._save_task_info(task_id, task)
         logger.warning(f"任务 {task_id} 在服务重启后遗留为 {status}，已修正为 failed")
         return task
@@ -248,26 +322,16 @@ class TaskManager:
             try:
                 with open(info_path, "r", encoding="utf-8") as f:
                     task = json.load(f)
-                    return self._normalize_loaded_task(task_id, task)
-            except Exception:
-                pass
+                # Close the existing file before atomic replacement on Windows.
+                return self._normalize_loaded_task(task_id, task)
+            except (OSError, ValueError) as exc:
+                logger.warning(f"读取任务状态失败 {task_id}: {exc}")
         return None
 
     def update_status(self, task_id: str, status: TaskStatus) -> None:
         """更新任务状态"""
-        task = self.get_task(task_id)
-        if not task:
-            return
-
-        task["status"] = status.value
-        if task_id in self._active_tasks:
-            self._active_tasks[task_id]["status"] = status.value
-            self._save_task_info(task_id, self._active_tasks[task_id])
-
-        else:
-            self._save_task_info(task_id, task)
-
-        logger.info(f"任务 {task_id} 状态更新: {status.value}")
+        if self.update_task_fields(task_id, status=status.value):
+            logger.info(f"任务 {task_id} 状态更新: {status.value}")
 
     def update_task_fields(self, task_id: str, **fields) -> Optional[dict]:
         """更新任务附加字段并持久化。"""
@@ -275,13 +339,8 @@ class TaskManager:
         if not task:
             return None
 
+        self._save_task_info(task_id, {**task, **fields})
         task.update(fields)
-        if task_id in self._active_tasks:
-            self._active_tasks[task_id].update(fields)
-            self._save_task_info(task_id, self._active_tasks[task_id])
-            return self._active_tasks[task_id]
-
-        self._save_task_info(task_id, task)
         return task
 
     def register_workflow_task(self, task_id: str, workflow_task: asyncio.Task) -> None:
@@ -297,22 +356,27 @@ class TaskManager:
 
     async def cancel_running_task(self, task_id: str) -> bool:
         """取消运行中的工作流。"""
+        task = self.get_task(task_id)
+        if not task or task.get("status") not in {"running", "pending"}:
+            return False
         workflow_task = self._workflow_tasks.get(task_id)
-        cancelled = False
 
         if workflow_task and not workflow_task.done():
             workflow_task.cancel()
             try:
                 await workflow_task
             except asyncio.CancelledError:
-                cancelled = True
+                pass
             except Exception as exc:
                 logger.warning(f"取消任务 {task_id} 时发生异常: {exc}")
-                cancelled = True
 
-        self.update_status(task_id, TaskStatus.CANCELLED)
+        current = self.get_task(task_id)
+        if not current or current.get("status") not in {"running", "pending", "cancelled"}:
+            return False
+        if current["status"] != "cancelled":
+            self.update_status(task_id, TaskStatus.CANCELLED)
         self.cleanup(task_id)
-        return cancelled or workflow_task is not None
+        return True
 
     def delete_task_files(self, task_id: str) -> Optional[str]:
         """删除任务工作目录。"""
@@ -382,7 +446,8 @@ class TaskManager:
             task_info = {}
             try:
                 with open(info_path, "r", encoding="utf-8") as f:
-                    task_info = self._normalize_loaded_task(task_dir.name, json.load(f))
+                    task_info = json.load(f)
+                task_info = self._normalize_loaded_task(task_dir.name, task_info)
             except Exception:
                 continue
 
@@ -412,8 +477,7 @@ class TaskManager:
                 "revision_count": len(revisions),
                 "is_revision": task_info.get("is_revision", False),
                 "parent_task_id": task_info.get("parent_task_id", ""),
-                "can_stop": can_stop,
-                "can_delete": not can_stop,
+                **_history_actions(task_info, can_stop),
                 "result_coverage": result_summary,
             })
 
@@ -435,16 +499,34 @@ class TaskManager:
                     "revision_count": 0,
                     "is_revision": info.get("is_revision", False),
                     "parent_task_id": info.get("parent_task_id", ""),
-                    "can_stop": can_stop,
-                    "can_delete": not can_stop,
+                    **_history_actions(info, can_stop),
                     "result_coverage": {},
                 })
 
+        for row in tasks:
+            if row["task_type"] == "polish":
+                info = self.get_task(row["task_id"]) or {}
+                if guidance_revision(info):
+                    row.update(has_guidance=False, has_notebook=False, revision_count=0, result_coverage={})
+                    row["has_paper"] = bool(self.load_paper(row["task_id"]))
+                    row["guidance_origin"] = info.get("guidance_origin")
+                    if row["status"] == "completed" and not row["has_paper"]:
+                        row["publication_invalid"] = True
+            if unpublished_guidance(row):
+                row.update(has_paper=False, has_guidance=False, has_notebook=False, result_coverage={})
         return tasks
 
     def load_paper(self, task_id: str, version: int = 0) -> Optional[str]:
         """加载论文内容"""
         task_dir = os.path.join(settings.WORK_DIR, task_id)
+        task = self.get_task(task_id) or {}
+        if guidance_revision(task):
+            if version or task.get("status") != "completed":
+                return None
+            try:
+                return revision_bytes(Path(task_dir), task).decode("utf-8").replace("\r\n", "\n")
+            except WorkspaceArchiveIncompleteError:
+                return None
         if version > 0:
             paper_path = os.path.join(task_dir, f"res_v{version}.md")
         else:

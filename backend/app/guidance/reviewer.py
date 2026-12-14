@@ -13,6 +13,7 @@ from app.guidance.failure_contracts import bounded_failure_summary, safe_artifac
 from app.guidance.generation_validation import _validate_model_ir_semantics
 from app.guidance.contract_request import _request_model
 from app.guidance.model_ir import BlockedModelIR, ModelIR
+from app.guidance.operator_catalog import build_default_operator_registry
 from app.guidance.model_review_contracts import ModelIRReview, SubproblemReviewSpec
 from app.guidance.model_review_validation import (
     mathematical_requirement_ids,
@@ -105,6 +106,8 @@ class LLMModelReviewer:
                 ))
                 continue
             requested = requests.get(target_id)
+            operators = sorted({op.operator_id for component in subproblem.execution_components
+                                for op in getattr(component, "operators", [])})
             # 未要求修订的独立题保留相同请求上下文；上游模型仍进入缓存摘要。
             local_revision = requested if requested is not None and requested.required_revisions else None
             requirements = mathematical_requirement_ids(problem_spec, target_id)
@@ -116,6 +119,8 @@ class LLMModelReviewer:
                 if local_revision is not None else [],
                 "problem_spec": problem_spec.model_dump(mode="json"),
                 "subproblem_model": subproblem.model_dump(mode="json"),
+                **({"operator_contracts": build_default_operator_registry().model_contracts(operators)}
+                   if operators else {}),
                 "dependency_models": {
                     identifier: models[identifier].model_dump(mode="json")
                     for identifier in _dependency_ids(target_id, specs)

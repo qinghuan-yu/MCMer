@@ -2,7 +2,7 @@
 name = "mcmer-backend"
 version = "0.1.0"
 description = "专为数学建模设计的 Multi-Agent 系统"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
@@ -54,4 +54,8 @@ dev-dependencies = [
 include = ["app*", "dsh"]
 
 [tool.setuptools.package-data]
+"app.guidance" = [
+    "examples/*.xlsx", "examples/public_cases/*/*.txt",
+    "examples/public_cases/*/*.csv", "examples/public_cases/*/*.json",
+]
 dsh = ["math-turn.mjs", "package.json", "package-lock.json"]

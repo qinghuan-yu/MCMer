@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +17,11 @@ from scipy.optimize import (
 
 from app.guidance.indexed_linear import expand_indexed_linear_model
 from app.guidance.model_ir import IndexedLinearModelSpec
+
+# HiGHS uses native scheduler state. On Windows, repeated creation and teardown
+# of request threads calling SciPy 1.17.1 can raise access violations. Keep a
+# stable caller for both solves without changing the process-wide HiGHS options.
+_SOLVER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mcm-milp")
 
 
 def valid_milp_output(*, outputs: dict) -> list[str]:
@@ -48,6 +55,32 @@ def valid_milp_output(*, outputs: dict) -> list[str]:
     ):
         return ["MILP objective value must be finite"]
     return []
+
+
+def _solver_objective(objective: np.ndarray, integrality: list[int]) -> tuple[np.ndarray, Fraction]:
+    """Give HiGHS integer cost increments when all decisions are integral.
+
+    Multiplication by a positive constant preserves the order of every pair of
+    feasible points. Keep the input coefficients if any reduced integer weight
+    would exceed the exact integer range of a double.
+    """
+    if not all(integrality) or all(value.is_integer() for value in objective):
+        return objective, Fraction(1)
+    costs = [Fraction(str(value)) for value in objective]
+    denominator = math.lcm(*(c.denominator for c in costs))
+    scaled = [int(c * denominator) for c in costs]
+    common = math.gcd(*scaled)
+    weights = [v // common for v in scaled]
+    if any(abs(v) > 2**53 - 1 for v in weights):
+        return objective, Fraction(1)
+    return np.asarray(weights, dtype=float), Fraction(common, denominator)
+
+
+def _objective_value(objective: np.ndarray, point: np.ndarray, unit: Fraction) -> float:
+    if unit == 1:
+        return float(objective @ point)
+    return float(sum(Fraction(str(c)) * Fraction(str(x)) for c, x in zip(objective, point, strict=True)))
+
 
 def solve_milp(*, inputs: dict, parameters: dict, random_seed, work_dir: Path) -> dict:
     del random_seed, work_dir
@@ -138,12 +171,15 @@ def solve_milp(*, inputs: dict, parameters: dict, random_seed, work_dir: Path) -
             np.array([-np.inf if value is None else value for value in constraint_lower]),
             np.array([np.inf if value is None else value for value in constraint_upper]),
         )
-    result = milp(
-        c=sign * objective,
+    costs, objective_unit = _solver_objective(objective, integrality)
+    result = _SOLVER.submit(
+        milp,
+        c=sign * costs,
         integrality=np.asarray(integrality, dtype=int),
         bounds=Bounds(scipy_lower, scipy_upper),
         constraints=constraints,
-    )
+        options={"mip_rel_gap": 0.0},
+    ).result()
     if result.status == 2:
         raise ValueError("MILP model is infeasible")
     if result.status == 3:
@@ -151,12 +187,13 @@ def solve_milp(*, inputs: dict, parameters: dict, random_seed, work_dir: Path) -
     if not result.success or result.x is None:
         raise RuntimeError(f"MILP solver did not certify a solution: {result.message}")
 
-    baseline_result = milp(
+    baseline_result = _SOLVER.submit(
+        milp,
         c=np.zeros(variable_count, dtype=float),
         integrality=np.asarray(integrality, dtype=int),
         bounds=Bounds(scipy_lower, scipy_upper),
         constraints=constraints,
-    )
+    ).result()
     if not baseline_result.success or baseline_result.x is None:
         raise RuntimeError("MILP feasibility baseline could not be constructed")
 
@@ -176,11 +213,11 @@ def solve_milp(*, inputs: dict, parameters: dict, random_seed, work_dir: Path) -
         if integer_positions.size
         else 0.0
     )
-    objective_value = float(objective @ x)
+    objective_value = _objective_value(objective, x, objective_unit)
     baseline_x = np.asarray(baseline_result.x, dtype=float)
     dual_bound = getattr(result, "mip_dual_bound", None)
     if isinstance(dual_bound, (int, float)) and math.isfinite(dual_bound):
-        dual_bound = float(sign * dual_bound)
+        dual_bound = float(Fraction(str(sign * dual_bound)) * objective_unit)
     else:
         dual_bound = None
     return {"solution": {
@@ -189,6 +226,7 @@ def solve_milp(*, inputs: dict, parameters: dict, random_seed, work_dir: Path) -
         "objective_value": objective_value,
         "solver": {
             "name": "scipy.optimize.milp",
+            "objective_unit": str(objective_unit),
             "status": int(result.status),
             "message": str(result.message),
             "success": bool(result.success),
@@ -207,7 +245,7 @@ def solve_milp(*, inputs: dict, parameters: dict, random_seed, work_dir: Path) -
         "compiled_model": model,
         "baseline": {
             "x": baseline_x.tolist(),
-            "objective_value": float(objective @ baseline_x),
+            "objective_value": _objective_value(objective, baseline_x, objective_unit),
             "feasible": True,
             "method": "zero_objective_feasible_point",
         },

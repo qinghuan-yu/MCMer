@@ -39,6 +39,22 @@ class EvidenceProfile(BaseModel):
     evidence: list[EvidenceItem] = Field(default_factory=list)
 
 
+def uploaded_file_digests(profile: EvidenceProfile | dict) -> dict[str, str]:
+    """Only unambiguous file-level uploads can authorize file-reading operators."""
+    if isinstance(profile, EvidenceProfile):
+        profile = profile.model_dump(mode="json")
+    files = {}
+    for item in profile.get("evidence", ()):
+        name = item.get("source_file")
+        if (name and item.get("source_ref") == name
+                and item.get("kind") in {"uploaded_csv", "uploaded_workbook", "uploaded_file"}):
+            digest = item.get("sha256", "")
+            if name in files and digest != files[name]:
+                raise ValueError("conflicting uploaded file digests")
+            files[name] = digest
+    return files
+
+
 def build_evidence_profile(root: str | Path) -> EvidenceProfile:
     work_dir = Path(root)
     evidence = [*_embedded_table_evidence(work_dir), *_uploaded_file_evidence(work_dir)]

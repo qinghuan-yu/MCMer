@@ -1,0 +1,30 @@
+{
+  "case_id": "cars",
+  "source_url": "https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/cars.html",
+  "source_sha256": "47dd563d13567ffc7eb11bad4938c5fece6728b04d5f0cce5edaf7d907c00875",
+  "data_url": "https://github.com/vincentarelbundock/Rdatasets/blob/master/csv/datasets/cars.csv",
+  "data_blob_sha1": "4bbc12e27b8bcfaf5abf2fdcb22590e45db04c67",
+  "data_sha256": "08e75516e5fd1377db316a3ed790545c942dcf905c69f49d0c6f16873a4a6242",
+  "description": "R datasets::cars 官方示例的一次拟合派生练习，报告原单位系数。CSV 来自 Rdatasets 镜像，仅去掉经核对的行号，保留原序和重复观测。原始资料见 Ezekiel (1930)。",
+  "task_file": "question.txt",
+  "task_sha256": "f3b16e48e8b5cf5d4a0f62835b3b505931682a39714eea44f69bc818be09142c",
+  "attachments": [
+    {
+      "file": "cars.csv",
+      "sha256": "34ca4bbae809dba26de78ca32bd57c74c9d0c501e54735151b9cf3046c922042"
+    }
+  ],
+  "budget": {
+    "model": "deepseek-flash",
+    "endpoint": "https://api.deepseek.com",
+    "max_calls": 12,
+    "max_total_tokens": 250000,
+    "max_total_run_seconds": 720,
+    "max_runs": 1,
+    "max_cny": 2
+  },
+  "acceptance": [
+    "核对 50 对原始 speed、dist，独立核算带截距普通最小二乘的两个系数、全部拟合值和残差，绝对误差不超过 1e-8。报告至少保留八位小数。",
+    "按全部必答项复核登记结果、实际发布的报告与原封下载包。真实模型、离线模拟和回放分别记录，不计入正式盲测。"
+  ]
+}

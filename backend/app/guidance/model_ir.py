@@ -299,13 +299,14 @@ ExecutionComponent = Annotated[
 
 # 生成草稿最多引用这些图节点；正式模型还包含至多一个系统托管求解节点。
 MAX_CANDIDATE_GRAPH_NODE_REFS = 20
+MAX_SELECTION_METRIC_CHARS = 100
 
 
 class CandidateModel(IRModel):
     id: str = Field(min_length=1, max_length=100)
     role: Literal["baseline", "recommended", "alternative"]
     operator_node_ids: list[str] = Field(min_length=1, max_length=MAX_CANDIDATE_GRAPH_NODE_REFS + 1)
-    selection_metric: str = Field(min_length=1, max_length=100)
+    selection_metric: str = Field(min_length=1, max_length=MAX_SELECTION_METRIC_CHARS)
     applicability_boundary: str = Field(min_length=1, max_length=500)
 
 
@@ -347,6 +348,7 @@ class ValidationPlan(IRModel):
             "future_forecast",
             "optimization",
             "mixed_integer_linear_optimization",
+            "cuboid_cutting",
             "evaluation",
             "simulation",
             "inverse_problem",
@@ -359,6 +361,7 @@ class ValidationPlan(IRModel):
             "Declare the validation families of the actual execution methods. "
             "optimization requires optimization.constrained_quadratic_multistart; "
             "optimization.milp and indexed_linear_model require mixed_integer_linear_optimization. "
+            "optimization.cuboid_cut_sequence requires cuboid_cutting. "
             "Declare both only when both methods are present, and never omit the family of a present method."
         ),
     )

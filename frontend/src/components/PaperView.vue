@@ -4,17 +4,21 @@
     <div class="paper-header">
       <button class="back-btn" @click="$emit('back')">← 返回历史</button>
       <div class="paper-info">
-        <span class="paper-title">建模指导方案</span>
+        <span class="paper-title">{{ origin ? '文字修订稿' : isGuidance ? '建模指导方案' : '文稿预览' }}</span>
         <span v-if="paperVersion > 1" class="version-badge">
           v{{ paperVersion }}
         </span>
       </div>
-      <div class="header-actions">
-        <a class="btn-download" :href="workspaceDownloadUrl" download>
-          下载工作区 ZIP
-        </a>
+      <div v-if="!loading && !error" class="header-actions">
+        <a v-if="origin" class="btn-download" :download="taskId + '-wording.md'"
+          :href="`/output/${encodeURIComponent(taskId)}/res.md`">下载修订稿 MD</a>
+        <WorkspaceDownload v-if="origin" :key="origin.task_id" :filename="origin.task_id + '-workspace.zip'"
+          :href="`/api/tasks/${encodeURIComponent(origin.task_id)}/workspace.zip`">下载原任务复算包</WorkspaceDownload>
+        <WorkspaceDownload v-else-if="isGuidance" :key="taskId" :filename="taskId + '-workspace.zip'"
+          :href="`/api/tasks/${encodeURIComponent(props.taskId)}/workspace.zip`">下载工作区 ZIP</WorkspaceDownload>
+        <a v-if="isGuidance" class="btn-download" :href="'#task/' + encodeURIComponent(taskId)">结果与补件</a>
         <button class="btn-revise" @click="showRevisePanel = !showRevisePanel">
-          ✏️ 修订方案
+          在线润色文字
         </button>
       </div>
     </div>
@@ -36,9 +40,10 @@
     <div v-else class="paper-layout">
       <!-- 左侧：论文预览 -->
       <div class="paper-preview">
+        <RevisionNotice v-if="origin" :origin="origin" :digest="digest" />
         <div class="paper-toolbar">
-          <span class="section-label">📄 方案预览</span>
-          <div class="version-selector" v-if="versions.length > 1">
+          <span class="section-label">{{ origin ? '修订稿预览' : '方案预览' }}</span>
+          <div class="version-selector" v-if="!isGuidance && versions.length > 1">
             <label>版本:</label>
             <select v-model="selectedVersion" @change="loadVersion">
               <option v-for="v in versions" :key="v" :value="v">
@@ -53,7 +58,7 @@
       <!-- 右侧：修订面板 -->
       <div v-if="showRevisePanel" class="revise-panel">
         <div class="revise-panel-header">
-          <h3>✏️ 修订建议</h3>
+          <h3>在线润色文字</h3>
           <button class="close-btn" @click="showRevisePanel = false">✕</button>
         </div>
 
@@ -62,25 +67,30 @@
           <p>{{ question.slice(0, 200) }}{{ question.length > 200 ? '...' : '' }}</p>
         </div>
 
-        <label class="input-label">你的修改建议</label>
+        <div v-if="protectedPaper" class="wording-picks">
+          <strong>可修改的标题和说明</strong>
+          <p>选择下列一种写法填入要求。数学内容、证据和适用条件保持原文。</p>
+          <div v-for="(choices, line) in wordingOptions" :key="line">
+            <small>{{ line }}</small>
+            <button v-for="choice in choices" :key="choice" type="button"
+              @click="feedback = '只把整行「' + line + '」改为「' + choice + '」，其余内容保持原样。'">{{ choice }}</button>
+          </div>
+        </div>
+        <label class="input-label" for="wording-request">你的修改建议</label>
         <textarea
           v-model="feedback"
-          placeholder="请描述你希望如何修改方案..."
-          rows="10"
+          id="wording-request"
+          :placeholder="protectedPaper ? '例如，将“可信度摘要”改为“验证摘要”。' : '例如，简化摘要措辞。'"
+          :rows="protectedPaper ? 4 : 10"
           class="revise-textarea"
         ></textarea>
 
         <div class="revise-hints">
-          <p>💡 建议示例：</p>
-          <ul>
-            <li>在模型假设中增加正态分布假设</li>
-            <li>修改第三章算法为遗传算法</li>
-            <li>增加灵敏度分析章节</li>
-            <li>修正符号说明中的变量</li>
-          </ul>
+          <p>在线润色会向模型服务商发送文稿并按服务商计费。</p>
+          <p v-if="protectedPaper">若要修改题面或数据，请在原任务中使用“结果与补件”重新建模。</p>
         </div>
 
-        <label class="checkbox-label">
+        <label v-if="!protectedPaper" class="checkbox-label">
           <input type="checkbox" v-model="reviseWithCode" />
           同时让代码手重新执行相关代码
         </label>
@@ -94,7 +104,7 @@
           @click="submitRevise"
         >
           <span v-if="submitting" class="spinner-small"></span>
-          {{ submitting ? '提交中...' : '🚀 提交修订' }}
+          {{ submitting ? '提交中...' : '提交在线润色' }}
         </button>
       </div>
     </div>
@@ -107,10 +117,14 @@ import { Marked } from 'marked'
 import markedKatex from 'marked-katex-extension'
 import 'katex/dist/katex.min.css'
 import BaseSelect from './ui/BaseSelect.vue'
+import WorkspaceDownload from './WorkspaceDownload.vue'
+import RevisionNotice from './RevisionNotice.vue'
 import { workflowModeOptions, type WorkflowMode } from '../constants/workflowModes'
 
 const props = defineProps<{
   taskId: string
+  submitting?: boolean
+  edit?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -126,11 +140,15 @@ const question = ref('')
 const paperVersion = ref(1)
 const latestVersion = ref(1)
 
-const showRevisePanel = ref(false)
+const showRevisePanel = ref(!!props.edit)
+const origin = ref<{ task_id: string; status: string }>()
+const digest = ref('')
+const wordingOptions = ref<Record<string, string[]>>({})
 const feedback = ref('')
 const reviseWithCode = ref(false)
 const workflowMode = ref<WorkflowMode>('standard')
-const submitting = ref(false)
+const isGuidance = ref(false)
+const protectedPaper = computed(() => isGuidance.value || !!origin.value)
 
 // 版本选择
 const versions = computed(() => {
@@ -139,7 +157,6 @@ const versions = computed(() => {
   return v
 })
 const selectedVersion = ref(1)
-const workspaceDownloadUrl = computed(() => `/api/tasks/${encodeURIComponent(props.taskId)}/workspace.zip`)
 const markdownRenderer = new Marked(
   markedKatex({
     nonStandard: true,
@@ -171,9 +188,25 @@ async function loadPaper(version?: number) {
   try {
     // 加载上下文
     const ctxRes = await fetch(`/api/history/${props.taskId}`)
+    if (ctxRes.status === 409) throw new Error('报告或发布证据已变化，请重新核验。')
     if (!ctxRes.ok) throw new Error('任务不存在')
     const ctx = await ctxRes.json()
+    isGuidance.value = ctx.primary_artifact_type === 'guidance'
     question.value = ctx.question || ''
+    origin.value = ctx.guidance_origin
+    digest.value = ctx.revision_sha256 || ''
+    wordingOptions.value = ctx.wording_options || {}
+    if (origin.value && (!ctx.paper_version || !ctx.latest_paper || !digest.value)) {
+      throw new Error('这次文字修订尚无已发布的文稿。')
+    }
+    if (isGuidance.value) {
+      const report = await fetch(`/api/tasks/${encodeURIComponent(props.taskId)}/guidance.md`)
+      if (report.status === 409) throw new Error('报告或证据已变化，请重新核验。')
+      if (!report.ok) throw new Error('无法读取本次发布的报告。')
+      paperContent.value = await report.text()
+      paperVersion.value = ctx.paper_version || 1
+      return
+    }
     paperVersion.value = ctx.paper_version || 1
     latestVersion.value = ctx.paper_version || 1
     paperContent.value = ctx.latest_guidance || ctx.guidance || ctx.latest_paper || ctx.paper || ''
@@ -201,13 +234,14 @@ function loadVersion() {
 }
 
 function submitRevise() {
-  if (!feedback.value.trim()) return
-  submitting.value = true
-  emit('revise', props.taskId, feedback.value.trim(), reviseWithCode.value, workflowMode.value)
-  // 不在这里重置 submitting，让父组件在 WebSocket 完成后处理
+  if (!feedback.value.trim() || props.submitting) return
+  emit('revise', props.taskId, feedback.value.trim(), !protectedPaper.value && reviseWithCode.value, workflowMode.value)
 }
 
 watch(() => props.taskId, (newId) => {
+  feedback.value = ''
+  reviseWithCode.value = false
+  showRevisePanel.value = !!props.edit
   if (newId) loadPaper()
 })
 
@@ -228,6 +262,8 @@ onMounted(() => {
 
 .paper-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   justify-content: space-between;
   align-items: center;
   padding: 8px 0 16px;
@@ -268,6 +304,7 @@ onMounted(() => {
 
 .header-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
 }
@@ -392,6 +429,26 @@ onMounted(() => {
 .markdown-body :deep(.katex) { font-size: 1.05em; }
 
 /* 修订面板 */
+.wording-picks {
+  flex: 0 0 auto;
+  margin-bottom: 14px;
+  max-height: 210px;
+  overflow-y: auto;
+  font-size: .88rem;
+  line-height: 1.5;
+}
+.wording-picks small { display: block; margin: 8px 0 4px; }
+.wording-picks button {
+  cursor: pointer;
+  color: #0b514a;
+  background: #f3f9f8;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid #bfded8;
+  margin: 0 5px 4px 0;
+}
+.wording-picks button:hover { background: #deefec; }
 .revise-panel {
   width: 380px;
   flex-shrink: 0;
@@ -668,8 +725,5 @@ onMounted(() => {
     overflow-wrap: anywhere;
   }
 
-  .revise-hints {
-    display: none;
-  }
 }
 </style>

@@ -10,7 +10,10 @@ from typing import Literal
 import nbformat
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.guidance.artifacts import ClaimRecord, registered_output_statement
+from app.artifacts.evidence_profile import uploaded_file_digests
+from app.artifacts.workspace_archive import runtime_versions
+from app.guidance.artifacts import REGISTERED_REPORT_FORMAT, ClaimRecord, registered_output_statement
+from app.guidance.contracts import ProblemSpec
 from app.guidance.model_ir import (
     BlockedModelIR,
     ModelIR,
@@ -18,7 +21,12 @@ from app.guidance.model_ir import (
     SolvableModelIR,
 )
 from app.guidance.model_ir_compiler import CompilationResult, ExecutionPlan
+from app.guidance.model_validation.regression import line_coefficient_projections
+from app.guidance.model_validators import (
+    build_default_model_validator_registry, solution_family, validate_output_identity, validate_solution_reference,
+)
 from app.guidance.operators import OperatorRegistry
+from app.guidance.provenance import SourceConfirmationRequired
 from app.guidance.output_references import artifact_field, split_output_reference, supporting_output_ref
 from app.guidance.recovery import (
     RecoveryCheckpoint, canonical_digest, file_snapshots, generated_figure_paths,
@@ -78,24 +86,31 @@ class OperatorGraphExecutor:
         node_fingerprints: dict[str, str] = {}
         subproblems = {item.subproblem_id: item for item in model_ir.subproblems}
         source_files = model_source_snapshots(work_dir, model_ir)
+        profile = work_dir / "evidence_profile.json"
+        uploads = uploaded_file_digests(json.loads(profile.read_bytes())) if profile.is_file() else None
         read_files: dict[str, str | None] = {}
         failures_by_subproblem: dict[str, OperatorExecutionFailure] = {}
         failures_by_node: dict[str, OperatorExecutionFailure] = {}
-        failed_node_ids: set[str] = set()
+        validators = build_default_model_validator_registry()
+        by_id = {node.node_id: node for node in execution_plan.graph.nodes}
+        coefficient_fields = line_coefficient_projections(execution_plan.graph.nodes)
 
         for node in execution_plan.graph.nodes:
             values = values_by_subproblem.setdefault(node.subproblem_id, {})
             artifact_nodes = nodes_by_subproblem.setdefault(node.subproblem_id, {})
-            failed_dependencies = [
-                dep for dep in node.dependencies if dep in failed_node_ids
-            ]
-            if node.subproblem_id in failures_by_subproblem or failed_dependencies:
-                failed_node_ids.add(node.node_id)
-                upstream_failure = failures_by_subproblem.get(node.subproblem_id)
-                if upstream_failure is None:
-                    upstream_failure = failures_by_node[failed_dependencies[0]]
-                failures_by_subproblem[node.subproblem_id] = upstream_failure
-                failures_by_node[node.node_id] = upstream_failure
+            if node.node_id in failures_by_node:
+                continue
+            failed_dependency = next((dep for dep in node.dependencies if dep in failures_by_node), None)
+            if failed_dependency is not None:
+                failures_by_node[node.node_id] = failures_by_node[failed_dependency]
+                failures_by_subproblem.setdefault(node.subproblem_id, failures_by_node[node.node_id])
+                # A cross-question edge makes the downstream question depend on
+                # the upstream result, even if its later nodes have no local edge.
+                if by_id[failed_dependency].subproblem_id != node.subproblem_id:
+                    failures_by_node.update({
+                        n.node_id: failures_by_node[failed_dependency] for n in by_id.values()
+                        if n.subproblem_id == node.subproblem_id
+                    })
                 continue
             try:
                 if execution_plan.operator_contract_sha256 != self.registry.contract_sha256():
@@ -121,6 +136,12 @@ class OperatorGraphExecutor:
                     work_dir, [resolved_inputs[name] for name in definition.file_inputs],
                 )
                 read_files.update(input_files)
+                if uploads is not None:
+                    for reference, digest in input_files.items():
+                        if digest is None:
+                            raise FileNotFoundError(f"missing uploaded file: {reference}")
+                        if uploads.get(reference) != digest:
+                            raise ValueError(f"file differs from registered uploaded evidence: {reference}")
                 context = {
                     "input_files": input_files,
                     "operator_contract_sha256": execution_plan.operator_contract_sha256,
@@ -147,7 +168,18 @@ class OperatorGraphExecutor:
                         work_dir=work_dir,
                     )
                 registered.validate_outputs(raw_outputs)
+                for output in raw_outputs.values():
+                    validate_output_identity(node, output)
                 output_ports = list(definition.outputs)
+                if node.node_id in coefficient_fields:
+                    alias, path = coefficient_fields[node.node_id]
+                    if canonical_digest(raw_outputs["value"]) != canonical_digest(artifact_field(values[alias], path)):
+                        raise ValueError(f"extracted coefficient differs from {alias}.{path}")
+                if solution_family(node):
+                    validators.assess_solution(
+                        root=work_dir, model=model_ir, nodes=execution_plan.graph.nodes, node=node,
+                        value=raw_outputs[output_ports[0]], inputs=resolved_inputs,
+                    )
                 checkpoint.save(context, raw_outputs, files=generated_figure_paths(raw_outputs))
                 node_fingerprints[node.node_id] = canonical_digest({"context": context, "outputs": raw_outputs})
                 if was_reused:
@@ -155,7 +187,9 @@ class OperatorGraphExecutor:
                 for artifact, port_name in zip(node.outputs, output_ports):
                     values[artifact] = raw_outputs[port_name]
                     artifact_nodes[artifact] = node.node_id
-                    if any(a.value_ref.startswith(artifact + ".") for a in subproblems[node.subproblem_id].final_answers):
+                    if solution_family(node) == "regression" or any(
+                        a.value_ref.startswith(artifact + ".") for a in subproblems[node.subproblem_id].final_answers
+                    ):
                         projected_digests[node.subproblem_id, artifact] = canonical_digest(raw_outputs[port_name])
                 executed.append(node.node_id)
             except Exception as error:
@@ -168,8 +202,37 @@ class OperatorGraphExecutor:
                 )
                 failures_by_subproblem.setdefault(node.subproblem_id, failure)
                 failures_by_node[node.node_id] = failure
-                failed_node_ids.add(node.node_id)
+                owner = subproblems[node.subproblem_id]
+                if isinstance(error, FileNotFoundError) and all(source_files[d.source_ref] is None for d in owner.data):
+                    # No answer in this subproblem can cite a surviving primary source.
+                    failures_by_node.update(dict.fromkeys(owner.execution_node_ids, failure))
 
+        failures_by_answer = {}
+        for part in model_ir.subproblems:
+            if not isinstance(part, SolvableModelIR):
+                continue
+            sid = part.subproblem_id
+            for answer in part.final_answers:
+                producer = None
+                try:
+                    alias, path = split_output_reference(answer.value_ref, part.output_producers)
+                    producer = part.output_producers[alias]
+                    if producer in failures_by_node:
+                        continue
+                    validate_solution_reference(producer, answer.evidence_ids, by_id)
+                    if path:
+                        projected = artifact_field(values_by_subproblem[sid][alias], path)
+                        validate_output_identity(by_id[producer], projected, projected=True)
+                except (ValueError, KeyError) as error:
+                    failure = OperatorExecutionFailure(
+                        node_id=producer or answer.id,
+                        operator_id=by_id[producer].operator_id if producer in by_id else "answer",
+                        error_type="InvalidAnswer", message=str(error),
+                        recovery_action="Correct the approved output field and its references, then rerun.",
+                    )
+                    failures_by_answer[sid, answer.id] = failure
+                    failures_by_subproblem.setdefault(sid, failure)
+        _propagate_subproblem_failures(work_dir, model_ir, failures_by_subproblem, failures_by_node)
         first_failure = next(iter(failures_by_subproblem.values()), None)
         parameter_registry = _parameter_registry(
             model_ir,
@@ -182,6 +245,8 @@ class OperatorGraphExecutor:
             values_by_subproblem,
             nodes_by_subproblem,
             failures_by_subproblem=failures_by_subproblem,
+            failures_by_node=failures_by_node,
+            failures_by_answer=failures_by_answer, coefficient_fields=coefficient_fields,
         )
         has_verified = bool(result_registry["verified_results"])
         output_value_sha256 = {}
@@ -209,8 +274,10 @@ class OperatorGraphExecutor:
             _write_notebook(work_dir / "notebook.ipynb", execution_plan)
 
         plan_payload = execution_plan.model_dump_json()
+        _write_json(work_dir / "workspace_runtime.json", runtime_versions())
         generated_files = [
             "execution_plan.json",
+            "workspace_runtime.json",
             "notebook.ipynb",
             "parameter_registry.json",
             "result_registry.json",
@@ -354,14 +421,37 @@ def _parameter_registry(
     }
 
 
+def _propagate_subproblem_failures(root, model_ir, failures, node_failures):
+    """ProblemSpec dependencies may point to a later subproblem in the execution plan."""
+    path = root / "problem_spec.json"
+    if not failures or not path.is_file():
+        return
+    spec = ProblemSpec.model_validate_json(path.read_bytes())
+    components = {s.subproblem_id: s for s in model_ir.subproblems if isinstance(s, SolvableModelIR)}
+    pending = {s.id: s.depends_on_subproblem_ids for s in spec.subproblems if s.id in components}
+    while True:
+        blocked = {sid: next(failures[d] for d in deps if d in failures)
+                   for sid, deps in pending.items() if any(d in failures for d in deps)}
+        if not blocked:
+            return
+        for sid, upstream in blocked.items():
+            pending.pop(sid)
+            failures[sid] = upstream
+            node_failures.update(dict.fromkeys(components[sid].execution_node_ids, upstream))
+
+
 def _result_registry(
     model_ir: ModelIR,
     values_by_subproblem: dict[str, dict[str, object]],
     nodes_by_subproblem: dict[str, dict[str, str]],
     *,
     failures_by_subproblem: dict[str, OperatorExecutionFailure] | None = None,
+    failures_by_node: dict[str, OperatorExecutionFailure] | None = None,
+    failures_by_answer: dict[tuple[str, str], OperatorExecutionFailure] | None = None,
+    coefficient_fields: dict[str, tuple[str, str]] | None = None,
 ) -> dict:
     runtime_failures = failures_by_subproblem or {}
+    node_failures = failures_by_node or {}
     verified: list[dict] = []
     blocked: list[dict] = []
     claims: list[dict] = []
@@ -379,28 +469,6 @@ def _result_registry(
             continue
         if not isinstance(subproblem, SolvableModelIR):
             continue
-        runtime_failure = runtime_failures.get(subproblem.subproblem_id)
-        if runtime_failure is not None:
-            if subproblem.final_answers:
-                for answer in subproblem.final_answers:
-                    blocked.append({
-                        "id": answer.id,
-                        "subproblem_id": subproblem.subproblem_id,
-                        "reason": f"{runtime_failure.error_type}: {runtime_failure.message}",
-                        "failed_node_id": runtime_failure.node_id,
-                        "failed_operator_id": runtime_failure.operator_id,
-                        "recovery_action": runtime_failure.recovery_action,
-                    })
-            else:
-                blocked.append({
-                    "id": f"execution_failure_{runtime_failure.node_id}",
-                    "subproblem_id": subproblem.subproblem_id,
-                    "reason": f"{runtime_failure.error_type}: {runtime_failure.message}",
-                    "failed_node_id": runtime_failure.node_id,
-                    "failed_operator_id": runtime_failure.operator_id,
-                    "recovery_action": runtime_failure.recovery_action,
-                })
-            continue
         assumption_statements = [
             assumption.statement for assumption in subproblem.assumptions
         ]
@@ -409,8 +477,31 @@ def _result_registry(
         artifact_nodes = nodes_by_subproblem.get(sid, {})
         variables = {item.id: item for component in subproblem.execution_components
                      if isinstance(component, OperatorGraphExecutionComponent) for item in component.variables}
-        whole_answers = {answer.value_ref: answer.id for answer in subproblem.final_answers if answer.value_ref in values}
+        producers = subproblem.output_producers
+        answer_failures = {identifier: failure for (owner, identifier), failure in (failures_by_answer or {}).items()
+                           if owner == sid}
         for answer in subproblem.final_answers:
+            try:
+                alias, _ = split_output_reference(answer.value_ref, producers)
+            except ValueError:
+                continue
+            for node_id in [producers[alias], *answer.evidence_ids]:
+                if node_id in node_failures:
+                    answer_failures[answer.id] = node_failures[node_id]
+                    break
+        whole_answers = {answer.value_ref: answer.id for answer in subproblem.final_answers
+                         if answer.value_ref in values and answer.id not in answer_failures}
+        for answer in subproblem.final_answers:
+            if failure := answer_failures.get(answer.id):
+                blocked.append({
+                    "id": answer.id,
+                    "subproblem_id": sid,
+                    "reason": f"{failure.error_type}: {failure.message}",
+                    "failed_node_id": failure.node_id,
+                    "failed_operator_id": failure.operator_id,
+                    "recovery_action": failure.recovery_action,
+                })
+                continue
             try:
                 output, path = split_output_reference(answer.value_ref, values)
                 source_node = artifact_nodes[output]
@@ -424,13 +515,16 @@ def _result_registry(
                 continue
             variable = variables.get(answer.value_ref)
             projection = {}
+            # Keep the extractor as the producing node. Its field evidence belongs to the fit.
+            if source_node in (coefficient_fields or {}):
+                output, path = coefficient_fields[source_node]
             if path:
                 if output in whole_answers:
                     reference = f"result_registry.json#{whole_answers[output]}"
                 else:
                     reference = supporting_output_ref(sid, output)
-                    supporting_outputs.setdefault(sid, {})[output] = {"source_node": source_node, "value": values[output]}
-                projection = {"value_ref": answer.value_ref, "support_ref": reference}
+                    supporting_outputs.setdefault(sid, {})[output] = {"source_node": artifact_nodes[output], "value": values[output]}
+                projection = {"value_ref": f"{output}.{path}", "support_ref": reference}
             verified.append({
                 "id": answer.id,
                 "subproblem_id": subproblem.subproblem_id,
@@ -475,6 +569,7 @@ def _result_registry(
         **({"supporting_outputs": supporting_outputs} if supporting_outputs else {}),
         "blocked_results": blocked,
         "summary": {
+            "report_format": REGISTERED_REPORT_FORMAT,
             "coverage_status": "complete" if not blocked else ("partial" if verified else "blocked"),
             "verified_count": len(verified),
             "blocked_count": len(blocked),
@@ -484,6 +579,9 @@ def _result_registry(
 
 
 def _failure_recovery_action(error: Exception, node_id: str) -> str:
+    if isinstance(error, SourceConfirmationRequired):
+        return ("请在“修改题面或补充数据”中填入确认后的完整题面，写明变量、单位、目标及所有限制，"
+                "再点击“补充数据并重新建模”。旧任务保留。")
     if isinstance(error, FileNotFoundError):
         return (
             "Provide the declared attachment at the registered workspace path, "

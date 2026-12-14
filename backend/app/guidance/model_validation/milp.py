@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import math
+import re
 from collections.abc import Mapping
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
 
+from app.guidance.model_validation.integer_proof import _scaled, prove_integer_candidate
+from app.guidance.model_validation.source_linear import check_source_linear
 from app.guidance.model_validation.contracts import (
     ValidationCheck,
     failed,
@@ -16,6 +21,63 @@ from app.guidance.model_validation.contracts import (
     not_assessed,
     passed_check,
 )
+
+
+def check_milp_binding(*, root, model, node, solution, inputs=None) -> None:
+    """Check a solution against the actual approved component, not just its own matrix."""
+    from app.guidance.indexed_linear import expand_indexed_linear_model
+    from app.guidance.operator_runtimes.milp import _materialize_indexed_model
+
+    owners = [
+        component.model for part in model.subproblems if part.subproblem_id == node.subproblem_id
+        for component in getattr(part, "execution_components", ())
+        if component.kind == "indexed_linear" and component.solver_node_id == node.node_id
+    ]
+    if len(owners) != 1:
+        raise ValueError("MILP node has no unique approved owner")
+    approved, = owners
+    compiled = solution["compiled_model"]
+    if any(p.runtime_source is not None for p in approved.parameters):
+        template = approved.model_dump(mode="json")
+        if node.parameters.get("indexed_model_template") != template:
+            raise ValueError("MILP template differs from the approved model")
+        if inputs is not None and _materialize_indexed_model(template, inputs=inputs) != compiled:
+            raise ValueError("MILP matrix differs from materialized inputs")
+    else:
+        expected, issues = expand_indexed_linear_model(approved)
+        if issues or compiled != expected or compiled != node.parameters.get("compiled_model"):
+            raise ValueError("MILP matrix differs from the approved model or execution plan")
+
+    if node.operator_version == "2.1.0":
+        unit = Fraction(1)
+        if all(compiled["integrality"]):
+            costs, denominator = _scaled(compiled["objective"])
+            common = math.gcd(*costs)
+            if denominator > 1 and common and max(map(abs, costs)) < 2**53 * common:
+                unit = Fraction(common, denominator)
+        if solution["solver"].get("objective_unit") != str(unit):
+            raise ValueError("MILP objective unit differs from the exact approved coefficients")
+
+    catalog = root / "input_catalog.json"
+    problem = root / "problem_spec.json"
+    if not catalog.is_file() or not problem.is_file():
+        return
+    blocks = {block["source_ref"]: block["text"] for block in json.loads(catalog.read_bytes())["blocks"]}
+    facts = {f["fact_id"]: f for f in json.loads(problem.read_bytes())["locked_facts"]}
+    for term in compiled["provenance"]:
+        if not term["context"].endswith(" rhs"):
+            continue
+        fact = facts.get(term["source_ref"].split("#locked_facts/")[-1])
+        if not fact:
+            continue
+        # A directly assigned scalar on the right-hand side has no implicit
+        # conversion. More complex derived quantities need separate evidence.
+        name = re.escape(term["parameter_id"])
+        for ref in fact.get("source_refs", []):
+            match = re.fullmatch(rf"\s*{name}\s*=\s*([+-]?\d+(?:\.\d+)?)\s*", blocks.get(ref, ""))
+            if match and term["value"] * term["multiplier"] != float(match[1]):
+                raise ValueError(f"right-hand side disagrees with source {ref}")
+    check_source_linear(root=root, model=model, node=node, compiled=compiled)
 
 
 def _milp_problem(nodes: list[Mapping[str, Any]]) -> tuple | None:
@@ -129,6 +191,13 @@ def milp_feasibility(nodes: list[Mapping[str, Any]]) -> ValidationCheck:
     recorded = certificate.get("max_constraint_violation") if isinstance(certificate, Mapping) else None
     if violation is None or not finite_number(recorded):
         return failed("MILP bounds or conservation rows are malformed")
+    if "constraint_activity" in certificate or "decision_values" in node:
+        activity = certificate.get("constraint_activity")
+        recomputed = parsed[5] @ x
+        if (not isinstance(activity, list) or len(activity) != len(recomputed)
+                or not all(finite_number(v) and math.isclose(v, ref, rel_tol=0, abs_tol=1e-9)
+                           for v, ref in zip(activity, recomputed))):
+            return failed("MILP row activities disagree with the decisions and compiled constraints")
     if not math.isclose(float(recorded), violation, rel_tol=1e-9, abs_tol=1e-9):
         return failed("MILP constraint certificate disagrees with independent recomputation")
     if violation > 1e-7:
@@ -155,7 +224,7 @@ def milp_bounds(nodes: list[Mapping[str, Any]]) -> ValidationCheck:
     parsed = _milp_problem(nodes)
     if parsed is None:
         return not_assessed("compiled MILP bound evidence was not recorded")
-    node, _, _, _, _, _, _, _, _, _, sense = parsed
+    node, model, x, _, integrality, _, _, _, _, _, sense = parsed
     objective_value = node["objective_value"]
     certificate = node["bound_certificate"]
     solver = node["solver"]
@@ -166,6 +235,12 @@ def milp_bounds(nodes: list[Mapping[str, Any]]) -> ValidationCheck:
     gap = solver.get("mip_gap")
     if not all(finite_number(value) for value in (objective_value, primal, dual, gap)):
         return failed("MILP primal bound, dual bound, or gap is non-finite")
+    if solver.get("success") is not True or solver.get("status", 0) != 0 or gap < 0:
+        return failed("MILP solver did not report a successful optimum with a valid gap")
+    if "decision_values" in node:
+        labels = model.get("variable_labels", [])
+        if len(labels) != len(x) or len(set(labels)) != len(x) or node["decision_values"] != dict(zip(labels, x)):
+            return failed("MILP named decisions disagree with the solver vector")
     if not math.isclose(float(primal), float(objective_value), rel_tol=1e-9, abs_tol=1e-9):
         return failed("MILP primal bound disagrees with the objective")
     if sense == "minimize" and float(dual) > float(primal) + 1e-7:
@@ -175,6 +250,20 @@ def milp_bounds(nodes: list[Mapping[str, Any]]) -> ValidationCheck:
     recomputed_gap = abs(float(primal) - float(dual)) / max(abs(float(primal)), 1e-10)
     if not math.isclose(float(gap), recomputed_gap, rel_tol=1e-6, abs_tol=1e-8):
         return failed("MILP solver gap disagrees with bound recomputation")
+    if all(integrality == 1):
+        try:
+            optimum = prove_integer_candidate(model, x)
+        except (ValueError, OverflowError) as error:
+            return failed(f"integer optimality not verified: {error}")
+        # A fixed absolute tolerance alone would accept zero or even a reversed sign for small costs.
+        target = float(optimum)
+        if ((optimum and not target) or abs(target - objective_value) > min(1e-8, abs(target) * 1e-8)
+                or not math.isclose(target, primal, rel_tol=1e-8)
+                or (gap == 0 and not math.isclose(target, dual, rel_tol=1e-8))):
+            return failed("integer optimum differs from the published value or solver bounds")
+        return passed_check("the exact integer objective and absence of any better point were verified")
+    if abs(float(primal) - float(dual)) > 1e-7:
+        return failed("MILP bounds leave an unresolved objective gap")
     return passed_check("MILP primal bound, dual bound, and relative gap were independently checked")
 
 def milp_baseline(nodes: list[Mapping[str, Any]]) -> ValidationCheck:

@@ -12,6 +12,7 @@ from app.utils.log_util import logger
 from app.artifacts.document_images import _enforce_whitelist, _normalize_image_refs, _validate_image_references
 from app.artifacts.document_outputs import _remove_docx_outputs, _safe_artifact_basename, _skip_docx_export, _write_compat_aliases, append_guidance_audit_appendix
 from app.artifacts.document_validation import FinalizationValidationError, _contains_tool_protocol_text, _validate_coverage_disclosure, _validate_result_overview_semantics
+from app.artifacts.document_validation import validate_bound_document
 
 
 class DocumentFinalizer:
@@ -54,6 +55,7 @@ class DocumentFinalizer:
         normalized = _enforce_whitelist(normalized, allowed_images)
         _validate_coverage_disclosure(normalized, result_payload)
         _validate_result_overview_semantics(normalized, result_payload)
+        normalized = validate_bound_document(paper_content, normalized, result_payload)
 
         # ── Determine output paths ─────────────────────────────────────
         safe_basename = _safe_artifact_basename(artifact_basename)
@@ -162,6 +164,7 @@ class DocumentFinalizer:
         normalized = _normalize_image_refs(work_dir, normalized, allowed_images)
         _validate_image_references(work_dir, normalized, allowed_images, required_images)
         normalized = _enforce_whitelist(normalized, allowed_images)
+        normalized = validate_bound_document(paper_content, normalized, result_payload)
 
         # ── Determine output paths ─────────────────────────────────────
         safe_basename = _safe_artifact_basename(artifact_basename)

@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from typing import Any
 
+from app.guidance.artifacts import current_report_format
 from app.guidance.model_validation.contracts import finite_number
+from app.guidance.model_validation.integer_proof import EnumerationLimit, enumerate_optimum, integer_constraint_rows
+from app.guidance.output_references import supporting_output_ref
+from app.guidance.provenance import ReportOrigin
 
 from app.guidance.guidance_rendering.data import (
     _cell,
@@ -24,7 +29,11 @@ def _append_fact_traceability(
     *,
     problem_spec: dict[str, Any] | None,
     model: dict[str, Any],
+    origin: ReportOrigin | None = None,
 ) -> str:
+    if markdown and origin and origin.example_note:
+        first, _, rest = markdown.partition("\n")
+        markdown = first + "\n\n> " + origin.example_note + "\n" + rest
     if not isinstance(problem_spec, dict):
         return markdown
     facts = problem_spec.get("locked_facts", [])
@@ -49,6 +58,10 @@ def _append_fact_traceability(
             )
 
     lines = [markdown.rstrip(), "", "## 题面事实追踪", ""]
+    interpreted = origin.interpreted if origin else {}
+    if interpreted:
+        lines.extend(["标为“原文解释与推导”的条目来自歧义裁决。请按所引段落审阅其口径，"
+                      "勿视为原文直接给定的数值或独立计算证明。", ""])
     if facts:
         lines.extend([
             "| fact_id | 题面事实 | 值/单位 | 适用子问题 | InputCatalog 来源 | ModelIR 路径 |",
@@ -58,10 +71,12 @@ def _append_fact_traceability(
             if not isinstance(fact, dict):
                 continue
             value_unit = f"{fact.get('value')} {fact.get('unit') or ''}".strip()
+            decision = interpreted.get(fact.get("fact_id"))
+            label = f"【原文解释与推导 · {decision}】" if decision else ""
             lines.append(
                 "| {fact_id} | {statement} | {value_unit} | {scope} | {sources} | {paths} |".format(
                     fact_id=_cell(fact.get("fact_id")),
-                    statement=_cell(fact.get("statement")),
+                    statement=_cell(label + str(fact.get("statement") or "")),
                     value_unit=_cell(value_unit),
                     scope=_cell(_join_claim_items(fact.get("subproblem_ids"))),
                     sources=_cell(_join_claim_items(fact.get("source_refs"))),
@@ -86,7 +101,7 @@ def _append_fact_traceability(
                 )
             )
     else:
-        lines.append("- ProblemSpec 未登记题意歧义。")
+        lines.append("- 上述歧义已裁决，当前没有未决项。" if interpreted else "- ProblemSpec 未登记题意歧义。")
     return "\n".join(lines) + "\n"
 
 def _verification_layers(verification_report: dict[str, Any]) -> list[tuple[str, dict]]:
@@ -241,7 +256,45 @@ def _problem_understanding_lines(
         lines.append("- 时间/数据口径：以题设、附件字段、样本/period/time 单位和参数表登记为准。")
     return lines
 
-def _milp_certificate_lines(model: dict, registered: list[dict], executed_nodes: set[str], report: dict) -> list[str]:
+def integer_proof_description(proof, labels) -> str:
+    text = (f"独立枚举 {proof.candidate_count} 个候选点，"
+            f"{proof.feasible_count} 个可行点，最优解共 {proof.optimal_count} 个。")
+    if proof.optimal_points:
+        names = ", ".join(_cell(name) for name in labels)
+        points = "、".join("(" + ", ".join(map(str, point)) + ")" for point in proof.optimal_points)
+        label = "唯一最优解" if proof.optimal_count == 1 else "全部最优解"
+        text += f"{label} ({names}) 为 {points}。"
+    else:
+        text += "清单较长，仅给出数量及一组最优解。"
+    return text
+
+
+def _integer_proof_line(solution: dict, reference: str) -> str:
+    compiled = solution["compiled_model"]
+    try:
+        proof = enumerate_optimum(compiled, candidate=solution["x"])
+    except EnumerationLimit:
+        return f"- 对已执行的整数模型，精确分支复核排除了更优点。未核定并列最优解数量。证据见 {reference}。"
+    description = integer_proof_description(proof, compiled["variable_labels"])
+    return f"- 对已执行的整数模型，从约束和变量边界推得有限范围。{description}证据见 {reference}。"
+
+
+def _constraint_table(solution: dict, node: str) -> list[str]:
+    rows = integer_constraint_rows(solution["compiled_model"], solution["x"])
+    if not rows:
+        return []
+    lines = [
+        "", f"节点 `{_cell(node)}` 的整数解逐条回代。下界余量为取值减下界，上界余量为上界减取值。横线表示该侧没有限制。", "",
+        "| 约束 | 取值 | 下界 | 上界 | 下界余量 | 上界余量 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for row in rows:
+        fields = ("label", "activity", "lower", "upper", "lower_slack", "upper_slack")
+        lines.append("| " + " | ".join(_cell(row[k]) if row[k] is not None else "—" for k in fields) + " |")
+    return lines
+
+
+def _milp_certificate_lines(model: dict, registry: dict, executed_nodes: set[str], report: dict) -> list[str]:
     numerical = report.get("model_adequate", {}).get("numerical_validation", {})
     layers = (report.get("execution_verified", {}), report.get("evidence_supported", {}), numerical)
     if any(layer.get("status") != "passed" for layer in layers):
@@ -253,26 +306,55 @@ def _milp_certificate_lines(model: dict, registered: list[dict], executed_nodes:
         if component["kind"] == "indexed_linear" and component["solver_node_id"] in executed_nodes
     }
     checks = numerical.get("checks", {})
+    show_constraints = current_report_format(registry)
     lines = []
-    for result in registered:
+    published = {(item.get("subproblem_id"), item.get("source_node")) for item in registry.get("verified_results", [])}
+    counts = Counter(sid for sid, _ in eligible & published)
+    sources = {supporting_output_ref(sid, name): data
+               for sid, group in registry.get("supporting_outputs", {}).items() for name, data in group.items()}
+    for result in registry.get("verified_results", []):
         key = (result.get("subproblem_id"), result.get("source_node"))
-        if key not in eligible or not isinstance(result.get("value"), dict):
+        if key not in eligible:
             continue
-        eligible.remove(key)  # 同一次求解可服务多个答案项，只展示一份证书。
-        solution = result["value"]
+        ref = result.get("support_ref")
+        source = sources.get(ref) if ref else result
+        if not source or source.get("source_node") != key[1] or not isinstance(source.get("value"), dict):
+            continue
+        eligible.remove(key)
+        solution = source["value"]
         prefix = f"{key[0]}.mixed_integer_linear_optimization."
-        reference = f"`result_registry.json#{_cell(result['id'])}`"
+        if counts[key[0]] > 1 or prefix + key[1] + ".bound_and_gap" in checks:
+            prefix += key[1] + "."
+        reference = "`" + _cell(ref or f"result_registry.json#{result['id']}") + "`"
         certificate = solution.get("bound_certificate", {})
         primal, dual = certificate.get("primal_bound"), certificate.get("dual_bound")
         gap = solution.get("solver", {}).get("mip_gap")
         if checks.get(prefix + "bound_and_gap") == "passed" and all(finite_number(n) for n in (primal, dual, gap)):
             lines.append(f"- 节点 `{_cell(key[1])}` 的求解证书记录原始界 {primal}，对偶界 {dual}，相对间隙 {gap}。证据见 {reference}。")
+            if solution.get("compiled_model", {}).get("integrality") and all(
+                    value == 1 for value in solution["compiled_model"]["integrality"]):
+                lines.append(_integer_proof_line(solution, reference))
+                if show_constraints and all(checks.get(prefix + field) == "passed" for field in (
+                    "feasibility_and_conservation", "integrality_recompute", "objective_recompute",
+                )):
+                    lines.extend(_constraint_table(solution, key[1]))
         baseline = solution.get("baseline", {})
         if (checks.get(prefix + "baseline_comparison") == "passed" and baseline.get("feasible") is True
                 and finite_number(baseline.get("objective_value"))):
             method = "求解器以零目标求出可行点，" if baseline.get("method") == "zero_objective_feasible_point" else ""
             lines.append(f"- {method}可行基线点的原目标值为 {baseline['objective_value']}。证据见 {reference}。")
     return lines
+
+
+def operator_description(operator: dict, executed: bool) -> tuple[str, str]:
+    route = "已执行算子" if executed else "模型拟定的算子"
+    header = (f"- {route} `{_cell(operator['operator_id'])}`，节点 `{_cell(operator['node_id'])}`，"
+              f"输出 {_join_claim_items(operator['outputs'])}。")
+    if not operator.get("parameters"):
+        return header, ""
+    params = json.dumps(operator["parameters"], ensure_ascii=False, separators=(", ", ": "))
+    preview = params if len(params) <= 360 else params[:360] + "…（完整参数见 approved_model_ir.json）"
+    return header, f"  - 模型登记的算子参数 `{_cell(preview)}`。"
 
 
 def _registered_subproblem_modeling_lines(
@@ -301,14 +383,10 @@ def _registered_subproblem_modeling_lines(
                 ])
             else:
                 for operator in component.get("operators", []):
-                    node = operator["node_id"]
-                    route = "已执行算子" if node in executed_nodes else "模型拟定的算子"
-                    lines.append(f"- {route} `{_cell(operator['operator_id'])}`，节点 `{_cell(node)}`，"
-                                 f"输出 {_join_claim_items(operator['outputs'])}。")
-                    if operator.get("parameters"):
-                        params = json.dumps(operator["parameters"], ensure_ascii=False, separators=(", ", ": "))
-                        preview = params if len(params) <= 360 else params[:360] + "…（完整参数见 approved_model_ir.json）"
-                        lines.append(f"  - 模型登记的算子参数 `{_cell(preview)}`。")
+                    header, params = operator_description(operator, operator["node_id"] in executed_nodes)
+                    lines.append(header)
+                    if params:
+                        lines.append(params)
                 for candidate in subproblem.get("candidate_models", []):
                     if candidate.get("role") == "recommended":
                         lines.append(f"- 模型拟定的适用边界：{_cell(candidate['applicability_boundary'])}")

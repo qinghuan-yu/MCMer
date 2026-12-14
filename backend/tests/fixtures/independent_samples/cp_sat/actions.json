@@ -1,0 +1,971 @@
+[
+  {
+    "agent": "GuidanceDecomposerStructure",
+    "submission": {
+      "schema_version": "1.0",
+      "task_summary": "求解一个三变量非负整数线性规划问题，目标为最大化 2x+2y+3z，满足三个线性不等式约束；题目要求给出一个最优解，并报告 x、y、z 及对应的目标值。",
+      "subproblems": [
+        {
+          "id": "sp1",
+          "request_quote": "求一个最优解，报告 x、y、z 和对应的目标值。",
+          "title": "三变量整数线性规划最优解",
+          "objective": "在 x、y、z 为非负整数的条件下，最大化目标函数 2x+2y+3z，并给出一个最优解及目标值。",
+          "description": "建立并求解三变量整数线性规划模型；变量 x、y、z 均为非负整数，目标函数为 2x+2y+3z，约束包括 x+3.5y+1.5z≤25、3x−5y+7z≤45、5x+2y−6z≤37。求一个最优解，并报告 x、y、z 与目标值。",
+          "brief_description": "求三变量整数线性规划的一个最优解及对应目标值。",
+          "goals": [
+            "建立以 x、y、z 为非负整数决策变量的整数线性规划模型。",
+            "求解该整数线性规划，得到一个最优解。",
+            "计算并报告最优目标值 2x+2y+3z。",
+            "检验所得解满足所有非负整数条件和三个不等式约束。",
+            "说明所得解的最优性，或给出支撑最优性的计算依据。"
+          ],
+          "inputs": [
+            "x、y、z 均为非负整数",
+            "最大化 2x+2y+3z",
+            "约束 x+3.5y+1.5z≤25",
+            "约束 3x−5y+7z≤45",
+            "约束 5x+2y−6z≤37"
+          ],
+          "outputs": [
+            "一个最优解对应的 x、y、z 取值",
+            "该最优解对应的目标函数值 2x+2y+3z",
+            "最优解对各约束的检验结果",
+            "最优性说明或求解依据"
+          ],
+          "constraints": [
+            "x、y、z 均为非负整数",
+            "x+3.5y+1.5z≤25",
+            "3x−5y+7z≤45",
+            "5x+2y−6z≤37",
+            "目标函数 2x+2y+3z 最大化"
+          ],
+          "assumptions": [
+            "题目中的系数和不等号按给定数值直接使用",
+            "若存在多个最优解，题目只要求报告其中一个最优解"
+          ],
+          "candidate_directions": [
+            "整数枚举并结合变量上界缩小搜索范围",
+            "利用线性规划松弛界进行分支定界",
+            "利用约束传播和枚举候选 x、y、z 组合",
+            "将小数系数约束转化为等价整数系数约束后求解"
+          ],
+          "problem_type": "整数线性规划",
+          "depends_on_subproblem_ids": []
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceDecomposerFacts",
+    "submission": {
+      "locked_facts": [
+        {
+          "fact_id": "F001_VARIABLE_COUNT",
+          "statement": "题目为三变量整数规划，决策变量为 x、y、z。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-1",
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.variable_count",
+          "value": 3,
+          "unit": "个"
+        },
+        {
+          "fact_id": "F002_VARIABLE_INTEGRALITY",
+          "statement": "变量 x、y、z 均为整数变量。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.variables.integrality",
+          "value": "integer",
+          "unit": "none"
+        },
+        {
+          "fact_id": "F003_VARIABLE_NONNEGATIVITY",
+          "statement": "变量 x、y、z 均非负，即 x、y、z 均大于等于 0。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.variables.nonnegativity",
+          "value": "x,y,z >= 0",
+          "unit": "none"
+        },
+        {
+          "fact_id": "F004_OBJECTIVE_EXPRESSION",
+          "statement": "目标函数为最大化 2x + 2y + 3z。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.objective",
+          "value": "maximize 2*x + 2*y + 3*z",
+          "unit": "none"
+        },
+        {
+          "fact_id": "F005_OBJECTIVE_COEFF_X",
+          "statement": "目标函数中 x 的系数为 2。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.objective.coefficient.x",
+          "value": 2,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F006_OBJECTIVE_COEFF_Y",
+          "statement": "目标函数中 y 的系数为 2。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.objective.coefficient.y",
+          "value": 2,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F007_OBJECTIVE_COEFF_Z",
+          "statement": "目标函数中 z 的系数为 3。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.objective.coefficient.z",
+          "value": 3,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F008_CONSTRAINT_1_EXPRESSION",
+          "statement": "第一条约束为 x + 3.5y + 1.5z ≤ 25。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-5"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.1.expression",
+          "value": "x + 3.5*y + 1.5*z <= 25",
+          "unit": "none"
+        },
+        {
+          "fact_id": "F009_CONSTRAINT_1_COEFF_X",
+          "statement": "第一条约束中 x 的系数为 1。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-5"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.1.coefficient.x",
+          "value": 1,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F010_CONSTRAINT_1_COEFF_Y",
+          "statement": "第一条约束中 y 的系数为 3.5。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-5"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.1.coefficient.y",
+          "value": 3.5,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F011_CONSTRAINT_1_COEFF_Z",
+          "statement": "第一条约束中 z 的系数为 1.5。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-5"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.1.coefficient.z",
+          "value": 1.5,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F012_CONSTRAINT_1_RHS",
+          "statement": "第一条约束的右端常数为 25。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-5"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.1.rhs",
+          "value": 25,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F013_CONSTRAINT_2_EXPRESSION",
+          "statement": "第二条约束为 3x − 5y + 7z ≤ 45。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-6"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.2.expression",
+          "value": "3*x - 5*y + 7*z <= 45",
+          "unit": "none"
+        },
+        {
+          "fact_id": "F014_CONSTRAINT_2_COEFF_X",
+          "statement": "第二条约束中 x 的系数为 3。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-6"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.2.coefficient.x",
+          "value": 3,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F015_CONSTRAINT_2_COEFF_Y",
+          "statement": "第二条约束中 y 的系数为 -5。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-6"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.2.coefficient.y",
+          "value": -5,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F016_CONSTRAINT_2_COEFF_Z",
+          "statement": "第二条约束中 z 的系数为 7。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-6"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.2.coefficient.z",
+          "value": 7,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F017_CONSTRAINT_2_RHS",
+          "statement": "第二条约束的右端常数为 45。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-6"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.2.rhs",
+          "value": 45,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F018_CONSTRAINT_3_EXPRESSION",
+          "statement": "第三条约束为 5x + 2y − 6z ≤ 37。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-7"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.3.expression",
+          "value": "5*x + 2*y - 6*z <= 37",
+          "unit": "none"
+        },
+        {
+          "fact_id": "F019_CONSTRAINT_3_COEFF_X",
+          "statement": "第三条约束中 x 的系数为 5。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-7"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.3.coefficient.x",
+          "value": 5,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F020_CONSTRAINT_3_COEFF_Y",
+          "statement": "第三条约束中 y 的系数为 2。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-7"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.3.coefficient.y",
+          "value": 2,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F021_CONSTRAINT_3_COEFF_Z",
+          "statement": "第三条约束中 z 的系数为 -6。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-7"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.3.coefficient.z",
+          "value": -6,
+          "unit": "none"
+        },
+        {
+          "fact_id": "F022_CONSTRAINT_3_RHS",
+          "statement": "第三条约束的右端常数为 37。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-7"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "ilp.constraint.3.rhs",
+          "value": 37,
+          "unit": "none"
+        }
+      ],
+      "uncertainties": []
+    }
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {
+          "schema": "architecture"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "parameters"
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {
+          "schema": "variables"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "constraints"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "index_sets"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "objective"
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "variables": [
+            {
+              "id": "x",
+              "domain": "integer",
+              "lower_bound": 0,
+              "source_fact_ids": [
+                "F001_VARIABLE_COUNT",
+                "F002_VARIABLE_INTEGRALITY",
+                "F003_VARIABLE_NONNEGATIVITY"
+              ]
+            },
+            {
+              "id": "y",
+              "domain": "integer",
+              "lower_bound": 0,
+              "source_fact_ids": [
+                "F001_VARIABLE_COUNT",
+                "F002_VARIABLE_INTEGRALITY",
+                "F003_VARIABLE_NONNEGATIVITY"
+              ]
+            },
+            {
+              "id": "z",
+              "domain": "integer",
+              "lower_bound": 0,
+              "source_fact_ids": [
+                "F001_VARIABLE_COUNT",
+                "F002_VARIABLE_INTEGRALITY",
+                "F003_VARIABLE_NONNEGATIVITY"
+              ]
+            }
+          ],
+          "objective": {
+            "sense": "maximize",
+            "terms": [
+              {
+                "variable": {
+                  "variable_id": "x"
+                },
+                "coefficient": {
+                  "kind": "constant",
+                  "value": 2
+                }
+              },
+              {
+                "variable": {
+                  "variable_id": "y"
+                },
+                "coefficient": {
+                  "kind": "constant",
+                  "value": 2
+                }
+              },
+              {
+                "variable": {
+                  "variable_id": "z"
+                },
+                "coefficient": {
+                  "kind": "constant",
+                  "value": 3
+                }
+              }
+            ],
+            "source_fact_ids": [
+              "F004_OBJECTIVE_EXPRESSION",
+              "F005_OBJECTIVE_COEFF_X",
+              "F006_OBJECTIVE_COEFF_Y",
+              "F007_OBJECTIVE_COEFF_Z"
+            ]
+          },
+          "constraints": [
+            {
+              "id": "c1",
+              "terms": [
+                {
+                  "variable": {
+                    "variable_id": "x"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": 1
+                  }
+                },
+                {
+                  "variable": {
+                    "variable_id": "y"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": 3.5
+                  }
+                },
+                {
+                  "variable": {
+                    "variable_id": "z"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": 1.5
+                  }
+                }
+              ],
+              "relation": "less_equal",
+              "rhs": {
+                "kind": "constant",
+                "value": 25
+              },
+              "source_fact_ids": [
+                "F008_CONSTRAINT_1_EXPRESSION",
+                "F009_CONSTRAINT_1_COEFF_X",
+                "F010_CONSTRAINT_1_COEFF_Y",
+                "F011_CONSTRAINT_1_COEFF_Z",
+                "F012_CONSTRAINT_1_RHS"
+              ]
+            },
+            {
+              "id": "c2",
+              "terms": [
+                {
+                  "variable": {
+                    "variable_id": "x"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": 3
+                  }
+                },
+                {
+                  "variable": {
+                    "variable_id": "y"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": -5
+                  }
+                },
+                {
+                  "variable": {
+                    "variable_id": "z"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": 7
+                  }
+                }
+              ],
+              "relation": "less_equal",
+              "rhs": {
+                "kind": "constant",
+                "value": 45
+              },
+              "source_fact_ids": [
+                "F013_CONSTRAINT_2_EXPRESSION",
+                "F014_CONSTRAINT_2_COEFF_X",
+                "F015_CONSTRAINT_2_COEFF_Y",
+                "F016_CONSTRAINT_2_COEFF_Z",
+                "F017_CONSTRAINT_2_RHS"
+              ]
+            },
+            {
+              "id": "c3",
+              "terms": [
+                {
+                  "variable": {
+                    "variable_id": "x"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": 5
+                  }
+                },
+                {
+                  "variable": {
+                    "variable_id": "y"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": 2
+                  }
+                },
+                {
+                  "variable": {
+                    "variable_id": "z"
+                  },
+                  "coefficient": {
+                    "kind": "constant",
+                    "value": -6
+                  }
+                }
+              ],
+              "relation": "less_equal",
+              "rhs": {
+                "kind": "constant",
+                "value": 37
+              },
+              "source_fact_ids": [
+                "F018_CONSTRAINT_3_EXPRESSION",
+                "F019_CONSTRAINT_3_COEFF_X",
+                "F020_CONSTRAINT_3_COEFF_Y",
+                "F021_CONSTRAINT_3_COEFF_Z",
+                "F022_CONSTRAINT_3_RHS"
+              ]
+            }
+          ],
+          "architecture": {
+            "model_id": "three_var_ilp_sp1",
+            "subproblems": [
+              {
+                "execution_status": "solvable",
+                "execution_components": [
+                  "indexed_linear_model"
+                ],
+                "subproblem_id": "sp1",
+                "objective": "在 x、y、z 为非负整数的条件下，最大化 2x+2y+3z，并给出一个最优解及目标值。",
+                "data": [
+                  {
+                    "id": "question_statement",
+                    "source_ref": "inputs/question/question.txt",
+                    "fields": {
+                      "variable_domains": "paragraph-2",
+                      "objective": "paragraph-3",
+                      "constraint_1": "paragraph-5",
+                      "constraint_2": "paragraph-6",
+                      "constraint_3": "paragraph-7"
+                    }
+                  }
+                ],
+                "assumptions": [],
+                "candidate_models": [
+                  {
+                    "id": "exact_integer_linear_program",
+                    "role": "recommended",
+                    "operator_node_ids": [],
+                    "selection_metric": "整数可行解的最优目标值",
+                    "applicability_boundary": "适用于题面给定的确定性三变量整数线性规划；要求全部系数与右端常数保持不变。"
+                  },
+                  {
+                    "id": "continuous_relaxation_bound",
+                    "role": "baseline",
+                    "operator_node_ids": [],
+                    "selection_metric": "线性规划松弛提供的上界，仅用于评价整数最优值",
+                    "applicability_boundary": "仅提供连续松弛上界与最优性参照，不单独保证整数值，因此不作为最终可行解。"
+                  }
+                ],
+                "validation": {
+                  "model_families": [
+                    "mixed_integer_linear_optimization"
+                  ],
+                  "identifiability_checks": [
+                    "核对变量 x、y、z 的非负整数域已完整声明。",
+                    "核对目标函数三个系数及三条约束的系数、右端常数均逐项来自锁定事实。"
+                  ],
+                  "evidence_checks": [
+                    "求解后读取索引求解器返回的 solution，检查求解状态为最优。",
+                    "将返回的 x、y、z 回代三条约束，逐条核对左端不大于右端。",
+                    "核对返回解为整数且非负，并复算目标值 2x+2y+3z。",
+                    "若存在多个最优解，只报告求解器返回的一个最优解，并保留最优目标值证据。"
+                  ],
+                  "robustness_checks": [
+                    "将第一条约束两端乘以 2，得到等价的整数系数约束 2x+7y+3z≤50 后复算，核对最优目标值不变。",
+                    "对返回的最优解检查三条约束的松弛量，确认不存在违反约束的舍入或缩放。"
+                  ]
+                },
+                "final_answers": [
+                  {
+                    "id": "answer_x",
+                    "item": "最优解中的 x 取值",
+                    "value_ref": "solution",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "solve_indexed_model"
+                    ]
+                  },
+                  {
+                    "id": "answer_y",
+                    "item": "最优解中的 y 取值",
+                    "value_ref": "solution",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "solve_indexed_model"
+                    ]
+                  },
+                  {
+                    "id": "answer_z",
+                    "item": "最优解中的 z 取值",
+                    "value_ref": "solution",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "solve_indexed_model"
+                    ]
+                  },
+                  {
+                    "id": "answer_objective",
+                    "item": "最优目标值 2x+2y+3z",
+                    "value_ref": "solution",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "solve_indexed_model"
+                    ]
+                  },
+                  {
+                    "id": "answer_constraint_check",
+                    "item": "最优解对三条约束的检验结果",
+                    "value_ref": "solution",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "solve_indexed_model"
+                    ]
+                  },
+                  {
+                    "id": "answer_optimality",
+                    "item": "最优性说明或求解依据",
+                    "value_ref": "solution",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "solve_indexed_model"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {}
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "submit_model",
+        {}
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModelReviewer_sp1",
+    "submission": {
+      "subproblem_id": "sp1",
+      "status": "approved",
+      "assessment_status": "reviewed",
+      "assumption_checks": [],
+      "blocking_issues": [],
+      "required_revisions": [],
+      "revision_checks": [],
+      "source_conflicts": [],
+      "mathematical_checks": [
+        {
+          "requirement_id": "F001_VARIABLE_COUNT",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/variables/2"
+          ],
+          "rationale": "模型在 variables 数组中恰好声明了 x、y、z 三个决策变量，与 F001 的三变量事实一致，没有遗漏或额外变量。"
+        },
+        {
+          "requirement_id": "F002_VARIABLE_INTEGRALITY",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/variables/2"
+          ],
+          "rationale": "变量 x、y、z 的 domain 均为 integer，完整落实 F002 的整数性要求。"
+        },
+        {
+          "requirement_id": "F003_VARIABLE_NONNEGATIVITY",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/variables/2"
+          ],
+          "rationale": "变量 x、y、z 的 lower_bound 均为 0.0，未设置负下界，符合非负约束 x,y,z>=0。"
+        },
+        {
+          "requirement_id": "F004_OBJECTIVE_EXPRESSION",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/objective"
+          ],
+          "rationale": "objective 的 sense 为 maximize，terms 依次为 x 系数 2.0、y 系数 2.0、z 系数 3.0，对应最大化 2x+2y+3z。"
+        },
+        {
+          "requirement_id": "F005_OBJECTIVE_COEFF_X",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/objective/terms/0"
+          ],
+          "rationale": "目标函数第一个 term 的 variable_id 为 x，constant 系数为 2.0，与 F005 的 x 系数 2 一致。"
+        },
+        {
+          "requirement_id": "F006_OBJECTIVE_COEFF_Y",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/objective/terms/1"
+          ],
+          "rationale": "目标函数第二个 term 的 variable_id 为 y，constant 系数为 2.0，与 F006 的 y 系数 2 一致。"
+        },
+        {
+          "requirement_id": "F007_OBJECTIVE_COEFF_Z",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/objective/terms/2"
+          ],
+          "rationale": "目标函数第三个 term 的 variable_id 为 z，constant 系数为 3.0，与 F007 的 z 系数 3 一致。"
+        },
+        {
+          "requirement_id": "F008_CONSTRAINT_1_EXPRESSION",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/0"
+          ],
+          "rationale": "约束 c1 的 terms 为 1.0*x、3.5*y、1.5*z，relation 为 less_equal，rhs 为 25.0，对应 x+3.5y+1.5z<=25。"
+        },
+        {
+          "requirement_id": "F009_CONSTRAINT_1_COEFF_X",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/0/terms/0"
+          ],
+          "rationale": "约束 c1 中 variable_id 为 x 的 term 系数为 1.0，与 F009 一致。"
+        },
+        {
+          "requirement_id": "F010_CONSTRAINT_1_COEFF_Y",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/0/terms/1"
+          ],
+          "rationale": "约束 c1 中 variable_id 为 y 的 term 系数为 3.5，与 F010 一致。"
+        },
+        {
+          "requirement_id": "F011_CONSTRAINT_1_COEFF_Z",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/0/terms/2"
+          ],
+          "rationale": "约束 c1 中 variable_id 为 z 的 term 系数为 1.5，与 F011 一致。"
+        },
+        {
+          "requirement_id": "F012_CONSTRAINT_1_RHS",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/0/rhs"
+          ],
+          "rationale": "约束 c1 的 rhs 为 constant 25.0，与 F012 的右端常数 25 一致。"
+        },
+        {
+          "requirement_id": "F013_CONSTRAINT_2_EXPRESSION",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/1"
+          ],
+          "rationale": "约束 c2 的 terms 为 3.0*x、-5.0*y、7.0*z，relation 为 less_equal，rhs 为 45.0，对应 3x-5y+7z<=45。"
+        },
+        {
+          "requirement_id": "F014_CONSTRAINT_2_COEFF_X",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/1/terms/0"
+          ],
+          "rationale": "约束 c2 中 variable_id 为 x 的 term 系数为 3.0，与 F014 一致。"
+        },
+        {
+          "requirement_id": "F015_CONSTRAINT_2_COEFF_Y",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/1/terms/1"
+          ],
+          "rationale": "约束 c2 中 variable_id 为 y 的 term 系数为 -5.0，与 F015 的 -5 一致。"
+        },
+        {
+          "requirement_id": "F016_CONSTRAINT_2_COEFF_Z",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/1/terms/2"
+          ],
+          "rationale": "约束 c2 中 variable_id 为 z 的 term 系数为 7.0，与 F016 一致。"
+        },
+        {
+          "requirement_id": "F017_CONSTRAINT_2_RHS",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/1/rhs"
+          ],
+          "rationale": "约束 c2 的 rhs 为 constant 45.0，与 F017 的右端常数 45 一致。"
+        },
+        {
+          "requirement_id": "F018_CONSTRAINT_3_EXPRESSION",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/2"
+          ],
+          "rationale": "约束 c3 的 terms 为 5.0*x、2.0*y、-6.0*z，relation 为 less_equal，rhs 为 37.0，对应 5x+2y-6z<=37。"
+        },
+        {
+          "requirement_id": "F019_CONSTRAINT_3_COEFF_X",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/2/terms/0"
+          ],
+          "rationale": "约束 c3 中 variable_id 为 x 的 term 系数为 5.0，与 F019 一致。"
+        },
+        {
+          "requirement_id": "F020_CONSTRAINT_3_COEFF_Y",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/2/terms/1"
+          ],
+          "rationale": "约束 c3 中 variable_id 为 y 的 term 系数为 2.0，与 F020 一致。"
+        },
+        {
+          "requirement_id": "F021_CONSTRAINT_3_COEFF_Z",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/2/terms/2"
+          ],
+          "rationale": "约束 c3 中 variable_id 为 z 的 term 系数为 -6.0，与 F021 的 -6 一致。"
+        },
+        {
+          "requirement_id": "F022_CONSTRAINT_3_RHS",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/2/rhs"
+          ],
+          "rationale": "约束 c3 的 rhs 为 constant 37.0，与 F022 的右端常数 37 一致。"
+        },
+        {
+          "requirement_id": "$objective",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/objective",
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/variables/2"
+          ],
+          "rationale": "模型所求为最大化 2x+2y+3z，objective sense 为 maximize 且三个系数按 x、y、z 分别为 2.0、2.0、3.0；变量 x、y、z 均声明为非负整数，与该整数规划所求的最优目标值及最优解口径一致。"
+        },
+        {
+          "requirement_id": "$formulation",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/variables/2",
+            "/execution_components/0/model/objective",
+            "/execution_components/0/model/constraints/0",
+            "/execution_components/0/model/constraints/1",
+            "/execution_components/0/model/constraints/2"
+          ],
+          "rationale": "模型完整刻画了静态三变量整数线性规划：决策域为非负整数 x、y、z；目标为最大化 2x+2y+3z；三条约束 c1、c2、c3 的系数、不等号和右端常数均与锁定事实逐项一致。该问题没有时间边界、流量守恒或资源时序占用等动态机制，故不存在需要补列的初终边界或守恒约束；拆题没有遗漏题面的三个约束或目标函数，也没有改变不等号方向或变量符号。"
+        }
+      ]
+    }
+  }
+]

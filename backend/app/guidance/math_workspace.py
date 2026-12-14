@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import Field, TypeAdapter, ValidationError
 
+from app.artifacts.evidence_profile import uploaded_file_digests
 from app.guidance.contracts import ProblemSpec
 from app.guidance.evidence_consistency import InvalidAnswerEvidence
 from app.guidance.fact_coverage import FactCoverage, FactScope
@@ -17,10 +18,12 @@ from app.guidance.generation_validation import (
 from app.guidance.model_ir import (
     FactBindingSpec, IndexSetSpec, IndexedLinearExecutionComponent, IndexedVariableSpec, IRModel, ModelIR,
 )
+from app.guidance.model_ir_compiler import file_input_errors
 from app.guidance.model_ir_drafts import (
     FormulationContext, IndexedLinearConstraintDraft, IndexedLinearCoreDraft, IndexedLinearFormulationDraft,
     IndexedLinearObjectiveDraft, IndexedParameterDraft, ModelIRGenerationDraft, SolvableModelIRDraft,
 )
+from app.guidance.modeling_context import GRAPH_FIELD_CONTRACT
 from app.guidance.operators import OperatorRegistry
 from app.guidance.parameter_evidence import _fact_values
 from app.guidance.static_bindings import FactValueBinding
@@ -59,7 +62,7 @@ class _Edit(_Draft):
 
 class _Inspect(IRModel):
     schema_section: Literal["architecture", "index_sets", "parameters", "additional_index_sets",
-                            "variables", "objective", "constraints"] | None = Field(default=None, alias="schema")
+                            "variables", "objective", "constraints", "graph_variables", "candidate_models"] | None = Field(default=None, alias="schema")
     parameter_id: str | None = None
     offset: int = Field(default=0, ge=0)
 
@@ -84,6 +87,8 @@ class MathWorkspace:
         self.evidence_profile = evidence_profile
         self.registry = registry
         self.scope = FactScope.from_problem_spec(problem_spec, subproblem_id)
+        target = next(item for item in problem_spec.subproblems if item.id == subproblem_id)
+        self._uncertainty_refs = {f"problem_spec.json#uncertainties/{key}" for key in target.required_uncertainty_ids}
         self._draft = _Draft()
         self._coverage = FactCoverage(self.scope)
         self._core = IndexedLinearCoreDraft(index_sets=[]).promote_core()
@@ -103,13 +108,13 @@ class MathWorkspace:
         }
         fields = {name: {"type": "array", "items": {"type": "object"}, "description": desc}
                   for name, desc in descriptions.items()}
-        fields["architecture"] = {"type": "object", "description": "ModelIRGenerationDraft，含 model_id 和一个 subproblems 条目。"}
+        fields["architecture"] = {"type": "object", "description": "ModelIRGenerationDraft，含 model_id 和一个 subproblems 条目。" + GRAPH_FIELD_CONTRACT}
         fields["objective"] = {"type": "object", "description": "含 sense、terms，可用 source_fact_ids 登记优化目标的依据。"}
         return [
             _function("inspect_model", "读取草稿和未覆盖事实。schema 指定字段时查看完整格式。parameter_id 可分页读取已物化数值。",
                       _Inspect.model_json_schema()),
             _function("inspect_operators", "读取已登记算子的输入输出合同。", _Operators.model_json_schema()),
-            _function("edit_model", "原子编辑：集合按 id 新增或替换，单值字段整体替换。失败时可单独改正出错项。",
+            _function("edit_model", "集合按 id 更新，architecture 整体替换。一次编辑失败则其中所有变更都未保存，请一并修正后重交。",
                       {"type": "object", "properties": fields, "additionalProperties": False, "minProperties": 1}),
             _function("submit_model", "检查全部数学结构、来源引用及覆盖范围，将候选交给独立审核。", _NoArgs.model_json_schema()),
         ]
@@ -144,12 +149,64 @@ class MathWorkspace:
                     "available_evidence_ids": exc.available}
         except ValidationError as exc:
             issues = exc.errors(include_url=False, include_input=False)
-            detail = "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in issues[:6])
-            return {"ok": False, "error": detail}
+            grouped = {}
+            for issue in issues:
+                key = tuple("*" if isinstance(i, int) else i for i in issue["loc"]), issue["msg"]
+                grouped.setdefault(key, []).append(".".join(map(str, issue["loc"])))
+            detail = "; ".join(f"{paths[0]}: {message}" + (f" (×{len(paths)})" if len(paths) > 1 else "")
+                               for (_, message), paths in list(grouped.items())[:6])
+            return self._rejection(name, arguments, detail)
         except (ValueError, TypeError, KeyError, IndexError) as exc:
-            return {"ok": False, "error": str(exc)}
+            return self._rejection(name, arguments, str(exc))
+
+    def _rejection(self, name, arguments, error):
+        result = {"ok": False, "error": error}
+        if name != "edit_model" or not isinstance(arguments, dict):
+            return result
+        architecture = arguments.get("architecture")
+        parts = architecture.get("subproblems") if isinstance(architecture, dict) else None
+        if not isinstance(parts, list) or len(parts) != 1 or not isinstance(parts[0], dict):
+            return result
+        result["allowed_uncertainty_refs"] = sorted(self._uncertainty_refs)
+        if isinstance(parts[0].get("operators"), list) and parts[0]["operators"]:
+            result.update(self._graph_feedback(parts[0]["operators"]))
+        if parts[0].get("execution_components") == ["operator_graph"]:
+            # The failed patch is atomic. Only name fields which are still in the accepted draft.
+            fields = {key: [entry.id for entry in getattr(self._draft, key)]
+                      for key in _COLLECTIONS if getattr(self._draft, key)}
+            if self._draft.objective is not None:
+                fields["objective"] = True
+            if fields:
+                result["incompatible_indexed_fields"] = fields
+        return result
+
+    def _graph_feedback(self, operators: list) -> dict:
+        # The edit may not have parsed. Derive expectations only from registered
+        # ports, never persist or interpret an unvalidated patch as a model.
+        files = sorted(uploaded_file_digests(self.evidence_profile))
+        shapes, errors = {}, {}
+        for node in operators[:100]:
+            if not isinstance(node, dict) or not isinstance(node.get("operator_id"), str):
+                continue
+            definition = self.registry.get(node["operator_id"])
+            if definition is None:
+                continue
+            if isinstance(node.get("inputs"), dict) and isinstance(node.get("node_id"), str):
+                errors.update(file_input_errors(node["node_id"], definition, node["inputs"], files))
+            if not isinstance(node.get("outputs"), list):
+                continue
+            for alias, port in zip(node["outputs"], definition.outputs.values()):
+                if isinstance(alias, str) and port.value_kind in {"vector", "matrix"}:
+                    shapes[alias[:100]] = ["n"] if port.value_kind == "vector" else ["m", "n"]
+        return {"graph_contract": GRAPH_FIELD_CONTRACT,
+                "output_shapes": dict(list(shapes.items())[:16]),
+                "file_input_errors": list(errors)[:12], "registered_files": files[:10]}
 
     def _inspect(self, request: _Inspect) -> dict:
+        if request.schema_section in {"graph_variables", "candidate_models"}:
+            key = "variables" if request.schema_section == "graph_variables" else "candidate_models"
+            field = SolvableModelIRDraft.model_fields[key]
+            return {"schema": TypeAdapter(field.rebuild_annotation()).json_schema()}
         if request.schema_section is not None:
             annotation = _Draft.model_fields[request.schema_section].annotation
             return {"schema": TypeAdapter(annotation).json_schema()}
@@ -202,8 +259,15 @@ class MathWorkspace:
 
         updated = _Draft.model_validate(draft)
         architecture = updated.architecture
+        if architecture is not None:
+            for part in architecture.subproblems:
+                for assumption in getattr(part, "assumptions", []):
+                    if (assumption.basis == "problem_ambiguity"
+                            and not self._uncertainty_refs.issuperset(assumption.source_refs)):
+                        raise ValueError(f"assumptions.{assumption.id}: problem_ambiguity requires a current "
+                                         "in-scope uncertainty. Cite resolved facts via source_fact_ids.")
         coverage = (_validate_generation_draft_slice(architecture, expected_id=self.subproblem_id,
-                    registry=self.registry, problem_spec=self.problem_spec)
+                    registry=self.registry, problem_spec=self.problem_spec, evidence_profile=self.evidence_profile)
                     if architecture else FactCoverage(self.scope))
         if architecture is not None and not self._is_indexed(architecture):
             if any(getattr(updated, field) for field in (*_COLLECTIONS, "objective")):

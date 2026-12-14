@@ -14,7 +14,7 @@
     <!-- 空状态 -->
     <div v-else-if="tasks.length === 0" class="empty-state">
       <h3>还没有历史项目</h3>
-      <p>完成一次数学建模任务后，项目将出现在这里</p>
+      <p>提交题目后，你可以在这里继续编辑草稿或查看结果。</p>
     </div>
 
     <!-- 任务列表 -->
@@ -27,15 +27,12 @@
           'has-paper': task.has_paper,
           'is-revision': task.is_revision,
         }"
-        tabindex="0"
-        role="button"
-        @click="openTask(task)"
-        @keydown.enter.prevent="openTask(task)"
-        @keydown.space.prevent="openTask(task)"
       >
         <div class="task-card-header">
           <div class="task-title-block">
-            <span v-if="task.is_revision" class="revision-badge">修订</span>
+            <span v-if="task.offline_example" class="revision-badge">离线示例</span>
+            <span v-if="task.guidance_origin" class="revision-badge">文字修订</span>
+            <span v-else-if="task.is_revision && task.modeling_mode !== 'guided'" class="revision-badge">修订</span>
             <span class="task-title">{{ getProjectTitle(task) }}</span>
           </div>
         </div>
@@ -49,15 +46,13 @@
 
         <div class="task-meta">
           <span v-if="task.status" class="meta-item task-status" :class="task.status">
-            {{ statusMap[task.status] || task.status }}
+            {{ task.publication_invalid ? '交付材料待复核' : statusMap[task.status] || task.status }}
           </span>
           <span v-if="task.created_at" class="meta-item">
-            🕐 {{ formatDate(task.created_at) }}
+            {{ formatDate(task.created_at) }}
           </span>
-          <span v-if="task.has_paper" class="meta-item success">📄 有方案</span>
-          <span v-if="task.has_notebook" class="meta-item info">📓 有代码</span>
           <span v-if="task.revision_count > 0" class="meta-item warning">
-            🔄 {{ task.revision_count }} 次修订
+            {{ task.revision_count }} 次修订
           </span>
         </div>
 
@@ -66,7 +61,7 @@
             class="btn-open"
             @click.stop="openTask(task)"
           >
-            打开项目
+            {{ task.needs_reconciliation ? '打开项目核对账单' : task.modeling_mode === 'guided' && task.status === 'pending' ? '继续核对' : '打开项目' }}
           </button>
           <button
             v-if="task.can_stop"
@@ -81,24 +76,26 @@
             class="btn-view"
             @click.stop="$emit('viewPaper', task.task_id)"
           >
-            查看方案
+            {{ task.guidance_origin ? '查看修订稿' : '查看方案' }}
           </button>
+          <button v-if="task.task_type !== 'polish' && !task.needs_reconciliation && !['pending', 'running'].includes(task.status)"
+            class="btn-view" @click.stop="expandedId = expandedId === task.task_id ? '' : task.task_id">
+            {{ expandedId === task.task_id ? '收起结果' : '结果与补件' }}
+          </button>
+          <details v-if="task.has_paper || task.can_delete !== false" class="more-actions">
+            <summary>更多操作</summary>
+            <div>
           <button
             v-if="task.has_paper"
             class="btn-revise"
             @click.stop="startRevise(task)"
           >
-            修订方案
+            在线润色文字
           </button>
-          <a
-            v-if="task.has_paper"
-            class="btn-download"
-            :href="workspaceDownloadUrl(task)"
-            download
-            @click.stop
-          >
-            下载工作区
-          </a>
+          <WorkspaceDownload v-if="task.has_paper && task.guidance_origin" :filename="task.guidance_origin.task_id + '-workspace.zip'"
+            :href="`/api/tasks/${encodeURIComponent(task.guidance_origin.task_id)}/workspace.zip`">下载原任务复算包</WorkspaceDownload>
+          <WorkspaceDownload v-else-if="task.has_paper && task.task_type !== 'polish'" :filename="task.task_id + '-workspace.zip'"
+            :href="`/api/tasks/${encodeURIComponent(task.task_id)}/workspace.zip`">下载工作区</WorkspaceDownload>
           <button
             v-if="task.can_delete !== false"
             class="btn-delete"
@@ -107,9 +104,15 @@
           >
             {{ deletingTaskId === task.task_id ? '删除中...' : '删除项目' }}
           </button>
+            </div>
+          </details>
           <span v-if="!task.has_paper && task.status === 'failed'" class="hint-text">
             任务未完成，无可用方案
           </span>
+        </div>
+        <div v-if="expandedId === task.task_id" @click.stop @keydown.stop>
+          <TaskDelivery :task-id="task.task_id" :status="task.status" :loading="!!submitting"
+            @remodel="(id, question, file) => emit('remodel', id, question, file)" />
         </div>
       </div>
     </div>
@@ -117,25 +120,16 @@
     <!-- 修订对话框 -->
     <div v-if="showReviseDialog" class="dialog-overlay" @click.self="closeReviseDialog">
       <div class="dialog-card">
-        <h3>修订方案</h3>
+        <h3>在线润色文字</h3>
         <p class="dialog-subtitle">
-          对当前项目的指导方案提出修改建议
+          润色任务会向模型服务商发送文稿并按服务商计费。修改题面和数据请使用“结果与补件”。
         </p>
         <textarea
           v-model="reviseFeedback"
-          placeholder="请描述你希望如何修改方案，例如：
-- 在模型假设部分增加正态分布假设
-- 修改第三章的算法，使用遗传算法替代贪心算法
-- 增加灵敏度分析章节
-- 修正符号说明中的变量定义
-- 重新做数据可视化图表"
+          placeholder="例如，简化摘要措辞，统一术语和符号说明。"
           rows="8"
           class="revise-input"
         ></textarea>
-        <label class="checkbox-label">
-          <input type="checkbox" v-model="reviseWithCode" />
-          同时让代码手重新执行相关代码
-        </label>
         <label class="checkbox-label mode-label">
           修订模式
           <BaseSelect v-model="workflowMode" :options="workflowModeOptions" />
@@ -147,7 +141,7 @@
             :disabled="!reviseFeedback.trim()"
             @click="submitRevise"
           >
-            提交修订
+            提交在线润色
           </button>
         </div>
       </div>
@@ -158,6 +152,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import BaseSelect from './ui/BaseSelect.vue'
+import TaskDelivery from './TaskDelivery.vue'
+import WorkspaceDownload from './WorkspaceDownload.vue'
 import { workflowModeOptions, type WorkflowMode } from '../constants/workflowModes'
 
 interface HistoryTask {
@@ -175,11 +171,19 @@ interface HistoryTask {
   parent_task_id: string
   can_stop?: boolean
   can_delete?: boolean
+  offline_example?: string
+  modeling_mode?: 'automatic' | 'guided'
+  needs_reconciliation?: boolean
+  publication_invalid?: boolean
+  guidance_origin?: { task_id: string; status: string }
 }
 
+defineProps<{ submitting?: boolean }>()
+const expandedId = ref('')
 const emit = defineEmits<{
+  remodel: [taskId: string, question: string, file?: File]
   openProject: [task: HistoryTask]
-  viewPaper: [taskId: string]
+  viewPaper: [taskId: string, edit?: boolean]
   revise: [taskId: string, feedback: string, reviseCode: boolean, workflowMode: WorkflowMode]
   newTask: []
 }>()
@@ -193,7 +197,6 @@ const stoppingTaskId = ref('')
 const showReviseDialog = ref(false)
 const reviseTargetId = ref('')
 const reviseFeedback = ref('')
-const reviseWithCode = ref(false)
 const workflowMode = ref<WorkflowMode>('standard')
 
 const statusMap: Record<string, string> = {
@@ -222,9 +225,12 @@ function formatDate(isoStr: string): string {
 }
 
 function startRevise(task: HistoryTask) {
+  if (task.task_type !== 'polish' || task.guidance_origin) {
+    emit('viewPaper', task.task_id, true)
+    return
+  }
   reviseTargetId.value = task.task_id
   reviseFeedback.value = ''
-  reviseWithCode.value = false
   workflowMode.value = task.workflow_mode || 'standard'
   showReviseDialog.value = true
 }
@@ -233,15 +239,13 @@ function getProjectTitle(task: HistoryTask) {
   if (task.task_type === 'polish') {
     return task.is_revision ? '润色修订项目' : '论文润色项目'
   }
-  return task.is_revision ? '方案修订项目' : '建模方案项目'
+  if (task.modeling_mode === 'guided') return task.is_revision ? '确认建模 · 重算' : '确认建模'
+  if (task.offline_example) return '固定回放'
+  return task.is_revision ? '方案修订项目' : '自动建模'
 }
 
 function openTask(task: HistoryTask) {
   emit('openProject', task)
-}
-
-function workspaceDownloadUrl(task: HistoryTask) {
-  return `/api/tasks/${encodeURIComponent(task.task_id)}/workspace.zip`
 }
 
 function closeReviseDialog() {
@@ -250,7 +254,7 @@ function closeReviseDialog() {
 
 function submitRevise() {
   if (!reviseFeedback.value.trim()) return
-  emit('revise', reviseTargetId.value, reviseFeedback.value.trim(), reviseWithCode.value, workflowMode.value)
+  emit('revise', reviseTargetId.value, reviseFeedback.value.trim(), false, workflowMode.value)
   showReviseDialog.value = false
 }
 
@@ -305,13 +309,8 @@ async function stopTask(task: HistoryTask) {
       throw new Error(data.detail || '停止任务失败')
     }
 
-    tasks.value = tasks.value.map((item) => {
-      if (item.task_id !== task.task_id) return item
-      return {
-        ...item,
-        status: 'cancelled',
-      }
-    })
+    // Cancellation can leave a request awaiting a provider bill. Use the saved task actions.
+    await loadHistory()
   } catch (error) {
     console.error('停止任务失败:', error)
     window.alert(error instanceof Error ? error.message : '停止任务失败，请重试')
@@ -401,24 +400,21 @@ onMounted(async () => {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px 20px;
-  cursor: pointer;
-  transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+  overflow-wrap: anywhere;
+  transition: border-color .15s;
 }
 
 .task-card:hover,
 .task-card:focus-visible {
-  transform: translateY(-2px);
-  border-color: rgba(36, 78, 168, 0.3);
-  box-shadow: 0 14px 30px rgba(20, 28, 45, 0.08);
-  outline: none;
+  border-color: #b1c5e8;
 }
 
 .task-card.has-paper {
-  border-left: 3px solid var(--success);
+  border-color: #dbe2ee;
 }
 
 .task-card.is-revision {
-  border-left: 3px solid var(--warning);
+  border-color: #dbe2ee;
 }
 
 .task-card-header {
@@ -500,6 +496,9 @@ onMounted(async () => {
 .meta-item.warning { color: var(--warning); }
 .meta-item.muted { color: var(--text-secondary); opacity: 0.6; }
 
+.more-actions { min-width: 0; margin-left: auto; font-size: 14px; }
+.more-actions summary { cursor: pointer; padding: 8px; color: var(--muted); text-align: right; }
+.more-actions > div { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .task-actions {
   display: flex;
   flex-wrap: wrap;
@@ -827,10 +826,8 @@ onMounted(async () => {
 }
 
 @media (max-width: 430px) {
-  .task-actions,
-  .dialog-actions {
-    grid-template-columns: 1fr;
-  }
+  .task-actions, .dialog-actions { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .more-actions[open] { grid-column: 1 / -1; width: 100%; }
 
   .revision-badge {
     flex: 0 0 auto;

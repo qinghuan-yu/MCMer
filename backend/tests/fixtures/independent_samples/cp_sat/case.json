@@ -1,0 +1,22 @@
+{
+  "case_id": "cp_sat",
+  "source_url": "https://developers.google.com/optimization/cp/cp_example?hl=en",
+  "source_sha256": "b4880d5b691d3ce6fcee8f60abe2306cb885b9de91a23f99e594f440a430987f",
+  "description": "Google OR-Tools 优化示例，翻译为中文，将两个半整数系数改写为等值有限小数。仅发送题面，不包含解法或示例输出。",
+  "task_file": "question.txt",
+  "task_sha256": "c44e30422d4021ccd5f2e12349ad08dd1c54e8f99f503467a2f520d0b063b9c7",
+  "attachments": [],
+  "budget": {
+    "model": "deepseek-flash",
+    "endpoint": "https://api.deepseek.com",
+    "max_calls": 12,
+    "max_total_tokens": 250000,
+    "max_total_run_seconds": 720,
+    "max_runs": 1,
+    "max_cny": 2
+  },
+  "acceptance": [
+    "从原题独立枚举非负整数可行集，核对三个变量、目标、全部约束及余量，决策与最大值须精确一致。",
+    "按全部必答项复核登记结果、实际发布的报告与原封下载包。真实模型、离线模拟和回放分别记录，不计入正式盲测。"
+  ]
+}

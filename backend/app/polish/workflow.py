@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
 from typing import AsyncGenerator
 
 from app.artifacts.contracts import ProblemContract
+from app.artifacts.document_validation import (
+    FinalizationValidationError, guidance_wording_options, validate_guidance_wording,
+)
+from app.artifacts.workspace_archive import (
+    WorkspaceArchiveIncompleteError, guidance_revision, revision_bytes, validate_revision_input, validate_revision_source,
+)
 from app.artifacts.registry import ArtifactRegistry
 from app.core.agents.agent import Agent
 from app.core.agents.coder_agent import CoderAgent
@@ -94,6 +103,10 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
     paper_content = task.get("paper_content", "")
     if not paper_content and task.get("parent_task_id"):
         paper_content = task_manager.load_paper(task.get("parent_task_id", "")) or ""
+    origin = task.get("guidance_origin")
+    if guidance_revision(task):
+        # A published report stays one document, also in strict review mode.
+        budget = replace(budget, writer=replace(budget.writer, sectioned=False))
 
     # ── Use ProblemContract for language (single source of truth) ──────
     contract = _resolve_polish_contract(task, workflow_mode, question, paper_content)
@@ -111,11 +124,16 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
         raise ValueError("润色任务缺少论文正文，请粘贴 Markdown 内容或上传 zip/docx/pdf 论文源文件")
 
     models = _build_models(budget)
-    code_interpreter = _build_code_interpreter(work_dir, chart_language)
-    scholar = OpenAlexScholar()
+    code_interpreter = None
+    scholar = None
     stage_outputs: dict[str, object] = {}
 
     try:
+        if guidance_revision(task):
+            validate_revision_input(Path(work_dir), task)
+        else:
+            code_interpreter = _build_code_interpreter(work_dir, chart_language)
+            scholar = OpenAlexScholar()
         source_paper_path = os.path.join(work_dir, "source_paper.md")
         if paper_content:
             with open(source_paper_path, "w", encoding="utf-8") as f:
@@ -139,17 +157,17 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
         stage_outputs["workflow_mode"] = workflow_mode
         stage_outputs["chart_language"] = chart_language
         stage_outputs["chart_language_context"] = chart_language_context
-        yield _message("breakdown", _preview(str(stage_outputs["breakdown"])))
+        yield _message("breakdown", "已整理润色要求。")
 
-        if workflow_mode == "fast":
-            stage_outputs["consistency"] = "Fast 模式跳过模型一致性审查。"
+        if workflow_mode == "fast" or origin:
+            stage_outputs["consistency"] = "文字修订保留原有数学内容，不建立新模型。"
             recalculation_result = CoderToWriter(
-                coder_response="Fast 模式跳过数据计算复核。",
+                coder_response="文字编辑未重新计算数据。",
                 created_images=[],
                 structured_result_files=[],
             )
             stage_outputs["recalculation"] = recalculation_result.model_dump()
-            stage_outputs["chart_consistency"] = "Fast 模式跳过图文一致性审查。"
+            stage_outputs["chart_consistency"] = "文字编辑未重绘图表。"
         else:
             yield _progress(task_id, "consistency", 0.24, "模型一致性审查 Agent 正在检查全文", current_subtask="模型一致性审查")
             consistency_prompt = (
@@ -297,17 +315,33 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
             "请输出修订后的完整 Markdown 论文；若需要替换图片，请同步更新 Markdown 图片路径。"
             "若图片语义是 data_overview，只能按变量分布/相关性概览描述，禁止写成拟合曲线或残差图。"
         )
+        if origin:
+            options = "\n".join(" | ".join([current, *choices])
+                                for current, choices in guidance_wording_options(paper_content).items())
+            writer.system_prompt = (
+                "只编辑原报告。下面每行列出同一句可互换的写法，用竖线分隔。只能将匹配的整行换成该行的另一种写法。"
+                "其他内容包括空行、证据、适用条件和表格必须逐字保留。禁止调用工具、增加结论或重算。"
+                "输出完整 Markdown。无法满足的要求保留原文。\n" + options
+            )
+            wording_prompt = f"# 用户润色要求\n{requirements}\n\n# 原报告\n{paper_content}"
         final_paper = await _run_writer_stage(
             writer=writer,
             prompt=wording_prompt,
             available_images=writer_allowed_images,
             sub_title="论文措辞修订",
             budget=budget,
+            allow_section_fallback=not origin,
         )
         if not final_paper.strip():
             raise ValueError("论文措辞修订阶段返回空内容")
+        if origin:
+            validate_guidance_wording(paper_content, final_paper)
+            if paper_content.strip().splitlines() == final_paper.strip().splitlines():
+                raise FinalizationValidationError(
+                    "原报告未修改，未生成新版本。可以选择其他标题或说明，修改数学内容请重新建模。",
+                    error_code="POLISH_NO_CHANGE",
+                )
         stage_outputs["wording"] = final_paper
-        yield _message("wording", _preview(final_paper), section="论文措辞修订")
 
         if workflow_mode == "strict":
             yield _progress(task_id, "final_audit", 0.94, "润色终审 Agent 正在核对最终稿一致性", current_subtask="润色终审")
@@ -328,8 +362,10 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
                 final_polish_audit_prompt,
                 "润色终审",
             )
-            yield _message("final_audit", _preview(str(stage_outputs["final_polish_audit"])), section="润色终审")
+            yield _message("final_audit", "已结束措辞复核。", section="润色终审")
 
+        if origin:
+            validate_revision_source(Path(work_dir).parent, origin, final_paper)
         finalized_output = await FinalizerStage.finalize_success(
             work_dir=work_dir,
             task_id=task_id,
@@ -340,6 +376,7 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
             result_payload={
                 "question": question,
                 "paper_content": paper_content,
+                "guidance_origin": origin,
                 "requirements": requirements,
                 "data_context": data_context,
                 "stages": stage_outputs,
@@ -348,9 +385,20 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
         )
         paper_path = finalized_output.paper_path
         docx_path = finalized_output.docx_path
-        notebook_path = finalized_output.notebook_path
+        notebook_path = finalized_output.notebook_path if code_interpreter is not None else ""
 
-        task_manager.update_status(task_id, TaskStatus.COMPLETED)
+        if origin:
+            try:
+                published = revision_bytes(Path(work_dir), task, expected=final_paper)
+            except WorkspaceArchiveIncompleteError as exc:
+                raise FinalizationValidationError(
+                    "原报告、证据或导出文稿在发布前发生变化，请重新核验。",
+                    error_code="POLISH_SOURCE_CHANGED",
+                ) from exc
+            task_manager.update_task_fields(task_id, status=TaskStatus.COMPLETED.value,
+                                            revision_sha256=sha256(published).hexdigest())
+        else:
+            task_manager.update_status(task_id, TaskStatus.COMPLETED)
         yield _build_completed_task_result(
             task_id=task_id,
             task_type="polish",
@@ -364,7 +412,8 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
     except Exception as exc:
         logger.exception(f"润色工作流执行失败: {exc}")
         error_message, error_code, error_type, error_details = _classify_failure(exc)
-        task_manager.update_status(task_id, TaskStatus.FAILED)
+        task_manager.update_task_fields(task_id, status=TaskStatus.FAILED.value,
+                                        error_code=error_code, error_message=error_message)
         yield _build_failed_task_result(
             task_id=task_id,
             task_type="polish",
@@ -375,6 +424,8 @@ async def run_polish_workflow(task_id: str, task: dict) -> AsyncGenerator[dict, 
             error_details=error_details,
         )
     finally:
-        await code_interpreter.close()
-        await scholar.close()
+        if code_interpreter is not None:
+            await code_interpreter.close()
+        if scholar is not None:
+            await scholar.close()
 

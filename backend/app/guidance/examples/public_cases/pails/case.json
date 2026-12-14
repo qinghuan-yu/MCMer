@@ -1,0 +1,21 @@
+{
+  "case_id": "pails",
+  "source_url": "https://usaco.org/index.php?page=viewproblem2&cpid=615",
+  "source_sha256": "60e9519b23c7e296f1a2f93980cf7676b829c3f82680e8633ec59f4945294714",
+  "task_file": "question.txt",
+  "task_sha256": "16e50f4d7a0dfc13641183296f2dc9a9b30da55b216626ec5696f5186bf23d92",
+  "attachments": [],
+  "budget": {
+    "model": "deepseek-flash",
+    "endpoint": "https://api.deepseek.com",
+    "max_calls": 12,
+    "max_total_tokens": 250000,
+    "max_total_run_seconds": 720,
+    "max_runs": 1,
+    "max_cny": 2
+  },
+  "acceptance": [
+    "第 4 组一次，检查非负整数域、两种整桶、容量、可行集、最大值、决策与正式报告，须与官方输出精确一致。",
+    "仅默认生产流程、来源绑定、真实模型、数学核验、正式发布及独立复算全部通过才能计完整交付。"
+  ]
+}

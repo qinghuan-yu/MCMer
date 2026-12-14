@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
+from decimal import Decimal
 from pathlib import Path
 
 from app.artifacts.guidance_audit import build_guidance_audit_report
+from app.artifacts.guidance_audit_evidence import AssumptionNumbers
+from app.artifacts.workspace_archive import publication_files_sha256
 from app.guidance.contracts import VerificationReport
 from app.guidance.model_review_contracts import ApprovedModelIR
 from app.guidance.recovery import file_snapshots
-from app.guidance.renderer import render_verified_guidance
+from app.guidance.provenance import ReportOrigin
+from app.guidance.renderer import candidate_description, registered_parameter_table, render_verified_guidance
 from app.guidance.guidance_rendering.data import _cell, _join_claim_items
-from app.guidance.guidance_rendering.sections import _append_fact_traceability, _verification_layer_rows
+from app.guidance.guidance_rendering.sections import (
+    _append_fact_traceability, _milp_certificate_lines, _verification_layer_rows, operator_description,
+)
 from app.guidance.verification_stage import ResultVerificationStage
 from app.guidance.stage_io import (
     _read_json_if_exists,
@@ -58,7 +65,9 @@ class GuidanceStage:
                 report = report.model_copy(update={"status": "blocked", "blocking_issues": [
                     f"cannot read publication evidence: {exc}",
                 ]})
+        origin = ReportOrigin.load(root)
         guidance = render_verified_guidance(
+            origin=origin,
             approved_model=approved,
             verification_report=report.model_dump(mode="json"),
             parameter_registry=parameters,
@@ -71,6 +80,8 @@ class GuidanceStage:
             "artifact_type": "guidance",
             "required_sections": _required_guidance_sections(guidance, results),
         }
+        executed = set(execution_manifest.get("executed_node_ids", [])) if report.status != "blocked" else set()
+        model = approved.get("approved_model_ir", {})
         audit = build_guidance_audit_report(
             guidance_markdown=guidance,
             guidance_context=context,
@@ -80,16 +91,23 @@ class GuidanceStage:
                 "figures": report.artifact_refs.get("figures", []),
             },
             artifact_root=root,
-            expected_fact_appendix=_append_fact_traceability("", problem_spec=problem_spec,
-                model=approved.get("approved_model_ir", {})).strip(),
+            expected_fact_appendix=_append_fact_traceability(
+                "", problem_spec=problem_spec, model=model, origin=origin).strip(),
             verification_rows=_verification_layer_rows(report.model_dump(mode="json")),
+            parameter_table=registered_parameter_table(parameters, model) if report.status != "blocked" else None,
+            certificate_lines=_milp_certificate_lines(model, results, executed, report.model_dump(mode="json")),
             assumption_number_context=_assumption_number_context(
-                problem_spec, approved.get("approved_model_ir", {}), results) if report.status != "blocked" else None,
+                problem_spec, model, results, executed) if report.status != "blocked" else None,
+            operator_parameter_context=_operator_parameter_context(model, executed),
+            candidate_bound_context=_candidate_bound_context(
+                problem_spec, model, _read_json_if_exists(root / "input_catalog.json")
+            ) if report.status != "blocked" else None,
         )
         if audit["status"] == "BLOCK" and report.status != "blocked":
             issues = [f"{item['type']} ({item['location']})" for item in audit["blocks"]]
             report = report.model_copy(update={"status": "blocked", "blocking_issues": issues})
             guidance = render_verified_guidance(
+                origin=origin,
                 approved_model=approved, verification_report=report.model_dump(mode="json"),
                 parameter_registry=parameters, result_registry=results, problem_spec=problem_spec,
             )
@@ -97,6 +115,8 @@ class GuidanceStage:
         audit["publication_status"] = report.status
         output_path.write_text(guidance, encoding="utf-8")
         audit["guidance_sha256"] = file_snapshots(root, [output_path.name])[output_path.name]
+        audit["task_id"] = task_id
+        audit["published_files_sha256"] = publication_files_sha256(root)
         (root / "res.md").write_text(guidance, encoding="utf-8")
         (root / "guidance_context.json").write_text(
             json.dumps(context, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -107,7 +127,84 @@ class GuidanceStage:
         return output_path
 
 
-def _assumption_number_context(problem_spec, model, results) -> dict[str, tuple[str, set[int | float]]]:
+_SYMBOL_BOUND = re.compile(
+    r"(?<![A-Za-z0-9_.*+/-])([A-Za-z][A-Za-z_0-9]*)\s*(<=|>=|≤|≥|\\leq?|\\geq?)\s*"
+    r"([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?![A-Za-z0-9_]|[.,]\d|[*/+^-])"
+)
+
+
+def _bound_key(match):
+    label, sign, value = match.groups()
+    return label, sign in ("<=", "≤", r"\le", r"\leq"), value.replace(",", "")
+
+
+def _standalone_relation(match):
+    """An operand in an expression or a different unit is not a source-bound scalar."""
+    left = match.string[:match.start()].rstrip()
+    right = match.string[match.end():].lstrip()
+    operators = "+-−*/×÷·^%％‰∕⁄"
+    return not (left.endswith(tuple(operators)) or right.startswith(tuple(operators + "万亿千百十"))
+                or re.search(r"\\(?:times|div|cdot|pm)$", left)
+                or re.match(r"\\(?:times|div|cdot|pm|%|frac)", right))
+
+
+def _scalar_bounds(text):
+    return {_bound_key(m) for m in _SYMBOL_BOUND.finditer(text) if _standalone_relation(m)}
+
+
+def _candidate_bound_context(problem_spec, model, catalog) -> dict[str, str]:
+    """仅移除原文、同一题绑定事实和候选适用范围共同支持的比较式，保留同行其余数字。"""
+    blocks = {b["source_ref"]: b["text"] for b in (catalog or {}).get("blocks", [])}
+    facts = {f["fact_id"]: f for f in (problem_spec or {}).get("locked_facts", [])}
+    context = {}
+    for sub in model.get("subproblems", []):
+        bounds = set()
+        for binding in sub.get("fact_bindings", []):
+            fact = facts.get(binding["fact_id"])
+            if not fact or not binding.get("model_paths") or sub["subproblem_id"] not in fact.get("subproblem_ids", []):
+                continue
+            declared = _scalar_bounds(str(fact.get("value", "")))
+            if declared:
+                for ref in fact["source_refs"]:
+                    bounds.update(declared & _scalar_bounds(blocks.get(ref, "")))
+        if not bounds:
+            continue
+        for candidate in sub.get("candidate_models", []):
+            text = str(candidate.get("applicability_boundary") or "")
+            remaining = _SYMBOL_BOUND.sub(
+                lambda m: " " if _standalone_relation(m) and _bound_key(m) in bounds else m[0], text)
+            if remaining != text:
+                context[candidate_description(sub, candidate)] = candidate_description(
+                    sub, {**candidate, "applicability_boundary": remaining})
+    return context
+
+
+def _executed_operators(sub, executed):
+    for component in sub.get("execution_components", []):
+        for op in component.get("operators", []):
+            if op["node_id"] in executed and op.get("parameters"):
+                yield op
+
+
+def _operator_parameter_context(model, executed) -> set[tuple[str, str]]:
+    return {operator_description(op, True) for sub in model.get("subproblems", [])
+            for op in _executed_operators(sub, executed)}
+
+
+_ASSIGNMENT = re.compile(
+    r"(?<![a-zA-Z0-9_.])([A-Za-z_][A-Za-z_0-9]*)\s*=\s*([+-]?\d+(?:\.\d+)?)(?![a-zA-Z0-9_.+\-*/])"
+)
+
+
+def _without_assignments(assumption, parameters):
+    allowed = {parameters[ref] for ref in assumption.get("affected_model_elements", []) if ref in parameters}
+    return _ASSIGNMENT.sub(
+        lambda m: " " if _standalone_relation(m) and (m[1], Decimal(m[2])) in allowed else m[0],
+        assumption["statement"],
+    )
+
+
+def _assumption_number_context(problem_spec, model, results, executed=()) -> dict[str, AssumptionNumbers]:
     """Source-backed numbers permitted inside the exact approved assumption cell of each answer."""
     facts = {fact["fact_id"]: fact for fact in (problem_spec or {}).get("locked_facts", [])}
     registered = {(result.get("subproblem_id"), result.get("id")) for result in results.get("verified_results", [])}
@@ -122,11 +219,17 @@ def _assumption_number_context(problem_spec, model, results) -> dict[str, tuple[
                 continue
             if fact["fact_id"] in refs or refs.intersection(fact["source_refs"]):
                 values.add(fact["value"])
-        if values:
-            cell = _cell(_join_claim_items([a["statement"] for a in assumptions]))
+        parameters = {
+            f"{op['node_id']}.parameters.{name}": (name, Decimal(str(value)))
+            for op in _executed_operators(sub, executed) for name, value in op["parameters"].items()
+            if type(value) in (int, float)
+        }
+        cell = _cell(_join_claim_items([a["statement"] for a in assumptions]))
+        remaining = _cell(_join_claim_items([_without_assignments(a, parameters) for a in assumptions]))
+        if values or remaining != cell:
             for answer in sub.get("final_answers", []):
                 if (sub["subproblem_id"], answer["id"]) in registered:
-                    context[_cell(answer["id"])] = cell, values
+                    context[_cell(answer["id"])] = AssumptionNumbers(cell, remaining, frozenset(values))
     return context
 
 def _required_guidance_sections(guidance: str, results: dict) -> list[str]:

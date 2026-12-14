@@ -95,6 +95,19 @@ class IdentifiabilityItem(BaseModel):
     guidance: str = Field(min_length=1)
 
 
+REGISTERED_REPORT_FORMAT = "registered-v2"
+
+
+def current_report_format(registry: dict) -> bool:
+    """Only unversioned results use the original row-for-row presentation."""
+    summary = registry.get("summary") or {}
+    if "report_format" not in summary:
+        return False
+    if summary["report_format"] != REGISTERED_REPORT_FORMAT:
+        raise ValueError("unknown registered report format")
+    return True
+
+
 def registered_output_statement(result_id: str, source_node: str) -> str:
     return f"结果 {result_id} 取自节点 {source_node} 的登记输出。"
 

@@ -27,6 +27,7 @@ OPERATOR_OWNERS = {
     "graph.shortest_path_max_flow": "graph",
     "model_selection.continuous_hinge_bic": "regression",
     "optimization.constrained_quadratic_multistart": "optimization",
+    "optimization.cuboid_cut_sequence": "cuboid",
     "optimization.milp": "milp",
     "plot.xy_evidence": "plotting",
     "regression.basis_least_squares": "regression",
@@ -47,8 +48,9 @@ def test_registered_operator_is_owned_by_its_numerical_domain(
     assert runtime.executor.__module__ == f"app.guidance.operator_runtimes.{owner}"
     assert runtime.definition.version == (
         "3.0.0" if operator_id == "data.read_excel_table"
-        else "2.1.0" if operator_id == "regression.basis_least_squares"
-        else "1.0.0" if operator_id in {"data.inspect_file", "data.profile_table"}
+        else "2.2.0" if operator_id == "regression.basis_least_squares"
+        else "2.1.0" if operator_id == "optimization.milp"
+        else "1.0.0" if operator_id in {"data.inspect_file", "data.profile_table", "optimization.cuboid_cut_sequence"}
         else "2.0.0"
     )
     assert runtime.definition.deterministic is True

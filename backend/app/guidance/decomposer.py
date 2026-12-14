@@ -47,6 +47,7 @@ class LLMProblemDecomposer:
             model_type=ProblemStructureGenerationDraft,
             system_prompt="""你是数学建模拆题专家。只输出题目结构 JSON，不输出 locked_facts、uncertainties、required_fact_ids 或 required_uncertainty_ids。
 按题面要求独立交付的数学答案划分子问题。一个最优方案的变量取值、目标值、约束检验和说明应合在一个子题的 outputs 内。建模、求解、验算和报告是一个答案的工作步骤，放入该子题的 goals。
+同一优化模型下的方案计数、证明、策略评价、参数情景及实例检验应合在同一子题，逐项保留在 goals 和 outputs 里。题目编号本身不代表独立模型，不能漏掉并列解或区间要求。
 若题面明确要求多个独立答案（例如需求预测，以及依据该预测确定的订货量），为每个子题的 request_quote 逐字引用 question 或 input_catalog 中要求该答案的原文。保留题面直接要求的建模或证明交付。没有分别要求独立答案的依据时，保留一个子题。
 登记各子问题的目标、对象、输入、约束、输出要求、问题类型、候选方向、数据来源与来源需求。每个子问题必须显式填写 depends_on_subproblem_ids，只登记题意要求的真实前置关系，不得根据描述猜测事实标识符。data_sources 只登记 evidence_profile.evidence 中的结构化表格或上传文件，其 source_ref 必须精确使用已登记值；普通题面正文不是 data source。evidence_profile 中登记的来源不得写成缺失。不得提出最终参数。""",
             agent_name="GuidanceDecomposerStructure",

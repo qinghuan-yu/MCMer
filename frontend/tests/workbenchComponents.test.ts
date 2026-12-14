@@ -1,0 +1,1195 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { createRenderer, createSSRApp, h, nextTick } from 'vue'
+import { compileScript, parse } from 'vue/compiler-sfc'
+import { renderToString } from 'vue/server-renderer'
+import * as layers from '../src/verificationLayers.ts'
+import * as modes from '../src/constants/workflowModes.ts'
+
+const require = createRequire(import.meta.url)
+
+// Compile the project's own SFCs in memory so the tests exercise the template and setup together.
+function component(file: string, fetch?: typeof globalThis.fetch, browser: Record<string, any> = {}) {
+  const filename = new URL('../src/components/' + file, import.meta.url)
+  const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename: file })
+  const { content } = compileScript(descriptor, { id: file, inlineTemplate: true })
+  const js = ts.transpileModule(content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const exports: Record<string, any> = {}
+  runInNewContext(js.outputText, {
+    exports, fetch, console, FormData, File, URL, WebSocket: browser.WebSocket, document: browser.document,
+    window: { addEventListener() {}, removeEventListener() {}, setTimeout() {}, ...browser },
+    require(id: string) {
+      if (id === 'vue') return {
+        ...require('vue'), Transition: (_: any, { slots }: any) => slots.default(),
+        vModelText: {}, vModelDynamic: {}, vModelSelect: {},
+      }
+      if (id === '../verificationLayers') return layers
+      if (id === '../constants/workflowModes') return modes
+      if (id.endsWith('.css')) return {}
+      if (id === 'marked-katex-extension') return { default: require(id) }
+      if (id === '../ui/BaseSelect.vue') return { default: component('ui/BaseSelect.vue') }
+      if (id.endsWith('.vue')) return { default: component(id.replace(/^\.\/(components\/)?/, ''), fetch, browser) }
+      return require(id)
+    },
+  })
+  return exports.default
+}
+
+const ChatView = component('ChatView.vue')
+
+function chat(taskType: string, result: Record<string, unknown>) {
+  const props = {
+    taskId: 'sample', taskType, progress: 1, stage: 'done',
+    messages: [{ type: 'result', data: result }], result,
+  }
+  return renderToString(createSSRApp({
+    render: () => h(ChatView, props, { 'guidance-actions': () => '补充数据并重新建模' }),
+  }))
+}
+
+test('artifact links use the active task ID under custom Windows and POSIX work directories', async () => {
+  for (const base of ['D:\\项目文件\\custom\\sample\\', '/srv/private/tasks/sample/', '']) {
+    const html = await chat('guidance', {
+      status: 'completed', notebook_path: base + 'notebook.ipynb', markdown_path: base + 'guidance.md',
+    })
+    assert.match(html, /href="\/output\/sample\/notebook\.ipynb"/)
+    assert.match(html, /href="\/api\/tasks\/sample\/guidance\.md"/)
+    const paper = await chat('polish', {
+      status: 'completed', paper_path: base + 'res_v3.md', docx_path: base + 'res_v3.docx',
+    })
+    assert.match(paper, /href="\/output\/sample\/res_v3\.md"/)
+    assert.match(paper, /href="\/output\/sample\/res_v3\.docx"/)
+    assert.doesNotMatch(html + paper, /custom|private|D%3A/)
+  }
+})
+
+test('dependency blockers identify the upstream tasks and describe recovery in Chinese', async () => {
+  const html = await chat('guidance', {
+    status: 'partial', capability_coverage: [{
+      subproblem_id: 'gamma', coverage_status: 'blocked',
+      blocking_reasons: ['upstream subproblems are blocked: beta, delta Full diagnostic: modeling_failure_gamma.json.'],
+      recovery_actions: ["Regenerate this subproblem's Model IR from its locked facts and available evidence, then submit it for review again."],
+    }],
+  })
+  assert.match(html, /依赖.*beta、delta/)
+  assert.match(html, /补齐.*重新建模/)
+  assert.doesNotMatch(html, /Full diagnostic|upstream subproblems|Regenerate this/)
+})
+
+test('a blocked task can have a passing diagnostic audit and a concrete recovery action', async () => {
+  const html = await chat('guidance', {
+    status: 'blocked', audit_status: 'PASS', paper_path: 'guidance.md',
+    capability_coverage: [{
+      subproblem_id: 'sp1', coverage_status: 'blocked',
+      blocking_reasons: ['缺少 observations.xlsx'], recovery_actions: ['请上传原始工作簿'],
+    }],
+  })
+  assert.match(html, /任务已阻断/)
+  assert.match(html, /报告审计通过/)
+  assert.match(html, /缺少 observations.xlsx/)
+  assert.match(html, /请上传原始工作簿/)
+  assert.match(html, /补充数据并重新建模/)
+  assert.doesNotMatch(html, /审计未通过|指导方案已生成|✅ 完成/)
+})
+
+test('audit failure is displayed separately and partial results are labelled', async () => {
+  const blocked = await chat('guidance', {
+    status: 'blocked', audit_status: 'BLOCK',
+    audit_blocks: [{ type: 'fact_trace_mismatch', location: '题面事实追踪', fix: '重新核对原始题面' }],
+  })
+  assert.match(blocked, /报告审计未通过/)
+  assert.match(blocked, /题面事实追踪/)
+  assert.match(blocked, /重新核对原始题面/)
+  assert.doesNotMatch(blocked, /参数来源或数值追踪仍需修复/)
+  const partial = await chat('guidance', { status: 'partial', audit_status: 'PASS' })
+  assert.match(partial, /部分子题已完成/)
+  assert.match(partial, /报告审计通过/)
+  assert.doesNotMatch(partial, /✅ 完成/)
+})
+
+test('failure and cancellation take priority over success, even with a saved artifact', async () => {
+  for (const kind of ['polish', 'guidance']) {
+    const failed = await chat(kind, { status: 'failed', error_message: '读取失败', paper_path: 'old.md' })
+    assert.match(failed, /任务失败/)
+    assert.match(failed, /读取失败/)
+    assert.doesNotMatch(failed, /润色完成|>OK<|✅ 完成|结果已生成|指导方案已生成/)
+    const cancelled = await chat(kind, { status: 'cancelled' })
+    assert.match(cancelled, /任务已停止/)
+    assert.doesNotMatch(cancelled, /润色完成|>OK<|✅ 完成/)
+  }
+  assert.match(await chat('polish', { status: 'completed' }), /润色完成/)
+  assert.match(await chat('guidance', {
+    status: 'completed', audit_status: 'PASS',
+    verification_layers: { execution_verified: 'passed', evidence_supported: 'passed', model_adequate: 'passed' },
+  }), /三层验证通过/)
+})
+
+test('a cancelled socket can leave no result payload', async () => {
+  const html = await renderToString(createSSRApp(ChatView, {
+    taskId: 'cancelled', taskType: 'guidance', stage: 'done', progress: 1,
+    messages: [], status: 'cancelled', result: null,
+  }))
+  assert.match(html, /任务已停止/)
+  assert.doesNotMatch(html, /✅ 完成|停止任务|下载工作区/)
+})
+
+// A small Vue rendering host drives the actual selects and save button without a browser.
+function mount(fetch: typeof globalThis.fetch, file = 'SettingsPage.vue', browser: Record<string, any> = {}) {
+  function element(tag: string, text = '') {
+    return { tag, text, children: [] as any[], props: {} as Record<string, any>, parent: null as any }
+  }
+  type Node = ReturnType<typeof element>
+  function insert(node: Node, parent: Node, anchor?: Node | null) {
+    node.parent = parent
+    parent.children.splice(anchor ? parent.children.indexOf(anchor) : parent.children.length, 0, node)
+  }
+  const renderer = createRenderer<Node, Node>({
+    createElement: tag => element(tag),
+    createText: value => element('text', value),
+    createComment: () => element('comment'),
+    patchProp(node, key, _, value) { node.props[key] = value },
+    setElementText(node, text) { node.text = text },
+    setText(node, text) { node.text = text },
+    insert,
+    remove(node) { node.parent.children.splice(node.parent.children.indexOf(node), 1) },
+    insertStaticContent(content, parent, anchor) {
+      const node = element('static', content)
+      insert(node, parent, anchor)
+      return [node, node]
+    },
+    parentNode: node => node.parent,
+    nextSibling: node => node.parent.children[node.parent.children.indexOf(node) + 1] ?? null,
+  })
+  const root = element('root')
+  const app = renderer.createApp(component(file, fetch, browser))
+  app.mount(root)
+  function all(node: Node): Node[] { return [node, ...node.children.flatMap(all)] }
+  const text = (node = root) => all(node).map(n => n.text).join('')
+  function action(label: string) {
+    const button = all(root).find(node => ['button', 'a'].includes(node.tag) && text(node).includes(label))
+    assert.ok(button, 'button missing: ' + label)
+    assert.ok(!button.props.disabled)
+    return () => button.props.onClick({ stopPropagation() {}, preventDefault() {} })
+  }
+  async function click(label: string) {
+    await action(label)()
+    await nextTick()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  const nodes = (tag: string) => all(root).filter(node => node.tag === tag)
+  async function upload(...files: File[]) {
+    const input = nodes('input').find(item => item.props.type === 'file')
+    assert.ok(input)
+    await input.props.onChange({ target: { files, value: '' } })
+    await nextTick()
+  }
+  return { text, click, action, app, nodes, upload }
+}
+
+test('the settings form clears saved models and refreshes the effective guidance configuration', async () => {
+  let saved: Record<string, string> = { DEFAULT_MODEL: 'openai/gpt-4.1' }
+  const updates: Record<string, string>[] = []
+  const page = mount(async (url, init) => {
+    if (init?.method === 'POST') {
+      const values = JSON.parse(String(init.body))
+      updates.push(values)
+      saved = { ...saved, ...values }
+      return Response.json({ keys: saved })
+    }
+    if (url === '/api/config/keys') return Response.json(saved)
+    assert.equal(url, '/api/config/models')
+    const stage = {
+      model: saved.DEFAULT_MODEL || 'deepseek/deepseek-flash',
+      source: saved.DEFAULT_MODEL ? 'runtime' : 'environment',
+      key: 'DEFAULT_MODEL',
+    }
+    return Response.json({
+      models: [{ id: 'openai/gpt-4.1', name: 'GPT-4.1', provider: 'OpenAI' }],
+      effective_models: { breakdown: stage, modeling: stage, review: stage },
+    })
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  await page.click('GPT-4.1')
+  await page.click('使用 .env 配置')
+  await page.click('保存模型设置')
+  assert.equal(updates.length, 1)
+  assert.equal(updates[0].DEFAULT_MODEL, '')
+  assert.match(page.text(), /拆题.*deepseek\/deepseek-flash.*建模.*deepseek\/deepseek-flash.*审核.*deepseek\/deepseek-flash/)
+  assert.match(page.text(), /环境配置/)
+  assert.match(page.text(), /题面.*数据.*工具/)
+  page.app.unmount()
+})
+
+test('clearing a saved compatibility URL immediately refreshes dispatch while retaining API keys', async () => {
+  let endpoint = 'https://api.deepseek.com'
+  let update: Record<string, string> = {}
+  const page = mount(async (url, init) => {
+    if (init?.method === 'POST') {
+      update = JSON.parse(String(init.body))
+      endpoint = update.OPENAI_BASE_URL ?? endpoint
+      return Response.json({})
+    }
+    if (url === '/api/config/keys') return Response.json({ OPENAI_BASE_URL: endpoint, OPENAI_API_KEY: '****' })
+    const stage = {
+      model: endpoint ? 'deepseek/deepseek-v4-flash' : 'openai/gpt-4.1',
+      configured_model: 'openai/gpt-4.1', source: 'environment', key: 'DEFAULT_MODEL',
+    }
+    return Response.json({ models: [], effective_models: { breakdown: stage, modeling: stage, review: stage } })
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /deepseek-v4-flash/)
+  const field = page.nodes('input').find(n => n.props.placeholder === 'https://api.openai.com/v1')
+  assert.ok(field)
+  field.props['onUpdate:modelValue']('')
+  await page.click('保存 API Key')
+  assert.deepEqual(update, { OPENAI_BASE_URL: '' })
+  assert.doesNotMatch(page.text(), /deepseek-v4-flash/)
+  page.app.unmount()
+})
+
+const quotedBudget = {
+  max_calls: 12, max_tokens: 250000, max_seconds: 720, max_cny: '2',
+  rate_cny_per_million: '8', models: ['deepseek/deepseek-flash'],
+  calls_total: 0, known_tokens: 0, charged_tokens: 0, unknown_usage_calls: 0, conservative_cny: '0',
+}
+
+function workbench(hash = '', options: {
+  invalid?: boolean; invalidWorkbook?: boolean; finished?: boolean; running?: boolean
+  staleMessages?: boolean; staleHistory?: boolean; messages?: unknown[]
+  pending?: Record<string, any>; failUpload?: boolean; budget?: Record<string, any>; failed?: boolean
+  revision?: string; withdrawn?: boolean
+  sheet?: any; badDraft?: boolean; guidedResult?: any
+} = {}) {
+  const requests: { url: string, body: any }[] = []
+  const sockets: any[] = []
+  const downloads: string[] = []
+  const timers = new Set<number>()
+  const browser = {
+    location: { protocol: 'http:', host: 'localhost', pathname: '/', search: '', hash },
+    history: { replaceState() {} },
+    setInterval() { timers.add(1); return 1 }, clearInterval(id: number) { timers.delete(id) },
+    confirm() { return true },
+    document: {
+      createElement() { return { download: '', click() { downloads.push(this.download) } } },
+    },
+    alert(message: string) { assert.fail(message) },
+    WebSocket: class {
+      url: string
+      constructor(url: string) { this.url = url; sockets.push(this) }
+      close() {}
+    },
+  }
+  const page = mount(async (url, init) => {
+    const path = String(url)
+    if (path === '/api/examples/observations.xlsx') return new Response('sample-workbook')
+    if (path.includes('/model-sheet') && options.sheet) {
+      if (!init?.method || init.method === 'GET') return Response.json(options.sheet)
+      const body = JSON.parse(String(init.body))
+      requests.push({ url: path, body })
+      const state = options.sheet
+      if (body.version !== state.version || body.source_digest !== state.source_digest) {
+        return Response.json({ detail: '请重新核对' }, { status: 409 })
+      }
+      if (path.endsWith('/confirm') && options.badDraft) {
+        return Response.json({ detail: '目标函数需要线性表达式' }, { status: 400 })
+      }
+      const confirmed = path.endsWith('/confirm') && body.confirm === true
+      options.sheet = {
+        ...state, version: state.version + 1, confirmed, locked: confirmed,
+        draft: body.draft || state.draft,
+        ...(path.endsWith('/suggest') ? {
+          origin: 'ai', suggestion: { ...state.draft, objective: '4x + y' },
+          ai: { ...state.ai, status: 'returned', available: false },
+        } : {}),
+      }
+      return Response.json(options.sheet)
+    }
+    if (init?.method === 'POST') {
+      const body = init.body instanceof FormData ? init.body : JSON.parse(String(init.body))
+      requests.push({ url: path, body })
+      if (path.endsWith('/upload') && options.failUpload) {
+        return Response.json({ detail: '文件未上传完整' }, { status: 400 })
+      }
+      if (path === '/api/examples/preview') {
+        if (options.invalidWorkbook) return Response.json({ detail: '工作表缺少 x1' }, { status: 400 })
+        return Response.json({ sheet: 'observations', columns: ['x1', 'y1'], row_count: 11, rows: [[10, 8.04]] })
+      }
+      if (path.endsWith('/usage/reconcile')) {
+        const updated = { ...options.budget, unsettled: null, reconciliation: { ...body, source: 'user' },
+          charged_tokens: body.total_tokens + options.budget!.known_tokens }
+        return Response.json({ task_id: 'original', status: 'failed', model_budget: updated })
+      }
+      return Response.json({ task_id: path.includes('remodel') ? 'child' : 'original',
+        offline_example: body.offline_example || (path.includes('remodel') && requests[0]?.body?.offline_example) || '',
+        model_budget: options.budget })
+    }
+    if ((path.endsWith('/messages') && options.staleMessages)
+        || (path.startsWith('/api/history/') && options.staleHistory)) {
+      return Response.json({ detail: { message: '报告或发布证据已变化，请重新核验。' } }, { status: 409 })
+    }
+    if (path.endsWith('/messages')) return Response.json({ messages: options.messages ?? [], model_budget: options.budget })
+    if (path.endsWith('/workspace.zip')) {
+      return new Response('bytes', { headers: { 'X-Workspace-SHA256': 'a'.repeat(64) } })
+    }
+    if (options.revision) {
+      const details = {
+        task_id: 'child', task_type: 'polish', is_revision: true, has_paper: !options.withdrawn,
+        status: options.pending ? 'pending' : 'completed', primary_artifact_type: 'paper',
+        guidance_origin: { task_id: 'original', status: options.revision },
+        revision_sha256: 'e'.repeat(64), markdown_path: 'res.md', work_dir: 'demo',
+        latest_paper: '# 建模指导', paper_version: 1, question: '原题',
+        wording_options: { '# 建模指导': ['# 建模指导方案', '# 数学建模指导报告'] },
+        publication_invalid: options.withdrawn, auto_started: !options.pending,
+        pending_inputs: options.pending, model_budget: options.budget,
+      }
+      if (path === '/api/history') return Response.json({ tasks: [details] })
+      if (path === '/api/tasks/child' || path === '/api/history/child') return Response.json(details)
+    }
+    if (path === '/api/history') return Response.json({ tasks: [{
+      task_id: 'regular', task_type: 'guidance', status: 'blocked', has_paper: true, question: '原题',
+    }] })
+    if (path === '/api/tasks/regular/delivery') {
+      return Response.json({ offline_example: '', question: '原题', missing: ['约束缺少上限'], answers: [] })
+    }
+    if (path === '/api/history/regular') {
+      return Response.json({ primary_artifact_type: 'guidance', latest_guidance: 'unverified draft' })
+    }
+    if (path === '/api/tasks/regular/guidance.md') {
+      return options.invalid ? new Response('invalid', { status: 409 }) : new Response('verified report')
+    }
+    if (path.endsWith('/delivery')) {
+      if (options.guidedResult) return Response.json(options.guidedResult)
+      if (options.budget) return Response.json({ offline_example: '', question: '原题', missing: [], answers: [] })
+      if (options.invalid) return Response.json({ detail: { message: '报告已更改' } }, { status: 409 })
+      const example = requests[0]?.body?.offline_example
+      if (['pails', 'norris', 'cutting'].includes(example)) {
+        const repair = example === 'cutting'
+        return Response.json({
+          offline_example: example, question: '冻结题面', answers: ['复算完成'], missing: [],
+          example_mode: repair ? 'scripted_repair' : 'recorded_actions',
+          example_note: repair ? '原实测阻断，离线脚本修复和模拟审核' : '原实测阻断，离线回放原模型动作',
+          source_url: 'https://example.org/published',
+        })
+      }
+      const child = path.includes('/child/')
+      return Response.json({
+        offline_example: child ? 'regression' : 'missing', question: '拟合直线', parent_task_id: child ? 'original' : '',
+        answers: child ? ['拟合公式 y = 3.0000909091 + 0.5000909091 x'] : [],
+        missing: child ? [] : ['请补充 observations.xlsx'],
+      })
+    }
+    if (path === '/api/tasks/original' && init?.method === 'DELETE') {
+      return options.finished
+        ? Response.json({ detail: '任务当前不在运行中' }, { status: 400 })
+        : Response.json({ message: '任务已停止' })
+    }
+    if (path === '/api/tasks/original' && options.pending) {
+      return Response.json({ task_id: 'original', task_type: 'guidance', status: 'pending',
+        modeling_mode: options.sheet ? 'guided' : 'automatic', model_confirmed: !!options.sheet?.confirmed,
+        auto_started: false, pending_inputs: options.pending, model_budget: options.budget ?? quotedBudget })
+    }
+    if (/^\/api\/(tasks|history)\/(original|child)$/.test(path)) {
+      return Response.json({ task_id: path.split('/').pop(), status: options.failed ? 'failed' : options.running ? 'running' : 'completed',
+        task_type: 'guidance', model_budget: options.budget,
+        primary_artifact_type: 'guidance', markdown_path: 'guidance.md', work_dir: 'demo' })
+    }
+    throw new Error('unexpected request ' + path)
+  }, '../App.vue', browser)
+  async function finish(task_id: string, status: string) {
+    sockets.at(-1).onmessage({ data: JSON.stringify({
+      type: 'result', data: { task_id, task_type: 'guidance', status, audit_status: 'PASS', guidance_path: 'guidance.md' },
+    }) })
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  return { ...page, requests, sockets, finish, downloads, timers }
+}
+
+test('offline examples never submit the regular draft, and rapid double clicks start one task', async () => {
+  for (const [label, example] of [['回放整数规划', 'integer'], ['回放一元回归', 'regression']]) {
+    const page = workbench()
+    assert.match(page.text(), /离线示例/)
+    assert.match(page.text(), /计费/)
+    page.nodes('textarea')[0].props['onUpdate:modelValue']('private draft')
+    const click = page.action(label)
+    await Promise.all([click(), click()])
+    assert.deepEqual(page.requests, [{
+      url: '/api/tasks', body: { question: '', task_type: 'guidance', offline_example: example },
+    }])
+    assert.equal(page.sockets.length, 1)
+    page.app.unmount()
+  }
+})
+
+test('switching to real problems preserves a private draft and starts only the selected offline replay', async () => {
+  for (const [label, example] of [['Milk Pails', 'pails'], ['Norris', 'norris'], ['截断切割', 'cutting']]) {
+    const page = workbench()
+    page.nodes('textarea')[0].props['onUpdate:modelValue']('private draft')
+    await page.click('公开真题')
+    assert.equal(page.requests.length, 0)
+    assert.match(page.text(), /原实测.*阻断/)
+    assert.match(page.text(), /脚本/)
+    const click = page.action(label)
+    await Promise.all([click(), click()])
+    assert.deepEqual(page.requests, [{
+      url: '/api/tasks', body: { question: '', task_type: 'guidance', offline_example: example },
+    }])
+    await page.finish('original', 'completed')
+    assert.match(page.text(), example === 'cutting' ? /脚本修复和模拟审核/ : /回放原模型动作/)
+    assert.match(page.text(), /复算完成/)
+    assert.doesNotMatch(page.text(), /补充或更换工作簿|补充数据并重新建模/)
+    assert.ok(page.nodes('a').some(n => n.props.href === 'https://example.org/published'))
+    page.app.unmount()
+  }
+})
+
+test('the seven guidance stages reach their own activity filters with a single localized line each', async () => {
+  const page = workbench()
+  await page.click('回放整数规划')
+  const stages = ['decomposition', 'source', 'modeling', 'model_review', 'calculation', 'result_verification', 'guidance', 'done']
+  for (const stage of stages) {
+    const message = stage === 'done' ? 'guidance plan generated' : '任务进行中 ' + stage
+    page.sockets.at(-1).onmessage({ data: JSON.stringify({
+      type: 'progress', data: { stage, progress: 0.5, current_subtask: message, message, status: stage === 'done' ? 'completed' : 'running' },
+    }) })
+  }
+  await page.finish('original', 'completed')
+  for (const label of ['题目拆解', '来源核对', '假设与建模', '模型审查', '算法求解', '结果验证', '方案组织']) {
+    assert.ok(page.nodes('button').some(n => page.text(n).includes(label) && page.text(n).includes('1 条')), label)
+  }
+  assert.doesNotMatch(page.text(), /guidance plan generated|任务进行中 calculation任务进行中 calculation/)
+  page.app.unmount()
+})
+
+test('progress remains visible without duplicating events when polling and the socket alternate', async () => {
+  const progress = (stage: string, fraction: number) => ({
+    type: 'progress', data: { stage, progress: fraction, message: '当前阶段 ' + stage, status: 'running' },
+  })
+  const first = progress('decomposition', 0.1)
+  const second = progress('model_review', 0.4)
+  const revised = progress('model_review', 0.52)
+  const page = workbench('', { messages: [first, second] })
+  await page.click('回放整数规划')
+  const send = async (event: unknown) => {
+    page.sockets.at(-1).onmessage({ data: JSON.stringify(event) })
+    await nextTick()
+  }
+  await send(first)
+  assert.equal(page.nodes('span').find(n => n.props.class === 'progress-percent')?.text, '40%')
+  await send(second)
+  await send(revised)
+  const count = (label: string) => page.text(page.nodes('button').find(n => page.text(n).includes(label))!)
+  assert.match(count('题目拆解'), /1 条/)
+  assert.match(count('模型审查'), /2 条/)
+  await page.finish('original', 'completed')
+  assert.match(count('模型审查'), /2 条/)
+  page.app.unmount()
+})
+
+test('missing example previews a workbook and creates a linked version before uploading', async () => {
+  const page = workbench()
+  await page.click('补件演练')
+  assert.equal(page.requests[0].body.offline_example, 'missing')
+  await page.finish('original', 'blocked')
+  assert.match(page.text(), /请补充 observations.xlsx/)
+  assert.match(page.text(), /离线示例/)
+  assert.equal(page.nodes('textarea').length, 0)
+  await page.upload(new File(['fixture'], 'renamed.xlsx'))
+  assert.match(page.text(), /observations.*11/)
+  assert.match(page.text(), /x1.*y1.*8.04/)
+  await page.click('补充数据并重新建模')
+  assert.deepEqual(page.requests.map(req => req.url), [
+    '/api/tasks', '/api/examples/preview', '/api/tasks/original/remodel', '/api/tasks/child/upload',
+  ])
+  assert.deepEqual(page.requests[2].body, { expected_uploads: [{ filename: 'observations.xlsx', purpose: 'data' }] })
+  assert.equal(page.requests[3].body.get('purpose'), 'data')
+  assert.equal(page.requests[3].body.get('file').name, 'observations.xlsx')
+  await page.finish('child', 'completed')
+  assert.match(page.text(), /拟合公式 y = 3.0000909091/)
+  assert.match(page.text(), /original/)
+  assert.doesNotMatch(page.text(), /请补充 observations.xlsx/)
+  page.app.unmount()
+})
+
+test('reloading a completed task reads its delivery without starting a second run', async () => {
+  const page = workbench('#task/child')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /拟合公式 y = 3.0000909091/)
+  assert.equal(page.sockets.length, 0)
+  assert.equal(page.requests.length, 0)
+  page.app.unmount()
+})
+
+const pendingInfo = {
+  ready: true, primary: 'question.txt', question: '有界整数题面', offline_example: '',
+  needs_source: false, files: ['limit.csv'], missing_uploads: [],
+}
+
+test('regular tasks show the saved inputs and full budget before the first model request', async () => {
+  const page = workbench('', { pending: pendingInfo, budget: quotedBudget })
+  await page.click('自动建模')
+  page.nodes('textarea')[0].props['onUpdate:modelValue']('有界整数题面')
+  await nextTick()
+  await page.click('生成方案')
+  assert.equal(page.requests.length, 1)
+  assert.equal(page.sockets.length, 0)
+  for (const text of ['有界整数题面', 'deepseek/deepseek-flash', '12 次', '250,000', '720 秒', '2 元']) {
+    assert.ok(page.text().includes(text), text)
+  }
+  assert.doesNotMatch(page.text(), /未设总费用上限/)
+  await page.click('启动原任务')
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('saved paper, user requirements and source error are visible before dispatch', async () => {
+  const page = workbench('#task/original', { pending: {
+    ...pendingInfo, ready: false, input_error: '原件已变化，请重新提交。',
+    paper_content: '正文中的拟合公式。', polishing_requirements: '只改排版。',
+  } })
+  await new Promise(resolve => setImmediate(resolve))
+  for (const text of ['正文中的拟合公式。', '只改排版。', '原件已变化，请重新提交。']) {
+    assert.ok(page.text().includes(text), text)
+  }
+  assert.equal(page.nodes('input').filter(n => n.props.type === 'file').length, 0)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('启动原任务'))?.props.disabled)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('missing provider key or changed endpoint keeps a saved task from starting', async () => {
+  for (const [info, message] of [
+    [{ missing_credentials: ['DEEPSEEK_API_KEY'] }, /DEEPSEEK_API_KEY/],
+    [{ model_config_changed: true }, /配置已变化/],
+  ] as const) {
+    const page = workbench('#task/original', {
+      pending: { ...pendingInfo, destinations: ['api.deepseek.com'], ...info },
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.match(page.text(), message)
+    assert.match(page.text(), /api\.deepseek\.com/)
+    assert.ok(page.nodes('button').find(n => page.text(n).includes('启动原任务'))?.props.disabled)
+    assert.equal(page.sockets.length, 0)
+    page.app.unmount()
+  }
+})
+
+test('unpriced tasks explain the missing rate before enabling dispatch', async () => {
+  const page = workbench('#task/original', { pending: pendingInfo,
+    budget: { ...quotedBudget, rate_cny_per_million: null, conservative_cny: null } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /MODEL_RATE_CNY_PER_MILLION/)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('启动原任务'))?.props.disabled)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('unsettled calls require explicit manual reconciliation without automatic resubmission', async () => {
+  const page = workbench('#task/original', { failed: true, budget: {
+    ...quotedBudget, calls_total: 2, known_tokens: 100, charged_tokens: 2300, unknown_usage_calls: 1,
+    unsettled: { number: 2, reserved_tokens: 2200, model: 'deepseek/deepseek-flash', started_at: '2026-12-14T04:10:00Z' },
+  } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /用量未知/)
+  assert.match(page.text(), /2,200/)
+  assert.equal(page.sockets.length, 0)
+  const input = page.nodes('input').find(n => n.props.inputmode === 'numeric')
+  assert.ok(input)
+  const settle = () => page.nodes('button').find(n => page.text(n).includes('确认补记'))!
+  assert.ok(settle().props.disabled)
+  input.props['onUpdate:modelValue']('-1')
+  await nextTick()
+  assert.ok(settle().props.disabled)
+  input.props['onUpdate:modelValue']('300')
+  await nextTick()
+  await page.click('确认补记')
+  assert.deepEqual(page.requests, [{ url: '/api/tasks/original/usage/reconcile', body: { number: 2, total_tokens: 300 } }])
+  assert.match(page.text(), /用户补记.*300/)
+  assert.match(page.text(), /合计 400 tokens/)
+  assert.match(page.text(), /任务失败/)
+  assert.doesNotMatch(page.text(), /确认补记/)
+  assert.equal(page.sockets.length, 0)
+  assert.ok(!page.nodes('button').find(n => page.text(n).includes('按原件重新建模'))!.props.disabled)
+  page.app.unmount()
+})
+
+test('history highlights unresolved usage, refreshes after stopping and distinguishes offline runs', async () => {
+  let stopped = false
+  const page = mount(async (path, init) => {
+    if (init?.method === 'DELETE' && path === '/api/tasks/running') {
+      stopped = true
+      return Response.json({})
+    }
+    assert.equal(path, '/api/history')
+    return Response.json({ tasks: [
+      { task_id: 'running', task_type: 'guidance', needs_reconciliation: stopped, status: stopped ? 'cancelled' : 'running',
+        can_delete: false, can_stop: !stopped },
+      { task_id: 'example', task_type: 'guidance', status: 'completed', offline_example: 'pails', can_delete: false },
+    ] })
+  }, 'HistoryView.vue', { confirm: () => true })
+  await new Promise(resolve => setImmediate(resolve))
+  await page.click('停止任务')
+  assert.ok(stopped)
+  assert.match(page.text(), /已取消/)
+  assert.match(page.text(), /打开项目.*核对账单/)
+  assert.doesNotMatch(page.text(), /删除项目|停止任务/)
+  assert.match(page.text(), /离线示例/)
+  page.app.unmount()
+})
+
+test('an unstarted task waits for a deliberate click and starts only the original task once', async () => {
+  const page = workbench('#task/original', { pending: { ...pendingInfo } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /尚未启动/)
+  assert.match(page.text(), /有界整数题面/)
+  assert.match(page.text(), /limit.csv/)
+  assert.match(page.text(), /计费/)
+  assert.equal(page.timers.size, 0)
+  assert.equal(page.sockets.length, 0)
+  const launch = page.action('启动原任务')
+  await Promise.all([launch(), launch()])
+  assert.equal(page.requests.length, 0)
+  assert.equal(page.sockets.length, 1)
+  assert.match(page.sockets[0].url, /\/ws\/original$/)
+  page.app.unmount()
+})
+
+test('a failed connection before the server starts returns to an explicit start action', async () => {
+  const page = workbench('', { pending: { ...pendingInfo, offline_example: 'integer' } })
+  await page.click('回放整数规划')
+  page.sockets[0].onclose()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /启动原任务/)
+  assert.match(page.text(), /离线示例/)
+  assert.equal(page.sockets.length, 1)
+  assert.equal(page.timers.size, 0)
+  page.app.unmount()
+})
+
+test('a refused start keeps the saved task usable and does not mark the submission failed', async () => {
+  const page = workbench('#task/original', { pending: { ...pendingInfo } })
+  await new Promise(resolve => setImmediate(resolve))
+  await page.click('启动原任务')
+  page.sockets[0].onmessage({ data: JSON.stringify({
+    type: 'error', data: { task_id: 'original', status: 'failed', error_code: 'START_FAILED',
+      error_message: '无法保存执行记录，任务未启动。' },
+  }) })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /无法保存执行记录/)
+  assert.match(page.text(), /启动原任务/)
+  assert.doesNotMatch(page.text(), /任务失败/)
+  assert.equal(page.timers.size, 0)
+  page.app.unmount()
+})
+
+test('interrupted uploads retain the task and request the missing file before starting', async () => {
+  const missing = { filename: 'limit.csv', purpose: 'supplementary_data' }
+  const options: any = { pending: { ...pendingInfo, files: [], ready: false, missing_uploads: [missing] },
+    failUpload: true }
+  const page = workbench('', options)
+  await page.click('自动建模')
+  page.nodes('textarea')[0].props['onUpdate:modelValue']('有界整数题面')
+  await page.upload(new File(['x,y'], 'limit.csv'))
+  await page.click('生成方案')
+  assert.deepEqual(page.requests[0].body.expected_uploads, [missing])
+  assert.match(page.text(), /文件未上传完整/)
+  assert.match(page.text(), /limit.csv/)
+  assert.equal(page.sockets.length, 0)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('启动原任务'))?.props.disabled)
+  options.failUpload = false
+  await page.upload(new File(['x,y'], 'wrong.csv'))
+  assert.equal(page.requests.length, 2)
+  assert.match(page.text(), /请选择.*limit.csv/)
+  options.pending = { ...pendingInfo }
+  await page.upload(new File(['x,y'], 'limit.csv'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(page.requests.length, 3)
+  assert.equal(page.requests[2].url, '/api/tasks/original/upload')
+  assert.equal(page.requests[2].body.get('purpose'), 'supplementary_data')
+  assert.equal(page.sockets.length, 0)
+  await page.click('启动原任务')
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('normal uploads require confirmation of which document is the primary question', async () => {
+  const page = workbench()
+  await page.click('自动建模')
+  await page.upload(new File(['A'], 'A.txt'), new File(['B'], 'B.txt'))
+  assert.match(page.text(), /主原件/)
+  assert.ok(page.nodes('button').find(node => page.text(node).includes('生成方案'))?.props.disabled)
+  const choice = page.nodes('input').find(node => node.props.type === 'radio' && node.props.value === 'A.txt')
+  assert.ok(choice)
+  choice.props.onChange()
+  await nextTick()
+  await page.click('生成方案')
+  assert.equal(page.requests[0].body.task_type, 'guidance')
+  assert.equal(page.requests[0].body.offline_example, undefined)
+  assert.deepEqual(page.requests[0].body.expected_uploads, [
+    { filename: 'A.txt', purpose: 'question_source' }, { filename: 'B.txt', purpose: 'supplementary_data' },
+  ])
+  assert.deepEqual(page.requests.slice(1).map(r => [r.body.get('file').name, r.body.get('purpose')]), [
+    ['A.txt', 'question_source'], ['B.txt', 'supplementary_data'],
+  ])
+  page.app.unmount()
+})
+
+test('failed preview prevents submitting a new version', async () => {
+  const page = workbench('', { invalidWorkbook: true })
+  await page.click('补件演练')
+  await page.finish('original', 'blocked')
+  await page.upload(new File(['invalid'], 'observations.xlsx'))
+  assert.match(page.text(), /工作表缺少 x1/)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('补充数据并重新建模'))?.props.disabled)
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('a regular task can be remodeled in history without using the polish workflow', async () => {
+  const page = workbench()
+  await page.click('项目')
+  await page.click('结果与补件')
+  assert.match(page.text(), /约束缺少上限/)
+  const question = '新题面含工时上限 12'
+  page.nodes('textarea')[0].props['onUpdate:modelValue'](question)
+  await nextTick()
+  await page.click('补充数据并重新建模')
+  assert.deepEqual(page.requests, [{ url: '/api/tasks/regular/remodel', body: { question } }])
+  page.app.unmount()
+})
+
+test('a terminal task reached after disconnect is recovered without opening a new socket', async () => {
+  const page = workbench()
+  await page.click('回放整数规划')
+  page.sockets[0].onclose()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /流程已结束/)
+  assert.equal(page.sockets.length, 1)
+  assert.equal(page.requests.length, 1)
+  page.app.unmount()
+})
+
+test('rejected message replay after disconnect stops polling and withdraws old results', async () => {
+  const options = { staleMessages: false }
+  const page = workbench('', options)
+  await page.click('回放整数规划')
+  assert.equal(page.timers.size, 1)
+  options.staleMessages = true
+  page.sockets[0].onclose()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(page.timers.size, 0)
+  assert.match(page.text(), /交付材料待复核.*重新核验/)
+  assert.doesNotMatch(page.text(), /同步原任务|停止任务|报告审计通过|下载 MD|下载工作区/)
+  assert.equal(page.sockets.length, 1)
+  assert.equal(page.requests.length, 1)
+  page.app.unmount()
+})
+
+test('a replay conflict prevents restoring answers from a different endpoint', async () => {
+  for (const options of [{ staleMessages: true }, { staleHistory: true }]) {
+    const page = workbench('#task/child', options)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.match(page.text(), /交付材料待复核.*重新核验/)
+    assert.doesNotMatch(page.text(), /拟合公式|下载 MD|下载工作区|三层验证通过/)
+    options.staleHistory = options.staleMessages = false
+    await page.click('重新读取')
+    assert.match(page.text(), /拟合公式 y = 3.0000909091/)
+    assert.doesNotMatch(page.text(), /交付材料待复核/)
+    assert.equal(page.sockets.length, 0)
+    assert.equal(page.requests.length, 0)
+    page.app.unmount()
+  }
+})
+
+test('a socket replay conflict also stops polling without issuing a new request', async () => {
+  const page = workbench()
+  await page.click('回放整数规划')
+  page.sockets[0].onmessage({ data: JSON.stringify({
+    type: 'error', data: { error_code: 'publication_invalid', status: 'failed', task_id: 'original' },
+  }) })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /交付材料待复核.*重新核验/)
+  assert.doesNotMatch(page.text(), /任务失败|报告审计通过|下载 MD|下载工作区/)
+  assert.equal(page.timers.size, 0)
+  assert.equal(page.requests.length, 1)
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('a stop request racing with completion never relabels finished work as cancelled', async () => {
+  for (const finished of [false, true]) {
+    const page = workbench('', { finished })
+    await page.click('回放整数规划')
+    await page.click('停止任务')
+    assert.match(page.text(), finished ? /流程已结束/ : /任务已停止/)
+    page.app.unmount()
+  }
+})
+
+test('a changed publication hides download actions and requests new verification', async () => {
+  const page = workbench('#task/child', { invalid: true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /重新核验/)
+  assert.doesNotMatch(page.text(), /下载 MD|下载工作区|三层验证通过/)
+  page.app.unmount()
+})
+
+test('the ZIP download shows its external digest', async () => {
+  const page = workbench('#task/child')
+  await new Promise(resolve => setImmediate(resolve))
+  await page.click('下载工作区 ZIP')
+  assert.deepEqual(page.downloads, ['child-workspace.zip'])
+  assert.ok(page.text().includes('a'.repeat(64)))
+  page.app.unmount()
+})
+
+test('history displays only the verified report and withdraws a stale publication', async () => {
+  for (const invalid of [false, true]) {
+    const page = workbench('', { invalid })
+    await page.click('项目')
+    await page.click('查看方案')
+    if (invalid) {
+      assert.match(page.text(), /重新核验/)
+      assert.doesNotMatch(page.text(), /下载工作区|在线润色文字/)
+    } else {
+      const html = page.nodes('div').find(node => node.props.innerHTML)?.props.innerHTML
+      assert.match(html, /verified report/)
+      assert.doesNotMatch(html, /unverified draft/)
+      await page.click('下载工作区 ZIP')
+      assert.deepEqual(page.downloads, ['regular-workspace.zip'])
+    }
+    page.app.unmount()
+  }
+})
+
+test('paper view explains a rejected history context before requesting markdown', async () => {
+  const page = workbench('', { staleHistory: true })
+  await page.click('项目')
+  await page.click('查看方案')
+  assert.match(page.text(), /重新核验/)
+  assert.doesNotMatch(page.text(), /任务不存在|下载工作区|在线润色文字/)
+  page.app.unmount()
+})
+
+test('a closed socket keeps tracking the same running task and explains recovery', async () => {
+  const page = workbench('', { running: true })
+  await page.click('回放整数规划')
+  page.sockets[0].onclose()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /同步原任务进度/)
+  assert.equal(page.requests.length, 1)
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+
+test('wording revision opens the exact edited Markdown and downloads the source workspace', async () => {
+  const page = workbench('#task/child', { revision: 'blocked', budget: { ...quotedBudget, calls_total: 2, known_tokens: 246 } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /文字修订完成/)
+  assert.match(page.text(), /原任务.*已阻断/)
+  assert.match(page.text(), /未重新验证数学结论/)
+  assert.ok(page.nodes('a').some(node => node.props.href === '#task/original'))
+  assert.ok(page.nodes('a').some(node => node.props.href === '/output/child/res.md'))
+  assert.ok(!page.nodes('a').some(node => node.props.href === '/api/tasks/child/workspace.zip'))
+  await page.click('下载原任务复算包')
+  assert.deepEqual(page.downloads, ['original-workspace.zip'])
+  await page.click('查看修订稿')
+  assert.match(page.text(), /原任务.*已阻断/)
+  assert.ok(page.text().includes('e'.repeat(64)))
+  assert.match(page.text(), /原建模任务/)
+  await page.click('在线润色文字')
+  assert.ok(!page.nodes('input').some(node => node.props.type === 'checkbox'))
+  assert.match(page.text(), /标题和说明/)
+  await page.click('数学建模指导报告')
+  assert.ok(!page.nodes('button').find(node => page.text(node).includes('提交在线润色'))?.props.disabled)
+  page.app.unmount()
+})
+
+test('history never offers a workspace for a child or an unavailable revision', async () => {
+  for (const withdrawn of [false, true]) {
+    const page = workbench('', { revision: 'partial', withdrawn })
+    await page.click('项目')
+    assert.ok(!page.nodes('a').some(node => node.props.href === '/api/tasks/child/workspace.zip'))
+    if (withdrawn) {
+      assert.match(page.text(), /待复核/)
+      assert.doesNotMatch(page.text(), /查看修订稿|下载原任务复算包|在线润色文字/)
+    } else {
+      assert.match(page.text(), /文字修订/)
+      await page.click('下载原任务复算包')
+      assert.deepEqual(page.downloads, ['original-workspace.zip'])
+      await page.click('查看修订稿')
+      assert.match(page.text(), /原任务.*部分/)
+    }
+    page.app.unmount()
+  }
+})
+
+test('pending online wording explains original status and billing separately', async () => {
+  const page = workbench('#task/child', {
+    revision: 'completed', budget: quotedBudget, pending: {
+      ready: true, paper_content: '# 建模指导\n\n离线示例。本次无外部模型调用。',
+      files: [], missing_uploads: [], needs_source: false,
+    },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /原建模任务/)
+  assert.match(page.text(), /本次在线润色.*计费/)
+  assert.match(page.text(), /未重新验证数学结论/)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('ordinary polish has no computational workspace', async () => {
+  const html = await chat('polish', { status: 'completed', paper_path: 'res.md', work_dir: 'results' })
+  assert.doesNotMatch(html, /workspace\.zip|下载工作区 ZIP/)
+})
+
+
+const modelDraft = {
+  kind: 'integer', variables: ['x', 'y'], objective: 'x + 10y', sense: 'maximize',
+  constraints: ['x + 7y <= 17.5', 'x <= 3.5'],
+}
+
+function guided(draft: any = modelDraft): any {
+  return {
+    pending: { ...pendingInfo, missing_credentials: ['DEEPSEEK_API_KEY'] },
+    budget: { ...quotedBudget, max_calls: 1 },
+    sheet: {
+      source_digest: 'c'.repeat(64), version: 0, confirmed: false, locked: false,
+      question: '按原件填写模型', draft, suggestion: draft, origin: 'local', tables: [],
+      ai: { available: false, status: 'unused', reason: '未设置密钥', model: 'deepseek/deepseek-flash',
+        destination: 'https://api.deepseek.com', reserved_tokens: 9000, reserved_cny: '0.072' },
+    },
+  }
+}
+
+test('one default input starts local review, with editable examples separate from fixed replays', async () => {
+  const options = guided()
+  const page = workbench('', options)
+  assert.equal(page.nodes('textarea').length, 1)
+  assert.ok(!page.nodes('select').length)
+  assert.doesNotMatch(page.text(), /工作流模式|当前 Agent|01分析/)
+  assert.ok(page.nodes('details').some(n => !n.props.open && page.text(n).includes('自动建模')))
+  page.nodes('textarea')[0].props['onUpdate:modelValue']('自定义题面')
+  await nextTick()
+  await page.click('核对模型')
+  assert.equal(page.requests[0].body.modeling_mode, 'guided')
+  assert.equal(page.requests[0].body.question, '自定义题面')
+  assert.equal(page.sockets.length, 0)
+  assert.match(page.text(), /按原件填写模型/)
+  assert.doesNotMatch(page.text(), /启动原任务|已保存，尚未启动/)
+  assert.ok(page.nodes('button').some(n => page.text(n).includes('确认并计算') && !n.props.disabled))
+  assert.ok(page.nodes('details').some(n => !n.props.open && page.text(n).includes('AI')))
+  page.app.unmount()
+})
+
+test('editable examples always create guided tasks with their own source and never send a private draft', async () => {
+  for (const label of ['试算整数规划', '试算一元回归']) {
+    const page = workbench('', guided())
+    page.nodes('textarea')[0].props['onUpdate:modelValue']('private draft')
+    const run = page.action(label)
+    await Promise.all([run(), run()])
+    await new Promise(resolve => setImmediate(resolve))
+    const request = page.requests[0].body
+    assert.equal(request.modeling_mode, 'guided')
+    assert.ok(!request.question.includes('private draft') && request.question.length > 20)
+    assert.equal(page.sockets.length, 0)
+    if (label.includes('回归')) {
+      assert.match(request.question, /observations.xlsx/)
+      assert.equal(page.requests.length, 2)
+      assert.equal(page.requests[1].body.get('file').name, 'observations.xlsx')
+    } else {
+      assert.equal(page.requests.length, 1)
+      assert.match(request.question, /17.5/)
+    }
+    page.app.unmount()
+  }
+})
+
+test('pending sheet saves edits without execution then double confirm submits once and uses the saved version', async () => {
+  const options = guided()
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  const constraint = page.nodes('input').find(n => n.props['aria-label'] === '约束 2')
+  assert.ok(constraint)
+  constraint.props['onUpdate:modelValue']('x <= 2')
+  await nextTick()
+  await page.click('保存草稿')
+  assert.deepEqual(page.requests[0].body.draft.constraints, ['x + 7y <= 17.5', 'x <= 2'])
+  assert.equal(page.sockets.length, 0)
+  const start = page.action('确认并计算')
+  await Promise.all([start(), start()])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(page.requests.length, 2)
+  assert.deepEqual(page.requests[1], {
+    url: '/api/tasks/original/model-sheet/confirm',
+    body: { source_digest: 'c'.repeat(64), version: 1, confirm: true, draft: page.requests[0].body.draft },
+  })
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('bad objective stays editable and a locked version can reopen without starting a job', async () => {
+  const options = guided()
+  options.sheet.confirmed = options.sheet.locked = true
+  options.badDraft = true
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /开始计算/)
+  assert.equal(page.sockets.length, 0)
+  await page.click('返回编辑')
+  assert.ok(page.requests[0].url.endsWith('/edit'))
+  await page.click('确认并计算')
+  assert.equal(page.sockets.length, 0)
+  assert.match(page.text(), /目标函数需要线性表达式/)
+  page.app.unmount()
+})
+
+test('an optional paid suggestion needs explicit consent and does not replace manual work or start a socket', async () => {
+  const options = guided()
+  options.pending.missing_credentials = []
+  options.sheet.ai.available = true
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(page.requests.length, 0)
+  for (const term of ['api.deepseek.com', '0.072', '列名', '1 次']) assert.ok(page.text().includes(term), term)
+  await page.click('确认发送')
+  assert.ok(page.requests[0].url.endsWith('/suggest'))
+  assert.deepEqual(page.requests[0].body, { source_digest: 'c'.repeat(64), confirm: true, version: 0 })
+  assert.match(page.text(), /4x \+ y/)
+  await page.click('采用建议')
+  await page.click('保存草稿')
+  assert.equal(page.requests.at(-1)!.body.draft.objective, '4x + y')
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('table preview and swapping predictor and response affect the confirmed calculation', async () => {
+  const options = guided({ kind: 'regression', filename: 'cars.csv', sheet: '', x: 'speed', y: 'dist' })
+  options.sheet.tables = [{ filename: 'cars.csv', sheet: '', columns: ['speed', 'dist'], count: 50, preview: [['4', '21']] }]
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /50/)
+  assert.ok(page.nodes('td').some(n => page.text(n) === '21'))
+  await page.click('交换')
+  await page.click('确认并计算')
+  assert.equal(page.requests[0].body.draft.x, 'dist')
+  assert.equal(page.requests[0].body.draft.y, 'speed')
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('published answer precedes details and adjusting conditions opens a linked unstarted draft', async () => {
+  const page = workbench('#task/original', { guidedResult: {
+    question: '原始题面', answers: ['x = 2，y = 2，目标值 = 22', '余量为 0'], missing: [],
+    confirmation: { origin: 'local', edited: true, note: '仅适用于确认条件', draft: modelDraft, suggestion: modelDraft },
+  } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /目标值 = 22/)
+  assert.match(page.text(), /仅适用于确认条件/)
+  assert.ok(page.nodes('details').some(n => !n.props.open && page.text(n).includes('计算过程')))
+  assert.ok(page.nodes('details').some(n => !n.props.open && page.text(n).includes('x + 10y')))
+  await page.click('调整条件重算')
+  assert.deepEqual(page.requests, [{ url: '/api/tasks/original/remodel', body: {} }])
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+
+test('history distinguishes guided drafts and keeps secondary destructive actions folded', async () => {
+  const page = mount(async () => Response.json({ tasks: [
+    { task_id: 'sample', status: 'pending', task_type: 'guidance', modeling_mode: 'guided',
+      question: '未确认的题面', can_delete: true },
+  ] }), 'HistoryView.vue')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /确认建模/)
+  assert.match(page.text(), /继续核对/)
+  assert.ok(page.nodes('details').some(n => !n.props.open && page.text(n).includes('删除项目')))
+  page.app.unmount()
+})
+
+
+test('adding data on the review screen binds the upload to the current draft and keeps it pending', async () => {
+  const options = guided({ kind: 'regression', filename: '', sheet: '', x: '', y: '' })
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  options.sheet = {
+    ...options.sheet, source_digest: 'd'.repeat(64), version: 1,
+    tables: [{ filename: 'data.csv', sheet: '', columns: ['a', 'b'], count: 2, preview: [['1', '2']] }],
+    draft: { kind: 'regression', filename: 'data.csv', sheet: '', x: '', y: '' },
+  }
+  await page.upload(new File(['a,b\n1,2\n2,4'], 'data.csv'))
+  assert.equal(page.requests.length, 1)
+  const { url, body } = page.requests[0]
+  assert.ok(url.endsWith('/upload'))
+  assert.equal(body.get('purpose'), 'supplementary_data')
+  assert.deepEqual(JSON.parse(body.get('sheet_revision')), { version: 0, source_digest: 'c'.repeat(64) })
+  assert.equal(page.sockets.length, 0)
+  assert.match(page.text(), /请选择自变量和响应变量/)
+  const axis = (label: string) => page.nodes('select').find(n => n.props['aria-label'] === label)!
+  axis('自变量').props['onUpdate:modelValue']('a')
+  axis('响应变量').props['onUpdate:modelValue']('a')
+  await nextTick()
+  assert.match(page.text(), /请选择两个不同的列/)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))!.props.disabled)
+  axis('响应变量').props['onUpdate:modelValue']('b')
+  await nextTick()
+  assert.doesNotMatch(page.text(), /请选择两个不同的列/)
+  await page.click('确认并计算')
+  assert.equal(page.requests.at(-1)!.body.version, 1)
+  assert.equal(page.requests.at(-1)!.body.source_digest, 'd'.repeat(64))
+  page.app.unmount()
+})
+
+test('unresolved inputs explain why local calculation is unavailable', async () => {
+  for (const [draft, explanation] of [
+    [{ ...modelDraft, variables: [] }, '请填写决策变量'],
+    [{ ...modelDraft, sense: '' }, '请选择最大化或最小化'],
+    [{ ...modelDraft, objective: '' }, '请填写目标函数'],
+    [{ ...modelDraft, constraints: ['x <= 2', '  '] }, '请填写或删除空白约束'],
+  ] as const) {
+    const page = workbench('#task/original', guided(draft))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(page.text().includes(explanation), explanation)
+    assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))!.props.disabled)
+    page.app.unmount()
+  }
+})
+
+test('a dropped or duplicate file cannot silently disappear from a guided submission', async () => {
+  for (const name of ['表格.xls', 'ORIGINAL.txt', 'a#1.csv']) {
+    const page = workbench('', guided())
+    await page.upload(new File(['original'], 'original.txt'), new File(['other'], name))
+    assert.ok(page.text().includes(name))
+    assert.ok(page.nodes('button').find(n => page.text(n).includes('核对模型'))!.props.disabled)
+    assert.equal(page.requests.length, 0)
+    await page.click('只用现有材料')
+    await page.click('核对模型')
+    assert.deepEqual(page.requests[0].body.expected_uploads, [{ filename: 'original.txt', purpose: 'question_source' }])
+    assert.equal(page.requests[1].body.get('file').name, 'original.txt')
+    assert.equal(page.requests.length, 2)
+    page.app.unmount()
+  }
+})
+
+
+test('unparsed requirements appear beside the model before a decision without blocking edits', async () => {
+  const options = guided()
+  options.sheet.review_notes = ['x < 3', '预算另有上限']
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  const note = page.nodes('aside').find(n => page.text(n).includes('x < 3'))
+  assert.ok(note && page.text(note).includes('预算另有上限'))
+  assert.ok(page.text().indexOf('x < 3') < page.text().indexOf('确认并计算'))
+  await page.click('添加约束')
+  assert.equal(page.requests.length, 0)
+  assert.equal(page.sockets.length, 0)
+  assert.ok(page.nodes('input').some(n => n.props['aria-label'] === '约束 3' && !n.props.disabled))
+  page.app.unmount()
+})

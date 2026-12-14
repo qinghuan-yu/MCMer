@@ -4,7 +4,7 @@
       <div>
         <h2>服务商密钥配置</h2>
         <p class="section-note">
-          密钥仅保存在后端；留空不会覆盖已保存的值。
+          密钥保存在后端，留空会保留已保存的密钥。清空地址后保存，可恢复环境配置。
         </p>
       </div>
     </div>
@@ -76,7 +76,7 @@
           <div class="field-group">
             <label>LLM 代理</label>
             <input v-model="form.llm_proxy_url" placeholder="http://127.0.0.1:7890" />
-            <div class="saved-hint">建议填写本机 HTTP/Mixed 代理端口；留空则直连，不读取 Windows 系统代理。</div>
+            <div class="saved-hint">可填写本机 HTTP/Mixed 代理端口。留空使用后端代理配置。</div>
           </div>
         </div>
       </article>
@@ -108,7 +108,7 @@
 
     <div class="actions">
       <span v-if="saveMsg" class="footer-msg" :class="saveType">{{ saveMsg }}</span>
-      <button class="btn-primary" @click="saveKeys" :disabled="saving">
+      <button class="btn-primary" @click="saveKeys" :disabled="saving || !loaded">
         <span v-if="saving" class="spinner"></span>
         {{ saving ? '保存中...' : '保存 API Key' }}
       </button>
@@ -120,6 +120,9 @@
 import { onMounted, reactive, ref } from 'vue'
 import BaseSelect from '../ui/BaseSelect.vue'
 
+const emit = defineEmits<{ saved: [] }>()
+const loaded = ref(false)
+const savedUrls = reactive({ openai_base_url: '', llm_proxy_url: '', mimo_base_url: '' })
 const showKeys = reactive({
   openai: false,
   anthropic: false,
@@ -134,7 +137,7 @@ const form = reactive({
   deepseek_key: '',
   llm_proxy_url: '',
   mimo_key: '',
-  mimo_base_url: 'https://api.xiaomimimo.com/v1',
+  mimo_base_url: '',
 })
 
 const savedState = reactive({
@@ -149,6 +152,7 @@ const saveMsg = ref('')
 const saveType = ref<'success' | 'error'>('success')
 
 const mimoBaseUrlOptions = [
+  { value: '', label: '使用环境配置' },
   { value: 'https://api.xiaomimimo.com/v1', label: '默认 API（无套餐）' },
   { value: 'https://token-plan-cn.xiaomimimo.com/v1', label: 'Token Plan - 中国区' },
   { value: 'https://token-plan-sgp.xiaomimimo.com/v1', label: 'Token Plan - 新加坡区' },
@@ -223,9 +227,11 @@ async function loadKeys() {
   form.anthropic_key = ''
   form.deepseek_key = ''
   form.mimo_key = ''
-  form.openai_base_url = keyData.OPENAI_BASE_URL || ''
-  form.llm_proxy_url = keyData.LLM_PROXY_URL || ''
-  form.mimo_base_url = keyData.MIMO_BASE_URL || 'https://api.xiaomimimo.com/v1'
+  savedUrls.openai_base_url = keyData.OPENAI_BASE_URL || ''
+  savedUrls.llm_proxy_url = keyData.LLM_PROXY_URL || ''
+  savedUrls.mimo_base_url = keyData.MIMO_BASE_URL || ''
+  Object.assign(form, savedUrls)
+  loaded.value = true
 }
 
 onMounted(async () => {
@@ -240,6 +246,7 @@ onMounted(async () => {
 })
 
 async function saveKeys() {
+  if (!loaded.value || saving.value) return
   saving.value = true
   saveMsg.value = ''
 
@@ -277,12 +284,12 @@ async function saveKeys() {
 
   const payload: Record<string, string> = {}
   if (form.openai_key.trim()) payload.OPENAI_API_KEY = form.openai_key.trim()
-  if (form.openai_base_url.trim()) payload.OPENAI_BASE_URL = form.openai_base_url.trim()
+  if (form.openai_base_url.trim() !== savedUrls.openai_base_url) payload.OPENAI_BASE_URL = form.openai_base_url.trim()
   if (form.anthropic_key.trim()) payload.ANTHROPIC_API_KEY = form.anthropic_key.trim()
   if (form.deepseek_key.trim()) payload.DEEPSEEK_API_KEY = form.deepseek_key.trim()
-  if (form.llm_proxy_url.trim()) payload.LLM_PROXY_URL = form.llm_proxy_url.trim()
+  if (form.llm_proxy_url.trim() !== savedUrls.llm_proxy_url) payload.LLM_PROXY_URL = form.llm_proxy_url.trim()
   if (form.mimo_key.trim()) payload.MIMO_API_KEY = form.mimo_key.trim()
-  if (form.mimo_base_url.trim()) payload.MIMO_BASE_URL = form.mimo_base_url.trim()
+  if (form.mimo_base_url.trim() !== savedUrls.mimo_base_url) payload.MIMO_BASE_URL = form.mimo_base_url.trim()
 
   try {
     if (Object.keys(payload).length === 0) {
@@ -298,6 +305,7 @@ async function saveKeys() {
     })
 
     await loadKeys()
+    emit('saved')
     saveMsg.value = '配置已保存并生效。'
     saveType.value = 'success'
   } catch (error) {

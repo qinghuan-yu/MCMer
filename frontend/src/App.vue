@@ -1,84 +1,83 @@
 <template>
-  <div ref="pageRef" class="page" :class="pageClass">
-    <div class="page-decor" aria-hidden="true">
-      <div class="bg-line line-v-left decor-layer"></div>
-      <div class="bg-line line-v-right decor-layer"></div>
-      <div class="bg-line line-h decor-layer"></div>
-      <div class="bg-line line-diagonal decor-layer"></div>
-      <div class="circle-left decor-layer"></div>
-      <div class="dot-grid dot-grid-left decor-layer"></div>
-      <div class="dot-grid dot-grid-bottom decor-layer"></div>
-      <div class="blue-block left-block decor-layer"></div>
-      <div class="blue-block right-block decor-layer"></div>
-      <div class="arc-right decor-layer"></div>
-    </div>
-
-    <!-- Header -->
+  <div class="page" :class="'view-' + currentView">
     <header class="header">
-      <div class="brand">
-        <div class="brand-title">MCMer</div>
+      <div class="header-inner">
+        <button class="brand" aria-label="MCMer 新建模型" @click="switchView('new')">
+          <svg width="33" height="32" viewBox="0 0 33 32" fill="none" aria-hidden="true">
+            <path d="M3 25 10 7l6.5 14L23 7l7 18" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
+            <path d="M3 25h27" stroke="currentColor" stroke-width="1.6" opacity=".45"/>
+          </svg>
+          MCMer
+        </button>
+        <nav class="nav" aria-label="主导航">
+          <button :aria-current="currentView === 'new' ? 'page' : undefined" @click="switchView('new')">新建</button>
+          <button :aria-current="['history','paper','running'].includes(currentView) ? 'page' : undefined" @click="switchView('history')">项目</button>
+          <button :aria-current="currentView === 'settings' ? 'page' : undefined" @click="switchView('settings')">设置</button>
+        </nav>
       </div>
-      <nav class="nav">
-        <a class="nav-item" :class="{ active: currentView === 'new' }" @click="switchView('new')">首页</a>
-        <a class="nav-item" :class="{ active: currentView === 'history' || currentView === 'paper' || currentView === 'running' }" @click="switchView('history')">项目</a>
-        <a class="nav-item" :class="{ active: currentView === 'settings' }" @click="switchView('settings')">设置</a>
-      </nav>
     </header>
-
     <main class="view-shell">
       <Transition name="view-fade" mode="out-in">
         <section :key="currentView" class="view-stage">
-          <template v-if="currentView === 'new'">
-            <section class="hero">
-              <div class="hero-left">
-                <h1 class="title">
-                  Everything in<br /><span>Agent</span>
-                </h1>
-                <div class="hero-geometry">
-                  <div class="geo-circle"></div>
-                  <div class="geo-line"></div>
-                </div>
-              </div>
-              <div class="panel" data-layout-anchor="new-panel">
-                <div class="panel-switcher">
-                  <button
-                    v-for="entry in entryOptions"
-                    :key="entry.id"
-                    class="panel-switch"
-                    :class="{ active: selectedTaskType === entry.id }"
-                    @click="selectedTaskType = entry.id"
-                  >
-                    {{ entry.title }}
+          <section v-if="currentView === 'new'" class="new-task" data-layout-anchor="new-panel">
+            <h1>{{ isGuidedEntry ? '要解决什么问题？' : selectedTaskType === 'polish' ? '文档润色' : '自动建模' }}</h1>
+            <p class="intro" v-if="isGuidedEntry">输入题目，核对模型后在本机计算。支持小型整数规划和一元线性回归。</p>
+            <p class="intro" v-else>提交后先核对材料和费用，确认启动后才发送给模型服务商。</p>
+            <TaskInput :key="selectedTaskType" :mode="selectedTaskType" :guided="isGuidedEntry"
+              @submit="handleSubmit" :loading="busy" />
+
+            <template v-if="isGuidedEntry">
+              <section class="examples" aria-label="可编辑例题">
+                <h2>从例题开始</h2>
+                <div class="quick-examples">
+                  <button :disabled="busy" @click="tryExample('integer')">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M4 3v17h17M5 7l8 2 6 9M8 16h3v-3h4v-3" />
+                      <circle cx="15" cy="10" r="1.5" />
+                    </svg>
+                    <span><strong>试算整数规划</strong><small>改一条约束，比较最优解</small></span>
+                    <span class="arrow" aria-hidden="true">→</span>
+                  </button>
+                  <button :disabled="busy" @click="tryExample('regression')">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M4 3v17h17M7 16 21 5" />
+                      <circle cx="9" cy="10" r="1" /><circle cx="16" cy="13" r="1" /><circle cx="16" cy="5" r="1" />
+                    </svg>
+                    <span><strong>试算一元回归</strong><small>从 11 对观测拟合一条直线</small></span>
+                    <span class="arrow" aria-hidden="true">→</span>
                   </button>
                 </div>
-                <TaskInput
-                  :mode="selectedTaskType"
-                  @submit="handleSubmit"
-                  :loading="isRunning"
-                />
-              </div>
-            </section>
-
-            <section class="steps">
-              <div class="step" :class="{ 'active-step': currentStage === '' || currentStage === 'breakdown' || currentStage === 'review' }">
-                <span>01</span>
-                <strong>分析</strong>
-              </div>
-              <div class="divider"></div>
-              <div class="step" :class="{ 'active-step': currentStage === 'modeling' || currentStage === 'consistency' }">
-                <span>02</span>
-                <strong>建模</strong>
-              </div>
-              <div class="divider"></div>
-              <div class="step" :class="{ 'active-step': currentStage === 'solve' || currentStage === 'analysis' || currentStage === 'charts' || currentStage === 'writing' || currentStage === 'final_audit' || currentStage === 'recalculation' || currentStage === 'chart_consistency' || currentStage === 'wording' }">
-                <span>03</span>
-                <strong>方案</strong>
-              </div>
-            </section>
-          </template>
+              </section>
+              <details class="other-tools">
+                <summary>其他工具与离线示例</summary>
+                <div class="tool-modes">
+                  <button :disabled="busy" @click="chooseEntry('automatic')">自动建模</button>
+                  <button :disabled="busy" @click="chooseEntry('polish')">文档润色</button>
+                  <small>使用在线模型，启动后按服务商计费。</small>
+                </div>
+                <div class="replay-heading">
+                  <button :aria-pressed="!publicCases" @click="publicCases = false">入门练习</button>
+                  <button :aria-pressed="publicCases" @click="publicCases = true">公开真题</button>
+                </div>
+                <p v-if="publicCases">三题原实测均阻断。前两题离线回放原模型动作，国赛题由脚本补全建模和模拟审核。</p>
+                <p v-else>固定原件与建模步骤，在本机复算。不会提交输入框中的内容。</p>
+                <div class="replays">
+                  <button v-for="example in publicCases ? publicExamples : examples" :key="example.id"
+                    :disabled="busy" @click="runExample(example.id)">
+                    <strong>{{ example.title }}</strong>
+                    <small>{{ example.description }}</small>
+                  </button>
+                </div>
+                <a v-if="!publicCases" href="/api/examples/observations.xlsx" download>下载示例工作簿 observations.xlsx</a>
+              </details>
+            </template>
+            <button v-else class="back-entry" :disabled="busy" @click="chooseEntry('guided')">← 返回确认建模</button>
+          </section>
 
           <section v-else-if="currentView === 'history'" class="content-area history-content-area" data-layout-anchor="history-content">
             <HistoryView
+              :submitting="submitting"
+              @remodel="handleRemodel"
               @open-project="handleOpenProject"
               @view-paper="handleViewPaper"
               @revise="handleStartRevise"
@@ -89,27 +88,98 @@
           <section v-else-if="currentView === 'paper'" class="content-area" data-layout-anchor="paper-content">
             <PaperView
               :task-id="selectedTaskId"
+              :edit="editPaper"
+              :submitting="submitting"
               @back="switchView('history')"
               @revise="handleStartRevise"
               @new-task="switchView('new')"
             />
           </section>
 
-          <section v-else-if="currentView === 'running'" class="content-area" data-layout-anchor="running-content">
+          <section v-else-if="currentView === 'running'" class="content-area" :aria-label="statusText" data-layout-anchor="running-content">
+            <ModelSheet v-if="guidedTask && pendingInputs?.ready" :key="currentTaskId" :task-id="currentTaskId"
+              :pending-error="pendingError" :budget="modelBudget" @start="runConfirmed" @refresh="refreshGuided"
+              @dirty="sheetChanged = $event" @back="handleRunningBack" @budget="updateBudget" />
+            <section v-else-if="pendingInputs" class="pending-submission" aria-labelledby="pending-heading">
+              <small>任务 {{ currentTaskId }}</small>
+              <h2 id="pending-heading">已保存，尚未启动</h2>
+              <p v-if="guidedTask">请补齐原件后核对模型。计算在本机完成，不需要模型密钥。</p>
+              <template v-else>
+              <p v-if="pendingInputs.offline_example">离线示例，使用本地求解和复核，不调用外部模型。</p>
+              <template v-else-if="guidanceOrigin">
+                <RevisionNotice :origin="guidanceOrigin" />
+                <p>本次在线润色会将下列题面、文稿和要求发送给所列模型服务商，按服务商计费。仅可修改列出的标题和说明，不能更改条件或答案。</p>
+              </template>
+              <p v-else>请核对本次材料。启动后会将题面、文稿、相关数据、任务要求及工具上下文发送给配置的模型，按服务商计费。</p>
+              <ModelBudgetPanel v-if="modelBudget" :budget="modelBudget" :status="taskStatus" :task-id="currentTaskId" />
+              <p v-else-if="!pendingInputs.offline_example" role="alert">未获取任务费用上限，请刷新状态。</p>
+              <p v-if="pendingInputs.destinations?.length"><strong>模型服务地址</strong>　{{ pendingInputs.destinations.join('、') }}</p>
+              <p v-if="pendingInputs.model_config_changed" role="alert">模型、服务地址或预算配置已变化，请核对设置后重新提交。</p>
+              <p v-else-if="pendingInputs.missing_credentials?.length" role="alert">
+                缺少密钥 {{ pendingInputs.missing_credentials.join('、') }}。请在设置页保存对应的 API Key，再从项目打开本任务或刷新状态。
+              </p>
+              </template>
+              <p v-if="pendingInputs.primary"><strong>主原件</strong>　{{ pendingInputs.primary }}</p>
+              <div v-if="pendingInputs.question">
+                <strong>题面及补充要求</strong>
+                <p class="pending-question" tabindex="0">{{ pendingInputs.question }}</p>
+              </div>
+              <div v-if="pendingInputs.paper_content">
+                <strong>待润色正文</strong>
+                <p class="pending-question" tabindex="0">{{ pendingInputs.paper_content }}</p>
+              </div>
+              <div v-if="pendingInputs.polishing_requirements">
+                <strong>润色要求</strong>
+                <p class="pending-question" tabindex="0">{{ pendingInputs.polishing_requirements }}</p>
+              </div>
+              <p v-if="pendingInputs.files.length"><strong>已保存数据</strong>　{{ pendingInputs.files.join('、') }}</p>
+              <p v-if="pendingInputs.input_error" role="alert">{{ pendingInputs.input_error }}</p>
+              <p v-else-if="pendingInputs.missing_uploads.length" class="pending-missing">
+                本次仍需上传 {{ pendingInputs.missing_uploads.map(item => item.filename).join('、') }}。同名旧文件不能代替本次上传。
+              </p>
+              <p v-else-if="pendingInputs.needs_source" class="pending-missing">
+                请补传{{ currentTaskType === 'polish' ? '论文' : '题面' }}原件。
+              </p>
+              <label v-if="!pendingInputs.ready && !pendingInputs.input_error" class="pending-file">补传文件
+                <input type="file" :disabled="submitting" @change="uploadPendingFile" />
+              </label>
+              <p v-if="pendingError" role="alert">{{ pendingError }}</p>
+              <div class="pending-actions">
+                <button type="button" :disabled="submitting" @click="handleRunningBack">返回</button>
+                <button type="button" :disabled="submitting" @click="openExistingTask(currentTaskId)">刷新状态</button>
+                <button v-if="!guidedTask" type="button" :disabled="submitting || !pendingInputs.ready || !budgetReady" @click="launchPending">启动原任务</button>
+              </div>
+            </section>
             <ChatView
+              v-else
               :task-id="currentTaskId"
               :messages="messages"
               :progress="progress"
               :stage="currentStage"
               :result="taskResult"
+              :status="taskStatus"
+              :sync-note="isRunning ? syncNote : ''"
+              :delivery-invalid="deliveryInvalid || replayInvalid"
+              :key="currentTaskId"
               :task-type="currentTaskType"
               :is-revision="isRevision"
+              :guidance-origin="guidanceOrigin"
               :stopping="isStoppingTask"
               @back="handleRunningBack"
               @new-task="handleStartFreshTask"
               @view-paper="handleViewPaperFromResult"
               @stop="handleStopTask"
-            />
+            >
+              <template #model-budget>
+                <ModelBudgetPanel v-if="modelBudget && (!guidedTask || modelBudget.calls_total > 0)" :budget="modelBudget" :status="taskStatus"
+                  :task-id="currentTaskId" @reconciled="updateBudget" />
+              </template>
+              <template #guidance-actions>
+                <button v-if="replayInvalid" type="button" @click="openExistingTask(currentTaskId)">重新读取</button>
+                <TaskDelivery v-else :task-id="currentTaskId" :status="taskStatus" :loading="submitting || !!modelBudget?.unsettled"
+                  @invalidated="deliveryInvalid = $event" @remodel="handleRemodel" />
+              </template>
+            </ChatView>
           </section>
 
           <section v-else class="content-area">
@@ -122,11 +192,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ModelSheet from './components/ModelSheet.vue'
 import TaskInput from './components/TaskInput.vue'
+import TaskDelivery from './components/TaskDelivery.vue'
+import ModelBudgetPanel, { type ModelBudget } from './components/ModelBudgetPanel.vue'
 import ChatView from './components/ChatView.vue'
 import HistoryView from './components/HistoryView.vue'
 import PaperView from './components/PaperView.vue'
+import RevisionNotice from './components/RevisionNotice.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import type { WorkflowMode } from './constants/workflowModes'
 import type {
@@ -159,6 +233,7 @@ interface RuntimeMessage {
     notebook_path?: string
     work_dir?: string
     error_message?: string
+    error_code?: string
     audit_status?: string
     audit_summary?: string
     audit_blocks?: unknown
@@ -182,12 +257,35 @@ interface HistoryTask {
   parent_task_id: string
 }
 
+interface PendingInputs {
+  ready: boolean
+  input_error?: string
+  question: string
+  paper_content?: string
+  polishing_requirements?: string
+  destinations?: string[]
+  missing_credentials?: string[]
+  model_config_changed?: boolean
+  primary: string
+  files: string[]
+  needs_source: boolean
+  offline_example: string
+  missing_uploads: { filename: string, purpose: string }[]
+}
+
 interface TaskDetail {
+  modeling_mode?: 'guided' | 'automatic'
   task_id: string
+  guidance_origin?: { task_id: string; status: string }
   status: string
   task_type: TaskType
   workflow_mode?: WorkflowMode
   work_dir: string
+  auto_started?: boolean
+  pending_inputs?: PendingInputs
+  model_budget?: ModelBudget | null
+  error_code?: string
+  error_message?: string
 }
 
 interface TaskContext {
@@ -213,6 +311,7 @@ interface TaskResultPayload {
   notebook_path: string
   work_dir: string
   error_message?: string
+  error_code?: string
   audit_status?: string
   audit_summary?: string
   audit_blocks?: unknown
@@ -228,6 +327,7 @@ interface TaskDraftPayload {
   paperContent: string
   polishingRequirements: string
   files: File[]
+  primarySource: string
 }
 
 // 视图状态
@@ -237,15 +337,43 @@ const currentView = ref<ViewState>('new')
 // 任务状态
 const currentTaskId = ref('')
 const isRunning = ref(false)
+const syncNote = ref('')
+const pendingInputs = ref<PendingInputs | null>(null)
+const modelBudget = ref<ModelBudget | null>(null)
+const budgetReady = computed(() => !!pendingInputs.value?.offline_example || (
+  !!modelBudget.value?.rate_cny_per_million && !pendingInputs.value?.model_config_changed &&
+  !pendingInputs.value?.missing_credentials?.length
+))
+
+// 较早的轮询回包不能覆盖已收到的用量或补记。
+function updateBudget(taskId: string, next?: ModelBudget | null) {
+  if (taskId !== currentTaskId.value || !next) return
+  const old = modelBudget.value
+  if (old && (old.calls_total > next.calls_total || old.reconciliation ||
+      (old.calls_total === next.calls_total && !old.unsettled && next.unsettled))) return
+  modelBudget.value = next
+}
+const pendingError = ref('')
+const submitting = ref(false)
+const deliveryInvalid = ref(false)
 const isRevision = ref(false)
+const guidanceOrigin = ref<TaskDetail['guidance_origin']>()
 const messages = ref<RuntimeMessage[]>([])
 const progress = ref(0)
 const currentStage = ref('')
 const taskStatus = ref('idle')
+const statusText = computed(() => {
+  const labels: Record<string, string> = {
+    pending: '待确认', running: '运行中', partial: '部分子题已完成',
+    blocked: '流程已阻断', completed: '流程已结束', failed: '任务失败', cancelled: '任务已停止',
+  }
+  return labels[taskStatus.value] || '项目'
+})
 const taskResult = ref<TaskResultPayload | null>(null)
+const replayInvalid = computed(() => taskResult.value?.error_code === 'publication_invalid')
 const selectedTaskId = ref('')
+const editPaper = ref(false)
 const runtimeSourceView = ref<'new' | 'history'>('new')
-const reconnectAttempts = ref(0)
 const isStoppingTask = ref(false)
 const selectedTaskType = ref<TaskMode>('writing')
 const currentTaskType = ref<TaskType>('writing')
@@ -261,45 +389,75 @@ const terminalTaskStatuses = new Set([
   'cancelled',
 ])
 
-const statusText = computed(() => {
-  const map: Record<string, string> = {
-    idle: '就绪',
-    running: '运行中',
-    partial: '部分子题已完成',
-    blocked: '流程已阻断',
-    completed: '流程已结束',
-    failed: '失败',
-    cancelled: '已停止',
-  }
-  return map[taskStatus.value] || '就绪'
-})
+const publicCases = ref(false)
+const publicExamples = [
+  { id: 'pails', title: 'Milk Pails', description: 'USACO 第 4 组 · 求整桶倒入的最大奶量。' },
+  { id: 'norris', title: 'NIST Norris', description: '用 36 对观测拟合直线，逐行复核残差。' },
+  { id: 'cutting', title: '截断切割', description: '1997 国赛 B · 比较切序，求换向费临界值。' },
+] as const
+const examples = [
+  { id: 'integer', title: '回放整数规划', description: '求解有界整数优化，检查最优解与约束余量。' },
+  { id: 'regression', title: '回放一元回归', description: '读取工作簿的 11 对观测，拟合带截距的直线。' },
+  { id: 'missing', title: '补件演练', description: '从缺少工作簿开始，补充数据并对照两版结果。' },
+] as const
+const isGuidedEntry = ref(true)
+const guidedTask = ref(false)
+const sheetChanged = ref(false)
+const loadingExample = ref(false)
+const busy = computed(() => submitting.value || isRunning.value || loadingExample.value)
 
-const pageClass = computed(() => `view-${currentView.value}`)
-const entryOptions = [
-  {
-    id: 'writing' as TaskMode,
-    kicker: '8 AGENTS',
-    title: '方案生成',
-    description: '题目拆解、建模、审查、求解、验证、图表、指导方案与最终审查。',
-  },
-  {
-    id: 'polish' as TaskMode,
-    kicker: '5 AGENTS',
-    title: '文档润色',
-    description: '一致性审查、数据复核、图文核对与竞赛化措辞修订。',
-  },
-]
+function chooseEntry(entry: 'automatic' | 'polish' | 'guided') {
+  selectedTaskType.value = entry === 'polish' ? 'polish' : 'writing'
+  isGuidedEntry.value = entry === 'guided'
+}
+
+async function tryExample(kind: 'integer' | 'regression') {
+  if (busy.value) return
+  loadingExample.value = true
+  try {
+    const files: File[] = []
+    let question = '变量 x 和 y 均为非负整数。最大化 x + 10y。\n须同时满足 x + 7y ≤ 17.5 和 x ≤ 3.5。\n求一组最优解和对应目标值。'
+    if (kind === 'regression') {
+      const response = await fetch('/api/examples/observations.xlsx')
+      if (!response.ok) throw new Error('示例工作簿暂时无法读取。')
+      files.push(new File([await response.blob()], 'observations.xlsx'))
+      question = '附件 observations.xlsx 的工作表 observations 含有 11 对观测。x1 是自变量，y1 是响应变量。\n请用全部观测做带截距的一元线性回归，报告截距和斜率。'
+    }
+    if (currentView.value === 'new') {
+      await handleSubmit({ taskType: 'guidance', question, sourceQuestion: '', workflowMode: 'standard',
+        paperContent: '', polishingRequirements: '', files, primarySource: '' })
+    }
+  } catch (error) {
+    window.alert(error instanceof Error ? error.message : '无法加载示例。')
+  } finally {
+    loadingExample.value = false
+  }
+}
+
+function runConfirmed(taskId: string) {
+  if (currentTaskId.value !== taskId || !guidedTask.value || !pendingInputs.value?.ready ||
+      activeSocket || submitting.value) return
+  sheetChanged.value = false
+  startWebSocket(taskId, false, 'history', 'guidance')
+}
+
+function refreshGuided(taskId: string) {
+  if (taskId === currentTaskId.value) void openExistingTask(taskId)
+}
+
 function switchView(view: ViewState) {
-  if (view === 'new') {
+  if (sheetChanged.value && !window.confirm('草稿还有未保存的修改，确定离开吗？')) return
+  if (view === 'new') chooseEntry('guided')
+  if (currentView.value === 'running') {
     stopRuntimeTracking()
     resetRuntimeState()
   }
   currentView.value = view
 }
 
-function uploadPurposeForFile(taskType: TaskType, file: File) {
+function uploadPurposeForFile(taskType: TaskType, file: File, primarySource: string) {
   const ext = `.${file.name.split('.').pop()?.toLowerCase() || ''}`
-  if (taskType !== 'polish' && ['.pdf', '.docx', '.txt', '.md'].includes(ext)) {
+  if (taskType !== 'polish' && file.name === primarySource) {
     return 'question_source'
   }
   if (taskType === 'polish' && ['.zip', '.md', '.pdf', '.docx'].includes(ext)) {
@@ -309,6 +467,13 @@ function uploadPurposeForFile(taskType: TaskType, file: File) {
 }
 
 function resetRuntimeState() {
+  sheetChanged.value = false
+  guidedTask.value = false
+  pendingInputs.value = null
+  pendingError.value = ''
+  if (window.location.hash.startsWith('#task/')) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }
   currentTaskId.value = ''
   messages.value = []
   progress.value = 0
@@ -318,7 +483,6 @@ function resetRuntimeState() {
   isRunning.value = false
   isRevision.value = false
   currentTaskType.value = selectedTaskType.value
-  reconnectAttempts.value = 0
   isStoppingTask.value = false
 }
 
@@ -349,8 +513,19 @@ function prepareRuntimeView(
   taskType: TaskType = 'writing'
 ) {
   stopRuntimeTracking()
+  pendingInputs.value = null
+  pendingError.value = ''
   runtimeSourceView.value = source
+  if (taskId !== currentTaskId.value) {
+    modelBudget.value = null
+    sheetChanged.value = false
+    guidedTask.value = false
+    guidanceOrigin.value = undefined
+  }
   currentTaskId.value = taskId
+  deliveryInvalid.value = false
+  syncNote.value = ''
+  window.history.replaceState(null, '', '#task/' + encodeURIComponent(taskId))
   isRevision.value = isRev
   currentTaskType.value = taskType
   taskStatus.value = status
@@ -360,48 +535,87 @@ function prepareRuntimeView(
   progress.value = terminalTaskStatuses.has(status) ? 1 : 0
   currentStage.value = terminalTaskStatuses.has(status) ? 'done' : ''
   taskResult.value = null
-  reconnectAttempts.value = 0
-}
-
-async function fetchActiveTaskIds(): Promise<string[]> {
-  const res = await fetch('/api/tasks')
-  if (!res.ok) return []
-
-  const data = await res.json()
-  return Array.isArray(data.tasks)
-    ? data.tasks.map((task: { task_id: string }) => task.task_id)
-    : []
-}
-
-async function recoverRunningTask(
-  taskId: string,
-  isRev: boolean,
-  source: 'new' | 'history'
-) {
-  if (reconnectAttempts.value >= 2 || currentTaskId.value !== taskId) {
-    stopMessagePolling()
-    return
-  }
-
-  reconnectAttempts.value += 1
-  const activeTaskIds = await fetchActiveTaskIds()
-
-  if (activeTaskIds.includes(taskId)) {
-    startMessagePolling(taskId)
-    return
-  }
-
-  startWebSocket(taskId, isRev, source, true)
 }
 
 async function fetchTaskDetail(taskId: string): Promise<TaskDetail | null> {
   const res = await fetch(`/api/tasks/${taskId}`)
   if (!res.ok) return null
-  return res.json()
+  const detail: TaskDetail = await res.json()
+  if (detail.task_id !== taskId) return null
+  updateBudget(taskId, detail.model_budget)
+  return detail
+}
+
+function showPending(detail: TaskDetail) {
+  if (detail.task_id !== currentTaskId.value || detail.status !== 'pending' ||
+      detail.auto_started !== false || !detail.pending_inputs || activeSocket) return false
+  stopMessagePolling()
+  isRunning.value = false
+  taskStatus.value = 'pending'
+  guidedTask.value = detail.modeling_mode === 'guided'
+  pendingInputs.value = detail.pending_inputs
+  return true
+}
+
+function launchPending() {
+  if (guidedTask.value || !pendingInputs.value?.ready || !budgetReady.value || activeSocket || submitting.value) return
+  startWebSocket(currentTaskId.value, isRevision.value, 'history', currentTaskType.value)
+}
+
+async function uploadTaskFile(taskId: string, file: File, purpose: string) {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('purpose', purpose)
+  const response = await fetch('/api/tasks/' + encodeURIComponent(taskId) + '/upload', { method: 'POST', body })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.detail || '上传文件失败，请重试。')
+  }
+}
+
+async function uploadPendingFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  const pending = pendingInputs.value
+  if (!pending || !file || submitting.value) return
+  const taskId = currentTaskId.value
+  const missing = pending.missing_uploads
+  const expected = missing.find(item => item.filename === file.name)
+  if (missing.length && !expected) {
+    pendingError.value = '请选择 ' + missing.map(item => item.filename).join('、')
+    return
+  }
+  const purpose = expected?.purpose || (currentTaskType.value === 'polish' ? 'paper_source' : 'question_source')
+  submitting.value = true
+  try {
+    await uploadTaskFile(taskId, file, purpose)
+    if (taskId === currentTaskId.value) await openExistingTask(taskId)
+  } catch (error) {
+    if (taskId === currentTaskId.value) pendingError.value = error instanceof Error ? error.message : '上传失败，请重试。'
+  } finally {
+    submitting.value = false
+  }
+}
+
+function rejectTaskReplay(taskId: string) {
+  if (currentTaskId.value !== taskId) return
+  stopRuntimeTracking()
+  isRunning.value = false
+  progress.value = 1
+  currentStage.value = 'done'
+  messages.value = []
+  taskStatus.value = 'blocked'
+  taskResult.value = {
+    task_id: taskId, task_type: currentTaskType.value, status: 'blocked',
+    paper_path: '', notebook_path: '', work_dir: '',
+    error_code: 'publication_invalid', error_message: '报告或发布证据已变化，请重新核验。',
+  }
 }
 
 async function fetchTaskContext(taskId: string): Promise<TaskContext | null> {
   const res = await fetch(`/api/history/${taskId}`)
+  if (res.status === 409) rejectTaskReplay(taskId)
   if (!res.ok) return null
   return res.json()
 }
@@ -420,6 +634,8 @@ function hydrateRuntimeState(runtimeMessages: RuntimeMessage[]) {
     (msg) => msg.type === 'result' || msg.type === 'error' || msg.type === 'cancelled'
   )
   if (terminalMessage?.data) {
+    isRunning.value = false
+    stopMessagePolling()
     if (terminalMessage.data.task_type) {
       currentTaskType.value = terminalMessage.data.task_type
     }
@@ -442,28 +658,41 @@ function hydrateRuntimeState(runtimeMessages: RuntimeMessage[]) {
 }
 
 async function syncTaskMessages(taskId: string) {
-  const res = await fetch(`/api/tasks/${taskId}/messages`)
-  if (!res.ok) {
-    if (res.status === 404 && currentTaskId.value === taskId) {
-      stopRuntimeTracking()
-      taskStatus.value = 'cancelled'
-      isRunning.value = false
-      currentStage.value = 'done'
-      progress.value = 1
+  try {
+    const res = await fetch(`/api/tasks/${taskId}/messages`)
+    if (currentTaskId.value !== taskId || replayInvalid.value) return
+    if (!res.ok) {
+      if (res.status === 409) {
+        rejectTaskReplay(taskId)
+      } else if (res.status === 404) {
+        stopRuntimeTracking()
+        taskStatus.value = 'failed'
+        isRunning.value = false
+      }
       return
     }
-
-    if (currentTaskId.value === taskId && taskStatus.value === 'running' && !activeSocket) {
-      void recoverRunningTask(taskId, isRevision.value, runtimeSourceView.value)
-    } else {
-      stopMessagePolling()
+    const data = await res.json()
+    if (currentTaskId.value !== taskId || replayInvalid.value) return
+    updateBudget(taskId, data.model_budget)
+    // 服务端先追加日志再推送。同一任务的旧快照不能覆盖已收到的后续事件。
+    if (Array.isArray(data.messages) && data.messages.length > messages.value.length) {
+      messages.value = data.messages
     }
-    return
+    if (!taskResult.value && taskStatus.value !== 'cancelled') hydrateRuntimeState(messages.value)
+    // Only creation opens a WebSocket. Reopening it after a disconnect can start a second workflow.
+    if (!activeSocket && isRunning.value) {
+      const detail = await fetchTaskDetail(taskId)
+      if (detail && showPending(detail)) return
+      if (detail && terminalTaskStatuses.has(detail.status) && currentTaskId.value === taskId) {
+        await restoreTerminalResult(detail)
+      }
+    }
+  } catch (error) {
+    if (currentTaskId.value === taskId && isRunning.value) {
+      syncNote.value = '连接暂时中断，正在重试同步原任务进度。请勿重复提交。'
+    }
+    console.warn('暂时无法同步任务进度', error)
   }
-
-  const data = await res.json()
-  messages.value = Array.isArray(data.messages) ? data.messages : []
-  hydrateRuntimeState(messages.value)
 }
 
 function startMessagePolling(taskId: string) {
@@ -476,147 +705,172 @@ function startMessagePolling(taskId: string) {
   }, 1200)
 }
 
-function buildFallbackResult(task: HistoryTask, detail: TaskDetail | null, context: TaskContext | null = null) {
-  if (!detail?.work_dir) return null
-  if (
-    !task.has_paper
-    && !task.has_guidance
-    && !task.has_notebook
-    && !terminalTaskStatuses.has(task.status)
-  ) {
-    return null
-  }
-
-  const primaryArtifactType = context?.primary_artifact_type || (task.has_guidance ? 'guidance' : 'paper')
-  const markdownPath = context?.markdown_path || (task.has_paper ? `${detail.work_dir}\\${primaryArtifactType === 'guidance' ? 'guidance.md' : 'res.md'}` : '')
-  return {
-    task_id: task.task_id,
-    status: detail.status || task.status,
-    task_type: detail.task_type || task.task_type,
+async function restoreTerminalResult(detail: TaskDetail, task?: HistoryTask) {
+  const context = await fetchTaskContext(detail.task_id)
+  if (currentTaskId.value !== detail.task_id || taskResult.value) return
+  stopMessagePolling()
+  isRunning.value = false
+  taskStatus.value = detail.status
+  currentStage.value = 'done'
+  progress.value = 1
+  const primaryArtifactType = context?.primary_artifact_type || (detail.task_type === 'polish' ? 'paper' : 'guidance')
+  const markdownPath = context?.markdown_path || (task?.has_paper ? `${detail.work_dir}\\${primaryArtifactType === 'guidance' ? 'guidance.md' : 'res.md'}` : '')
+  taskResult.value = {
+    task_id: detail.task_id,
+    status: detail.status,
+    task_type: detail.task_type,
     primary_artifact_type: primaryArtifactType,
     markdown_path: markdownPath,
     guidance_path: primaryArtifactType === 'guidance' ? markdownPath : '',
     paper_path: markdownPath,
     docx_path: '',
-    notebook_path: task.has_notebook ? `${detail.work_dir}\\notebook.ipynb` : '',
+    notebook_path: task?.has_notebook ? 'notebook.ipynb' : '',
     work_dir: detail.work_dir,
-    error_message: task.status === 'failed' ? '任务执行失败，请查看过程日志。' : '',
+    error_code: detail.error_code,
+    error_message: detail.status === 'failed' ? detail.error_message || '任务执行失败，请查看过程日志。' : '',
     audit_status: context?.audit_status || '',
     audit_summary: context?.audit_summary || '',
     audit_blocks: context?.audit_blocks,
     verification_layers: context?.verification_layers,
     capability_coverage: context?.capability_coverage,
-  } as TaskResultPayload
+  }
 }
 
 // ============================================================
 // 普通任务提交 (题目 + 数据集文件)
 // ============================================================
-async function handleSubmit(payload: TaskDraftPayload) {
+async function submitTask(
+  endpoint: string,
+  body: Record<string, unknown>,
+  taskType: TaskType,
+  uploads: { file: File; purpose: string }[] = [],
+  isPolishRevision = false,
+) {
+  if (submitting.value || isRunning.value) return
+  submitting.value = true
+  let taskId = ''
   try {
-    const createRes = await fetch('/api/tasks', {
+    if (uploads.length) {
+      body = { ...body, expected_uploads: uploads.map(({ file, purpose }) => ({ filename: file.name, purpose })) }
+    }
+    const createRes = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        question: payload.question,
-        task_type: payload.taskType === 'writing' ? 'guidance' : payload.taskType,
-        workflow_mode: payload.workflowMode,
-        source_question: payload.sourceQuestion,
-        paper_content: payload.paperContent,
-        polishing_requirements: payload.polishingRequirements,
-        expect_files: payload.files.length > 0,
-      }),
+      body: JSON.stringify(body),
     })
     if (!createRes.ok) {
       const data = await createRes.json().catch(() => ({}))
-      throw new Error(data.detail || '创建任务失败')
+      throw new Error(data.detail?.message || data.detail || '创建任务失败')
     }
     const task = await createRes.json()
-    const taskId = task.task_id
-
-    if (payload.files.length > 0) {
-      for (const file of payload.files) {
-        const formData = new FormData()
-        formData.append('file', file)
-        formData.append('purpose', uploadPurposeForFile(payload.taskType, file))
-        try {
-          const uploadRes = await fetch(`/api/tasks/${taskId}/upload`, {
-            method: 'POST',
-            body: formData,
-          })
-          if (!uploadRes.ok) {
-            const data = await uploadRes.json().catch(() => ({}))
-            throw new Error(data.detail || `上传文件 ${file.name} 失败`)
-          }
-        } catch (e) {
-          console.error(`上传文件 ${file.name} 失败:`, e)
-          throw e
-        }
-      }
+    taskId = isPolishRevision ? task.revision_task_id : task.task_id
+    if (!taskId) throw new Error('未收到任务编号，请检查项目列表。')
+    for (const { file, purpose } of uploads) {
+      await uploadTaskFile(taskId, file, purpose)
     }
-
-    startWebSocket(taskId, false, 'new', false, payload.taskType)
+    if (task.offline_example) {
+      startWebSocket(taskId, false, currentView.value === 'new' ? 'new' : 'history', taskType)
+    } else {
+      await openExistingTask(taskId)
+      if (currentTaskId.value === taskId) isRevision.value = isPolishRevision
+    }
   } catch (e) {
-    console.error('创建任务失败:', e)
-    taskStatus.value = 'failed'
-    window.alert(e instanceof Error ? e.message : '创建任务失败')
+    const reason = e instanceof Error ? e.message : '创建任务失败'
+    if (!taskId) window.alert(reason)
+    else {
+      await openExistingTask(taskId)
+      if (currentTaskId.value === taskId && pendingInputs.value) pendingError.value = reason
+    }
+  } finally {
+    submitting.value = false
   }
+}
+
+function runExample(example: typeof examples[number]['id'] | typeof publicExamples[number]['id']) {
+  return submitTask('/api/tasks', { task_type: 'guidance', question: '', offline_example: example }, 'guidance')
+}
+
+function handleSubmit(payload: TaskDraftPayload) {
+  const taskType = payload.taskType === 'writing' ? 'guidance' : payload.taskType
+  return submitTask('/api/tasks', {
+    question: payload.question,
+    modeling_mode: taskType === 'guidance' && isGuidedEntry.value ? 'guided' : 'automatic',
+    task_type: taskType,
+    workflow_mode: payload.workflowMode,
+    source_question: payload.sourceQuestion,
+    paper_content: payload.paperContent,
+    polishing_requirements: payload.polishingRequirements,
+    expect_files: payload.files.length > 0,
+  }, taskType, payload.files.map(file => ({
+    file, purpose: uploadPurposeForFile(taskType, file, payload.primarySource),
+  })))
+}
+
+function handleRemodel(taskId: string, question: string, file?: File) {
+  return submitTask(`/api/tasks/${encodeURIComponent(taskId)}/remodel`,
+    question.trim() ? { question } : {}, 'guidance', file ? [{ file, purpose: 'data' }] : [])
 }
 
 // ============================================================
 // 历史 -> 查看论文
 // ============================================================
-function handleViewPaper(taskId: string) {
+function handleViewPaper(taskId: string, edit = false) {
+  editPaper.value = edit
   selectedTaskId.value = taskId
   currentView.value = 'paper'
 }
 
 async function handleOpenProject(task: HistoryTask) {
-  prepareRuntimeView(task.task_id, task.is_revision, 'history', task.status, task.task_type)
-  await syncTaskMessages(task.task_id)
+  await openExistingTask(task.task_id, task)
+}
 
-  if (!taskResult.value) {
-    const [detail, context] = await Promise.all([
-      fetchTaskDetail(task.task_id),
-      fetchTaskContext(task.task_id),
-    ])
-    taskResult.value = buildFallbackResult(task, detail, context)
-  }
-
-  if (terminalTaskStatuses.has(task.status) && progress.value < 1) {
+async function openExistingTask(taskId: string, task?: HistoryTask) {
+  prepareRuntimeView(taskId, !!task?.is_revision, 'history', 'pending', task?.task_type)
+  try {
+    const detail = await fetchTaskDetail(taskId)
+    if (currentTaskId.value !== taskId) return
+    if (!detail) throw new Error('找不到该任务。')
+    currentTaskType.value = detail.task_type
+    guidedTask.value = detail.modeling_mode === 'guided'
+    guidanceOrigin.value = detail.guidance_origin
+    taskStatus.value = detail.status
+    if (showPending(detail)) return
+    isRunning.value = !terminalTaskStatuses.has(detail.status)
+    if (isRunning.value) {
+      syncNote.value = '正在同步原任务进度。'
+      startMessagePolling(taskId)
+      return
+    }
     progress.value = 1
-    currentStage.value = currentStage.value || 'done'
-    taskStatus.value = task.status
-  }
-
-  if (task.status === 'running' || task.status === 'pending') {
-    void recoverRunningTask(task.task_id, task.is_revision, 'history')
+    currentStage.value = 'done'
+    await syncTaskMessages(taskId)
+    if (currentTaskId.value === taskId && !taskResult.value && detail.status !== 'cancelled') {
+      await restoreTerminalResult(detail, task)
+    }
+  } catch (error) {
+    if (currentTaskId.value !== taskId) return
+    switchView('history')
+    window.alert(error instanceof Error ? error.message : '无法打开任务。')
   }
 }
+
+function openLinkedTask() {
+  const taskId = window.location.hash.match(/^#task\/([\w-]+)$/)?.[1]
+  if (taskId && currentTaskId.value !== taskId) void openExistingTask(taskId)
+}
+
+onMounted(() => {
+  openLinkedTask()
+  window.addEventListener('hashchange', openLinkedTask)
+})
 
 // ============================================================
 // 开始修订
 // ============================================================
-async function handleStartRevise(taskId: string, feedback: string, reviseCode: boolean = false, workflowMode: WorkflowMode = 'standard') {
-  try {
-    // 1. 创建修订任务
-    const reviseRes = await fetch(`/api/tasks/${taskId}/revise`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        task_id: taskId,
-        feedback: feedback,
-        revise_code: reviseCode,
-        workflow_mode: workflowMode,
-      }),
-    })
-    const revision = await reviseRes.json()
-
-    // 2. 启动修订任务
-    startWebSocket(revision.revision_task_id, true, 'history', false, 'polish')
-  } catch (e) {
-    console.error('创建修订任务失败:', e)
-  }
+function handleStartRevise(taskId: string, feedback: string, reviseCode: boolean = false, workflowMode: WorkflowMode = 'standard') {
+  return submitTask(`/api/tasks/${encodeURIComponent(taskId)}/revise`, {
+    task_id: taskId, feedback, revise_code: reviseCode, workflow_mode: workflowMode,
+  }, 'polish', [], true)
 }
 
 // ============================================================
@@ -626,37 +880,26 @@ function startWebSocket(
   taskId: string,
   isRev: boolean,
   source: 'new' | 'history',
-  preserveState: boolean = false,
   taskType: TaskType = currentTaskType.value
 ) {
-  if (!preserveState) {
-    prepareRuntimeView(taskId, isRev, source, 'running', taskType)
-  } else {
-    runtimeSourceView.value = source
-    currentTaskId.value = taskId
-    isRevision.value = isRev
-    currentTaskType.value = taskType
-    taskStatus.value = 'running'
-    isRunning.value = true
-    currentView.value = 'running'
-    taskResult.value = null
-  }
-
-  if (activeSocket) {
-    activeSocket.close()
-    activeSocket = null
-  }
-
+  prepareRuntimeView(taskId, isRev, source, 'running', taskType)
   startMessagePolling(taskId)
 
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const wsUrl = `${protocol}//${window.location.host}/ws/${taskId}`
   const ws = new WebSocket(wsUrl)
   activeSocket = ws
+  let received = 0
 
   ws.onmessage = (event) => {
+    if (activeSocket !== ws || taskId !== currentTaskId.value) return
+    syncNote.value = ''
     const msg: RuntimeMessage = JSON.parse(event.data)
-    reconnectAttempts.value = 0
+
+    // 新任务的连接与日志从同一个事件开始。按位置合并，保留重复发生的复审。
+    received += 1
+    if (received > messages.value.length) messages.value.push(msg)
+    else if (msg.type === 'progress') return
 
     if (msg.type === 'progress' && msg.data) {
       progress.value = msg.data.progress
@@ -674,6 +917,17 @@ function startWebSocket(
       void syncTaskMessages(taskId)
       ws.close()
     } else if (msg.type === 'error') {
+      if (msg.data?.error_code === 'START_FAILED') {
+        const reason = msg.data.error_message || msg.message || '启动失败，请核对任务状态。'
+        void openExistingTask(taskId).then(() => {
+          if (currentTaskId.value === taskId && pendingInputs.value) pendingError.value = reason
+        })
+        return
+      }
+      if (msg.data?.error_code === 'publication_invalid') {
+        rejectTaskReplay(taskId)
+        return
+      }
       taskResult.value = msg.data as TaskResultPayload
       currentTaskType.value = (msg.data?.task_type as TaskType) || currentTaskType.value
       taskStatus.value = 'failed'
@@ -693,41 +947,22 @@ function startWebSocket(
     }
   }
 
-  ws.onerror = () => {
-    if (taskStatus.value !== 'running') {
-      taskStatus.value = 'failed'
-      isRunning.value = false
-    }
-  }
   ws.onclose = () => {
-    if (activeSocket === ws) {
-      activeSocket = null
-    }
-
-    if (taskStatus.value === 'running' && currentTaskId.value === taskId) {
-      void recoverRunningTask(taskId, isRev, source)
-      return
-    }
-
-    if (taskStatus.value !== 'running') {
-      stopMessagePolling()
-    }
-    isRunning.value = false
+    if (activeSocket !== ws) return
+    activeSocket = null
+    if (isRunning.value) {
+      syncNote.value = '实时连接已断开，正在同步原任务进度。请勿重复提交。'
+      void syncTaskMessages(taskId)
+    } else stopMessagePolling()
   }
 }
 
 function handleRunningBack() {
-  currentView.value = runtimeSourceView.value
-
-  if (taskStatus.value === 'running') {
-    return
-  }
-
-  stopRuntimeTracking()
-  resetRuntimeState()
+  switchView(runtimeSourceView.value)
 }
 
 function handleStartFreshTask() {
+  chooseEntry('guided')
   stopRuntimeTracking()
   resetRuntimeState()
   currentView.value = 'new'
@@ -742,18 +977,12 @@ async function handleStopTask(taskId: string) {
   isStoppingTask.value = true
   try {
     const res = await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' })
+    if (taskId !== currentTaskId.value) return
     if (!res.ok) {
       const data = await res.json().catch(() => ({}))
       const detail = data.detail || '停止任务失败'
-      if (
-        (res.status === 400 && String(detail).includes('任务当前不在运行中')) ||
-        res.status === 404
-      ) {
-        taskStatus.value = 'cancelled'
-        isRunning.value = false
-        progress.value = 1
-        currentStage.value = 'done'
-        stopRuntimeTracking()
+      if (res.status === 400 && String(detail).includes('任务当前不在运行中')) {
+        if (currentTaskId.value === taskId) await openExistingTask(taskId)
         return
       }
       throw new Error(detail)
@@ -788,700 +1017,118 @@ async function handleStopTask(taskId: string) {
 }
 
 function handleViewPaperFromResult(taskId: string) {
-  selectedTaskId.value = taskId || currentTaskId.value
-  currentView.value = 'paper'
+  handleViewPaper(taskId || currentTaskId.value)
 }
 
 onBeforeUnmount(() => {
+  currentTaskId.value = ''
+  window.removeEventListener('hashchange', openLinkedTask)
   stopRuntimeTracking()
 })
 </script>
 
 <style scoped>
-.page {
-  position: relative;
-  min-height: 100vh;
-  overflow-x: hidden;
-  background:
-    radial-gradient(circle at 34% 20%, rgba(255,255,255,0.98), rgba(245,246,248,0.95) 52%, #f7f7f5 100%);
+.page { min-height: 100vh; }
+.header { background: #fff; border-bottom: 1px solid var(--line); }
+.header-inner, .brand, .nav { display: flex; align-items: center; }
+.header-inner { width: min(1080px, 92%); margin: 0 auto; height: 68px; justify-content: space-between; }
+button { background: none; border: none; cursor: pointer; color: inherit; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.brand { font-size: 21px; font-weight: 720; letter-spacing: -.7px; gap: 9px; }
+.brand svg { color: var(--blue); }
+.nav { gap: 14px; height: 100%; }
+.nav button { position: relative; height: 100%; padding: 0 10px; font-size: 15px; font-weight: 550; color: #566175; }
+.nav button[aria-current], .nav button:hover { color: var(--blue); }
+.nav button[aria-current]::after {
+  content: ""; height: 3px; background: var(--blue); position: absolute; inset: auto 10px -1px; border-radius: 3px;
 }
-
-/* ---- 背景装饰 ---- */
-.page-decor {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 1;
+.view-fade-enter-active { transition: opacity .14s ease; }
+.view-fade-enter-from { opacity: 0; }
+.new-task { width: min(748px, 91%); margin: clamp(44px, 11vh, 120px) auto 70px; }
+h1 { font-size: clamp(26px, 3vw, 35px); line-height: 1.3; font-weight: 680; letter-spacing: -.03em; }
+.intro { color: #535f73; font-size: 15px; line-height: 1.7; margin: 11px 0 24px; }
+.examples { margin-top: 32px; }
+.examples h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+.quick-examples { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quick-examples button {
+  display: flex; text-align: left; gap: 14px; align-items: center;
+  background: white; border: 1px solid var(--line); padding: 18px 20px; border-radius: 12px;
 }
-
-.decor-layer {
-  transition:
-    transform 0.72s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform, opacity;
-}
-
-.bg-line { position: absolute; z-index: 1; background: var(--line); }
-.line-v-left { left: 18.5%; top: 0; width: 1px; height: 100%; }
-.line-v-right { right: 5.4%; top: 0; width: 1px; height: 100%; }
-.line-h { left: 0; bottom: 18.5%; width: 72%; height: 1px; }
-.line-diagonal { right: -4%; bottom: -12%; width: 1px; height: 88%; transform: rotate(42deg); transform-origin: bottom; }
-
-.circle-left {
-  position: absolute; z-index: 1;
-  left: 7.5%; top: 16%;
-  width: 420px; height: 420px;
-  border: 1px solid rgba(20, 28, 45, 0.16);
-  border-radius: 50%;
-}
-
-.dot-grid {
-  position: absolute; z-index: 1;
-  width: 190px; height: 130px;
-  background-image: radial-gradient(rgba(20, 28, 45, 0.2) 1.4px, transparent 1.4px);
-  background-size: 22px 22px;
-}
-.dot-grid-left { left: 3.2%; top: 50%; }
-.dot-grid-bottom { right: 24%; bottom: 8%; opacity: 0.45; }
-
-.blue-block {
-  position: absolute; z-index: 1;
-  background: linear-gradient(135deg, var(--blue), var(--blue-dark));
-}
-.left-block {
-  left: -3.5%; top: 64%;
-  width: 255px; height: 220px;
-  clip-path: polygon(0 0, 100% 0, 100% 22%, 32% 100%, 0 100%);
-}
-.right-block {
-  right: -7%; bottom: -12%;
-  width: 490px; height: 440px;
-  clip-path: polygon(40% 0, 100% 0, 100% 100%, 0 100%);
-}
-
-.arc-right {
-  position: absolute; z-index: 2;
-  right: -5%; bottom: -13%;
-  width: 390px; height: 390px;
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  border-radius: 50%;
-}
-
-.page.view-new .left-block { transform: translate3d(0, 0, 0) scale(1); }
-.page.view-new .right-block { transform: translate3d(0, 0, 0) scale(1); }
-.page.view-new .circle-left { transform: translate3d(0, 0, 0) scale(1); }
-
-.page.view-history .left-block { transform: translate3d(-36px, -54px, 0) scale(0.92); }
-.page.view-history .right-block { transform: translate3d(-48px, 26px, 0) scale(0.96); }
-.page.view-history .circle-left { transform: translate3d(24px, -18px, 0) scale(0.96); opacity: 0.72; }
-.page.view-history .dot-grid-bottom { transform: translate3d(-16px, -14px, 0); opacity: 0.32; }
-
-.page.view-paper .left-block { transform: translate3d(-18px, -36px, 0) scale(0.95); }
-.page.view-paper .right-block { transform: translate3d(-24px, 10px, 0) scale(0.94); }
-.page.view-paper .arc-right { transform: translate3d(-26px, -8px, 0) scale(0.97); opacity: 0.76; }
-
-.page.view-running .left-block { transform: translate3d(20px, -64px, 0) scale(1.02); }
-.page.view-running .right-block { transform: translate3d(-68px, 18px, 0) scale(1.05); }
-.page.view-running .circle-left { transform: translate3d(30px, -30px, 0) scale(1.04); opacity: 0.62; }
-.page.view-running .dot-grid-left { transform: translate3d(10px, -24px, 0); opacity: 0.38; }
-
-.page.view-settings .left-block { transform: translate3d(-64px, -28px, 0) scale(0.86); opacity: 0.9; }
-.page.view-settings .right-block { transform: translate3d(18px, 34px, 0) scale(0.92); opacity: 0.88; }
-.page.view-settings .arc-right { transform: translate3d(12px, 22px, 0) scale(0.9); opacity: 0.58; }
-
-/* ---- Header ---- */
-.header {
-  position: relative; z-index: 5;
-  height: 112px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 74px;
-}
-
-.view-shell {
-  position: relative;
-  z-index: 3;
-  width: 100%;
-  min-height: calc(100vh - 112px);
-  isolation: isolate;
-}
-
-.view-stage {
-  min-height: calc(100vh - 112px);
-  width: 100%;
-  flex: 1 0 auto;
-  display: flex;
-  flex-direction: column;
-  will-change: opacity;
-}
-
-.view-fade-enter-active,
-.view-fade-leave-active {
-  width: 100%;
-  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.view-fade-enter-from,
-.view-fade-leave-to {
-  opacity: 0;
-}
-
-.brand-title {
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-}
-
-.brand-subtitle {
-  margin-top: 4px;
-  font-size: 15px;
-  color: var(--muted);
-}
-
-.nav {
-  position: absolute;
-  left: 50%; top: 54px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 84px;
-}
-
-.nav-item {
-  position: relative;
-  font-size: 16px;
-  font-weight: 700;
-  color: #111;
-  text-decoration: none;
-  cursor: pointer;
-  transition: color 0.2s;
-}
-
-.nav-item:hover { color: var(--blue); }
-
-.nav-item.active::after {
-  content: "";
-  position: absolute;
-  left: 50%; bottom: -14px;
-  width: 36px; height: 3px;
-  transform: translateX(-50%);
-  background: var(--blue);
-  border-radius: 99px;
-}
-
-/* ---- Hero ---- */
-.hero {
-  position: relative;
-  z-index: 3;
+.quick-examples button:hover:not(:disabled) { border-color: #97b4df; box-shadow: var(--shadow-sm); }
+.quick-examples svg { flex: none; width: 27px; stroke: var(--blue); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.quick-examples strong { font-size: 15px; line-height: 1.6; font-weight: 600; }
+.quick-examples small { display: block; font-size: 13px; margin-top: 2px; color: var(--muted); line-height: 1.55; }
+.arrow { margin-left: auto; color: var(--blue); font-size: 19px; }
+.other-tools, .back-entry { margin-top: 24px; color: var(--muted); font-size: 14px; }
+.other-tools summary { cursor: pointer; width: fit-content; padding: 6px 0; }
+.other-tools[open] summary { color: var(--text); font-weight: 600; }
+.other-tools a, .other-tools button, .back-entry:hover, .other-tools summary:hover { color: var(--blue); }
+.tool-modes, .replay-heading { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 0; }
+.tool-modes { border-bottom: 1px solid var(--line); }
+.tool-modes small, .replays small, .other-tools p { font-size: 13px; line-height: 1.6; }
+.replay-heading button[aria-pressed=false] { color: var(--muted); }
+.replay-heading button[aria-pressed=true] { font-weight: 600; }
+.replays { display: grid; gap: 10px; margin: 14px 0; }
+.replays button { display: flex; flex-wrap: wrap; text-align: left; gap: 4px 16px; }
+.replays strong { min-width: 7.5em; font-weight: 550; }
+.replays small { color: var(--muted); }
+.content-area { width: min(1080px, 93%); margin: 0 auto; padding: 28px 0 60px; }
+.view-running .content-area { width: min(900px, 93%); }
+.pending-submission {
+  width: min(100%, 700px);
+  margin: 4vh auto 0;
+  padding: clamp(20px, 4vw, 36px);
   display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr);
-  align-items: center;
-  gap: 80px;
-  min-height: calc(100vh - 270px);
-  padding: 20px 110px 48px 168px;
-}
-
-.hero-left {
-  position: relative;
-  min-width: 0;
-  padding-left: 72px;
-}
-
-.title {
-  margin: 0;
-  font-size: clamp(64px, 6vw, 96px);
-  line-height: 0.96;
-  font-weight: 900;
-  letter-spacing: -0.075em;
-}
-
-.title span { color: var(--blue); }
-
-.subtitle {
-  margin-top: 42px;
-  font-size: 22px;
-  color: var(--muted);
-  letter-spacing: 0.02em;
-}
-
-.entry-switcher {
-  display: none;
-}
-
-.panel-switcher {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.panel-switch {
-  height: 48px;
-  border: 1px solid rgba(20, 28, 45, 0.12);
-  border-radius: 10px;
-  background: #f6f7fb;
-  color: #495165;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  cursor: pointer;
-  transition: border-color 0.18s, color 0.18s, background 0.18s;
-}
-
-.panel-switch.active {
-  border-color: rgba(36, 78, 168, 0.28);
-  background: rgba(36, 78, 168, 0.08);
-  color: var(--blue);
-}
-
-.entry-card {
-  border: 1px solid rgba(20, 28, 45, 0.12);
+  gap: 16px;
+  color: var(--text);
   background: #fff;
-  border-radius: 10px;
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  text-align: left;
-  cursor: pointer;
-  transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s;
-}
-
-.entry-card:hover,
-.entry-card.active {
-  transform: translateY(-2px);
-  border-color: rgba(36, 78, 168, 0.3);
-  box-shadow: 0 16px 30px rgba(36, 78, 168, 0.08);
-}
-
-.entry-kicker {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  color: var(--blue);
-}
-
-.entry-card strong {
-  font-size: 20px;
-  font-weight: 800;
-}
-
-.entry-card small {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--muted);
-}
-
-.hero-geometry {
-  position: absolute;
-  left: 0; top: 320px;
-  width: 260px; height: 210px;
-}
-
-.geo-circle {
-  position: absolute;
-  left: 96px; top: 42px;
-  width: 96px; height: 96px;
-  border: 1px solid rgba(20, 28, 45, 0.18);
-  border-radius: 50%;
-}
-
-.geo-line {
-  position: absolute;
-  left: 58px; top: 108px;
-  width: 220px; height: 1px;
-  background: rgba(20, 28, 45, 0.55);
-  transform: rotate(-47deg);
-  transform-origin: left center;
-}
-
-.panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-self: end;
-  width: min(100%, 650px);
-  min-height: 664px;
-  height: auto;
-  padding: 28px 36px 30px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #ffffff;
-  overflow: visible;
-  box-shadow: 0 28px 80px rgba(18, 31, 58, 0.05), inset 0 1px 0 rgba(255,255,255,0.78);
+  border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(18, 31, 58, .06);
+  overflow-wrap: anywhere;
+  line-height: 1.65;
 }
-
-.panel > :last-child {
-  flex: 1;
-  min-height: 0;
+.pending-submission small { color: var(--blue); font-weight: 600; }
+.pending-submission h2 { line-height: 1.25; }
+.pending-question {
+  background: #f4f7fc;
+  padding: 14px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  max-height: 28vh;
+  overflow: auto;
 }
-
-/* ---- Content Area (非首页) ---- */
-.content-area {
-  position: relative;
-  z-index: 3;
-  flex: 1;
-  height: calc(100vh - 112px);
-  padding: 24px 74px;
-  max-width: 1200px;
-  width: 100%;
-  min-width: 0;
-  margin: 0 auto;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.history-content-area {
-  height: auto;
-  min-height: calc(100vh - 112px);
-  overflow: visible;
-  padding-bottom: 56px;
-}
-
-/* ---- Steps ---- */
-.steps {
-  position: relative;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 86px;
-  width: 720px;
-  margin-left: 124px;
-  padding-bottom: 60px;
-}
-
-.step { min-width: 96px; }
-
-.step span {
-  display: block;
-  margin-bottom: 16px;
-  font-size: 24px;
-  font-weight: 700;
+.pending-submission .pending-missing { color: #80500d; }
+.pending-submission [role="alert"] { color: #ad241d; }
+.pending-file { display: grid; gap: 8px; min-width: 0; }
+.pending-file input { width: 100%; min-width: 0; }
+.pending-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.pending-actions button {
+  cursor: pointer;
   color: var(--blue);
+  background: white;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-weight: 600;
 }
+.pending-actions button:last-child { margin-left: auto; border-color: var(--blue); background: var(--blue); color: white; }
+.pending-actions button:disabled { cursor: not-allowed; opacity: .5; }
 
-.step strong {
-  font-size: 24px;
-  font-weight: 800;
-}
-
-.divider {
-  width: 1px;
-  height: 56px;
-  background: var(--line);
-}
-
-.active-step { position: relative; }
-
-.active-step::before {
-  content: "";
-  position: absolute;
-  top: -28px; left: -8px;
-  width: 96px; height: 3px;
-  background: var(--blue);
-}
-
-@media (max-width: 1280px) {
-  .header {
-    padding: 0 42px;
-  }
-
-  .hero {
-    gap: 48px;
-    padding: 16px 56px 40px 72px;
-  }
-
-  .hero-left {
-    padding-left: 28px;
-  }
-
-  .title {
-    font-size: clamp(52px, 6vw, 76px);
-  }
-
-  .panel {
-    width: min(100%, 590px);
-    min-height: 620px;
-    padding: 26px 28px 28px;
-  }
-
-  .steps {
-    width: min(720px, calc(100% - 84px));
-    margin-left: 42px;
-  }
-}
-
-@media (max-width: 1024px) {
-  .page {
-    min-height: 100dvh;
-  }
-
-  .circle-left,
-  .dot-grid-left,
-  .dot-grid-bottom,
-  .line-diagonal,
-  .arc-right {
-    opacity: 0.28;
-  }
-
-  .left-block {
-    width: 170px;
-    height: 150px;
-  }
-
-  .right-block {
-    width: 300px;
-    height: 270px;
-  }
-
-  .header {
-    height: 88px;
-    padding: 0 28px;
-  }
-
-  .brand-title {
-    font-size: 24px;
-    letter-spacing: -0.03em;
-  }
-
-  .nav {
-    top: 32px;
-    gap: 34px;
-  }
-
-  .view-shell,
-  .view-stage {
-    min-height: calc(100dvh - 88px);
-  }
-
-  .hero {
-    grid-template-columns: 1fr;
-    align-items: start;
-    gap: 28px;
-    min-height: auto;
-    padding: 24px 28px 34px;
-  }
-
-  .hero-left {
-    padding-left: 0;
-  }
-
-  .title {
-    max-width: 740px;
-    font-size: clamp(46px, 8vw, 68px);
-    line-height: 1;
-  }
-
-  .hero-geometry {
-    display: none;
-  }
-
-  .panel {
-    justify-self: stretch;
-    width: 100%;
-    min-height: auto;
-  }
-
-  .content-area {
-    height: auto;
-    min-height: calc(100dvh - 88px);
-    padding: 20px 28px 36px;
-    overflow: visible;
-  }
-
-  .steps {
-    width: auto;
-    margin: 0 28px;
-    gap: 24px;
-    padding-bottom: 36px;
-  }
-
-  .divider {
-    flex: 1;
-    width: auto;
-    min-width: 24px;
-    height: 1px;
-  }
-}
-
-@media (max-width: 720px) {
-  .page-decor {
-    opacity: 0.55;
-  }
-
-  .bg-line,
-  .circle-left,
-  .dot-grid,
-  .arc-right {
-    display: none;
-  }
-
-  .left-block {
-    left: -80px;
-    top: 74%;
-    opacity: 0.58;
-  }
-
-  .right-block {
-    right: -155px;
-    bottom: -105px;
-    opacity: 0.6;
-  }
-
-  .header {
-    height: auto;
-    min-height: 76px;
-    padding: 18px 18px 12px;
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .nav {
-    position: static;
-    width: 100%;
-    transform: none;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .nav-item {
-    display: flex;
-    min-width: 0;
-    min-height: 40px;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid rgba(20, 28, 45, 0.1);
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.72);
-    font-size: 14px;
-  }
-
-  .nav-item.active {
-    border-color: rgba(36, 78, 168, 0.32);
-    background: rgba(36, 78, 168, 0.08);
-    color: var(--blue);
-  }
-
-  .nav-item.active::after {
-    display: none;
-  }
-
-  .view-shell,
-  .view-stage {
-    min-height: calc(100dvh - 126px);
-  }
-
-  .hero {
-    padding: 12px 16px 28px;
-    gap: 18px;
-  }
-
-  .title {
-    font-size: clamp(38px, 13vw, 54px);
-    letter-spacing: -0.055em;
-  }
-
-  .panel {
-    padding: 18px;
-    border-radius: 12px;
-    box-shadow: 0 16px 42px rgba(18, 31, 58, 0.07);
-  }
-
-  .panel-switcher {
-    gap: 8px;
-    margin-bottom: 14px;
-  }
-
-  .panel-switch {
-    height: 42px;
-    font-size: 14px;
-  }
-
-  .content-area {
-    min-height: calc(100dvh - 126px);
-    padding: 12px 16px 28px;
-  }
-
-  .steps {
-    margin: 0 16px;
-    gap: 10px;
-    padding-bottom: 26px;
-  }
-
-  .step {
-    min-width: 64px;
-  }
-
-  .step span {
-    margin-bottom: 8px;
-    font-size: 16px;
-  }
-
-  .step strong {
-    font-size: 16px;
-  }
-
-  .divider {
-    height: 1px;
-    min-width: 12px;
-  }
-
-  .active-step::before {
-    top: -12px;
-    left: 0;
-    width: 48px;
-  }
-}
-
-@media (max-width: 430px) {
-  .header {
-    padding-inline: 14px;
-  }
-
-  .hero,
-  .content-area {
-    padding-inline: 12px;
-  }
-
-  .panel {
-    padding: 14px;
-  }
-
-  .title {
-    font-size: clamp(34px, 13vw, 46px);
-  }
-
-  .steps {
-    margin-inline: 12px;
-  }
-}
-
-@media (max-height: 720px) and (min-width: 900px) {
-  .header {
-    height: 82px;
-  }
-
-  .view-shell,
-  .view-stage {
-    min-height: calc(100dvh - 82px);
-  }
-
-  .hero {
-    min-height: auto;
-    padding-top: 8px;
-    padding-bottom: 24px;
-  }
-
-  .panel {
-    min-height: 560px;
-  }
-
-  .steps {
-    padding-bottom: 28px;
-  }
+@media (max-width: 640px) {
+  .header-inner { height: 58px; }
+  .brand { font-size: 18px; gap: 5px; }
+  .brand svg { width: 26px; }
+  .nav { gap: 0; }
+  .nav button { padding: 0 9px; font-size: 14px; }
+  .quick-examples { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .quick-examples button { padding: 12px 16px; }
+  .new-task { margin-top: 36px; }
+  .intro { font-size: 14px; margin: 9px 0 18px; }
+  .examples { margin-top: 24px; }
+  .other-tools { margin-top: 16px; }
+  .content-area { padding-top: 16px; }
+  .pending-submission { margin-top: 0; padding: 16px; }
+  .pending-actions button { padding: 10px; font-size: 14px; }
 }
 </style>

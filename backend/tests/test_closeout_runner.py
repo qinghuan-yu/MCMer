@@ -23,6 +23,46 @@ def test_unknown_usage_reservation_survives_reload(tmp_path):
         resumed.reserve(history=[{"role": "user", "content": "input"}], max_tokens=10, agent="test")
 
 
+@pytest.mark.parametrize("usage", [None, {}, {"total_tokens": 0}, {"total_tokens": True},
+                                   {"prompt_tokens": 100, "completion_tokens": 8, "total_tokens": 100}])
+def test_unreconciled_token_usage_stops_even_with_abundant_quota(tmp_path, usage):
+    path = tmp_path / "ledger.json"
+    limits = {**LIMITS, "max_total_tokens": 250000}
+    ledger = BudgetLedger(path, limits, "frozen")
+    call = ledger.reserve(history=[], max_tokens=10, agent="test")
+    ledger.finish(call, status="returned", usage=usage)
+    resumed = BudgetLedger(path, limits, "frozen")
+    with pytest.raises(RuntimeError, match="unknown token usage"):
+        resumed.reserve(history=[], max_tokens=10, agent="second")
+    assert len(resumed.state["calls"]) == 1
+    assert resumed.charged_tokens() == resumed.state["calls"][0]["reserved_tokens"]
+
+
+def test_above_reservation_stops_further_calls_and_preserves_actual_usage(tmp_path):
+    ledger = BudgetLedger(tmp_path / "ledger.json", {**LIMITS, "max_total_tokens": 250000}, "frozen")
+    number = ledger.reserve(history=[], max_tokens=10, agent="test")
+    ledger.finish(number, status="returned", usage={"total_tokens": 9999})
+    with pytest.raises(RuntimeError, match="reservation"):
+        ledger.reserve(history=[], max_tokens=10, agent="second")
+    assert ledger.charged_tokens() == 9999
+
+
+def test_money_ceiling_checked_before_dispatch_and_spend_uses_peak_prices(tmp_path):
+    limits = {**LIMITS, "max_total_tokens": 250000, "max_cny": 1}
+    ledger = BudgetLedger(tmp_path / "ledger.json", limits, "frozen")
+    with pytest.raises(RuntimeError, match="CNY"):
+        ledger.reserve(history=[{"content": "x" * 125000}], max_tokens=10, agent="test")
+    assert ledger.state["calls"] == []
+    number = ledger.reserve(history=[], max_tokens=10, agent="test")
+    ledger.finish(number, status="returned", usage={
+        "prompt_tokens": 100, "completion_tokens": 8, "total_tokens": 108, "prompt_cache_hit_tokens": 50,
+    })
+    assert ledger.spend_summary() == {
+        "known_tokens": 108, "unknown_usage_calls": 0, "charged_tokens": 108,
+        "calls_total": 1, "peak_estimate_cny": "0.00016600", "conservative_cny": "0.00086400",
+    }
+
+
 def test_known_usage_releases_reservation_but_not_call_count(tmp_path):
     path = tmp_path / "ledger.json"
     limits = {**LIMITS, "max_calls": 1}

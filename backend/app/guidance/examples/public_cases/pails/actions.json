@@ -1,0 +1,1040 @@
+[
+  {
+    "agent": "GuidanceDecomposerStructure",
+    "submission": {
+      "schema_version": "1.0",
+      "task_summary": "将 Milk Pails 问题拆为单一整数优化子问题：根据给定 X、Y、M，选择 X 桶和 Y 桶的操作次数，使加入 M 桶的牛奶总量最大且不超过 M；并给出最优操作次数、最大加入量、约束检验及题面要求的单整数输出。",
+      "subproblems": [
+        {
+          "id": "sp1",
+          "request_quote": "Output the maximum amount of milk FJ can possibly add to the size-$M$ pail.",
+          "title": "确定可加入 M 桶的最大牛奶量",
+          "objective": "在给定 X、Y、M 下，求可通过反复加入 X 或 Y 而加入 M 桶的最大牛奶总量。",
+          "description": "选择非负整数 a、b 分别表示使用 X 桶和 Y 桶的次数，使 aX+bY≤M，并最大化 aX+bY；最终按题面要求输出该最大值。",
+          "brief_description": "以 X 和 Y 的完整加入次数为整数变量，在容量 M 约束下最大化加入总量。",
+          "goals": [
+            "读取输入行中的 X=26、Y=783、M=882。",
+            "建立整数优化模型：a,b 为非负整数，aX+bY≤M，目标为最大化 aX+bY。",
+            "通过枚举、动态规划或余数分析求解该整数优化问题。",
+            "记录最优的 a、b 取值，并计算最大加入量 aX+bY。",
+            "验算 aX+bY≤M，并说明不存在更大的可行加入量。",
+            "按题目要求输出最大可加入量的单个整数。"
+          ],
+          "inputs": [
+            "题面输入行：26 783 882",
+            "参数关系：1≤X<Y<M，M≤1000",
+            "X=26、Y=783、M=882"
+          ],
+          "outputs": [
+            "最优的 X 桶使用次数 a 与 Y 桶使用次数 b",
+            "最大可加入量 aX+bY",
+            "容量约束 aX+bY≤M 的检验",
+            "题面要求的 pails.out 单整数答案"
+          ],
+          "constraints": [
+            "每次操作只能选择加入完整的 X 桶或完整的 Y 桶。",
+            "每次加入后，M 桶中的牛奶总量不得超过 M。",
+            "X 桶和 Y 桶的使用次数必须是非负整数。",
+            "所有桶初始为空。"
+          ],
+          "assumptions": [
+            "操作次数没有显式上限，仅受 M 桶容量不溢出约束。",
+            "目标是最终加入 M 桶的牛奶总量，而不是必须正好填满 M。",
+            "除题面允许的两种操作外，不考虑其他倒奶或转移操作。"
+          ],
+          "candidate_directions": [
+            "枚举 X 桶次数 a=0..floor(M/X)，对每个 a 取 b=floor((M-aX)/Y)，在所有 aX+bY 中取最大值。",
+            "枚举 Y 桶次数 b=0..floor(M/Y)，对每个 b 取 a=floor((M-bY)/X)，在所有 aX+bY 中取最大值。",
+            "由于 M≤1000，可用布尔动态规划标记所有可由 X 和 Y 非负组合得到的加入量。",
+            "利用对 Y 取模或对 X 取模的最小可达余数分析，构造不超过 M 的最大可达和。"
+          ],
+          "problem_type": "整数优化/枚举与动态规划",
+          "depends_on_subproblem_ids": []
+        }
+      ],
+      "data_sources": [],
+      "source_requirements": []
+    }
+  },
+  {
+    "agent": "GuidanceDecomposerFacts",
+    "submission": {
+      "locked_facts": [
+        {
+          "fact_id": "fact_sp1_pail_count_three",
+          "statement": "There are exactly three milk pails: sizes X, Y, and M.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-6"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.pails.total_count",
+          "value": 3,
+          "unit": "count"
+        },
+        {
+          "fact_id": "fact_sp1_pail_sizes_integer",
+          "statement": "The pail sizes X, Y, and M are integers.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-6"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.parameter.pail_sizes_are_integer",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_sp1_order_exactly_M",
+          "statement": "FJ has received an order for exactly M units of milk.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3",
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.order.target_amount",
+          "value": "exactly M units",
+          "unit": "milk units"
+        },
+        {
+          "fact_id": "fact_sp1_M_range",
+          "statement": "The order and pail size M satisfies 1 <= M <= 1000.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.constraint.M.range",
+          "value": "1 <= M <= 1000",
+          "unit": "inequality"
+        },
+        {
+          "fact_id": "fact_sp1_X_Y_M_order",
+          "statement": "The pail sizes satisfy 1 <= X < Y < M.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-6"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.constraint.X_Y_M_order",
+          "value": "1 <= X < Y < M",
+          "unit": "inequality"
+        },
+        {
+          "fact_id": "fact_sp1_initial_pails_empty",
+          "statement": "All three pails are initially empty.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-7"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.initial_state.pails_empty",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_sp1_operation_type_count_two",
+          "statement": "There are two types of allowed operations: adding a full X pail or adding a full Y pail into the M pail.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-8",
+            "inputs/question/question.txt#paragraph-9",
+            "inputs/question/question.txt#paragraph-10",
+            "inputs/question/question.txt#paragraph-12",
+            "inputs/question/question.txt#paragraph-13"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.operation.type_count",
+          "value": 2,
+          "unit": "count"
+        },
+        {
+          "fact_id": "fact_sp1_operation_X",
+          "statement": "An X operation fills the smallest pail of size X completely with X units of milk and pours it into the size-M pail, provided this does not cause overflow.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9",
+            "inputs/question/question.txt#paragraph-10",
+            "inputs/question/question.txt#paragraph-11"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.operation.X.allowed_effect",
+          "value": "add X units to M if no overflow",
+          "unit": "operation rule"
+        },
+        {
+          "fact_id": "fact_sp1_operation_Y",
+          "statement": "A Y operation fills the medium-sized pail of size Y completely with Y units of milk and pours it into the size-M pail, provided this does not cause overflow.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-12",
+            "inputs/question/question.txt#paragraph-13",
+            "inputs/question/question.txt#paragraph-14"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.operation.Y.allowed_effect",
+          "value": "add Y units to M if no overflow",
+          "unit": "operation rule"
+        },
+        {
+          "fact_id": "fact_sp1_operation_count_any",
+          "statement": "FJ can perform any number of the two allowed operation types, subject to the no-overflow condition.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-7",
+            "inputs/question/question.txt#paragraph-8",
+            "inputs/question/question.txt#paragraph-9",
+            "inputs/question/question.txt#paragraph-12"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.operation.count_limit",
+          "value": "any number subject to no overflow",
+          "unit": "operation count"
+        },
+        {
+          "fact_id": "fact_sp1_no_overflow",
+          "statement": "An operation is allowed only if pouring the full X or full Y pail does not cause the size-M pail to overflow.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-10",
+            "inputs/question/question.txt#paragraph-11",
+            "inputs/question/question.txt#paragraph-13",
+            "inputs/question/question.txt#paragraph-14"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.constraint.no_overflow",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_sp1_may_not_fill_M",
+          "statement": "FJ may not be able to completely fill the size-M pail.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-15"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.constraint.may_not_fill_M",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_sp1_objective_max_added_milk",
+          "statement": "The required output is the maximum amount of milk FJ can possibly add to the size-M pail.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-15",
+            "inputs/question/question.txt#paragraph-16",
+            "inputs/question/question.txt#paragraph-17",
+            "inputs/question/question.txt#paragraph-21"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.objective.maximize_added_milk",
+          "value": "maximize total milk added to M without exceeding M",
+          "unit": "objective"
+        },
+        {
+          "fact_id": "fact_sp1_input_format",
+          "statement": "The input file pails.in contains one line with X, Y, and M separated by spaces.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-18",
+            "inputs/question/question.txt#paragraph-19"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.input_format",
+          "value": "single line: X Y M separated by spaces",
+          "unit": "format"
+        },
+        {
+          "fact_id": "fact_sp1_output_format",
+          "statement": "The output file pails.out should contain the maximum amount of milk FJ can possibly add to the size-M pail.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-20",
+            "inputs/question/question.txt#paragraph-21"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.output_format",
+          "value": "maximum amount of milk added to M pail",
+          "unit": "format"
+        },
+        {
+          "fact_id": "fact_sp1_instance_X",
+          "statement": "For the given input instance, X = 26.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-23"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.instance.X",
+          "value": 26,
+          "unit": "milk units"
+        },
+        {
+          "fact_id": "fact_sp1_instance_Y",
+          "statement": "For the given input instance, Y = 783.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-23"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.instance.Y",
+          "value": 783,
+          "unit": "milk units"
+        },
+        {
+          "fact_id": "fact_sp1_instance_M",
+          "statement": "For the given input instance, M = 882.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-23"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "sp1.instance.M",
+          "value": 882,
+          "unit": "milk units"
+        }
+      ],
+      "uncertainties": []
+    }
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {
+          "schema": "architecture"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "variables"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "parameters"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "constraints"
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {
+          "schema": "objective"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "index_sets"
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "variables": [
+            {
+              "id": "a",
+              "domain": "integer",
+              "lower_bound": 0,
+              "upper_bound": null,
+              "source_fact_ids": [
+                "fact_sp1_operation_X",
+                "fact_sp1_operation_count_any",
+                "fact_sp1_pail_sizes_integer"
+              ]
+            },
+            {
+              "id": "b",
+              "domain": "integer",
+              "lower_bound": 0,
+              "upper_bound": null,
+              "source_fact_ids": [
+                "fact_sp1_operation_Y",
+                "fact_sp1_operation_count_any",
+                "fact_sp1_pail_sizes_integer"
+              ]
+            }
+          ],
+          "parameters": [
+            {
+              "id": "X_size",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "fact_sp1_instance_X"
+              },
+              "source_fact_ids": [
+                "fact_sp1_instance_X",
+                "fact_sp1_pail_sizes_integer",
+                "fact_sp1_X_Y_M_order"
+              ]
+            },
+            {
+              "id": "Y_size",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "fact_sp1_instance_Y"
+              },
+              "source_fact_ids": [
+                "fact_sp1_instance_Y",
+                "fact_sp1_pail_sizes_integer",
+                "fact_sp1_X_Y_M_order"
+              ]
+            },
+            {
+              "id": "M_capacity",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "fact_sp1_instance_M"
+              },
+              "source_fact_ids": [
+                "fact_sp1_instance_M",
+                "fact_sp1_pail_sizes_integer",
+                "fact_sp1_M_range",
+                "fact_sp1_X_Y_M_order"
+              ]
+            }
+          ],
+          "objective": {
+            "sense": "maximize",
+            "terms": [
+              {
+                "coefficient": {
+                  "kind": "parameter",
+                  "parameter_id": "X_size"
+                },
+                "variable": {
+                  "variable_id": "a"
+                }
+              },
+              {
+                "coefficient": {
+                  "kind": "parameter",
+                  "parameter_id": "Y_size"
+                },
+                "variable": {
+                  "variable_id": "b"
+                }
+              }
+            ],
+            "source_fact_ids": [
+              "fact_sp1_objective_max_added_milk",
+              "fact_sp1_operation_X",
+              "fact_sp1_operation_Y",
+              "fact_sp1_may_not_fill_M"
+            ]
+          },
+          "constraints": [
+            {
+              "id": "capacity_limit",
+              "terms": [
+                {
+                  "coefficient": {
+                    "kind": "parameter",
+                    "parameter_id": "X_size"
+                  },
+                  "variable": {
+                    "variable_id": "a"
+                  }
+                },
+                {
+                  "coefficient": {
+                    "kind": "parameter",
+                    "parameter_id": "Y_size"
+                  },
+                  "variable": {
+                    "variable_id": "b"
+                  }
+                }
+              ],
+              "relation": "less_equal",
+              "rhs": {
+                "kind": "parameter",
+                "parameter_id": "M_capacity"
+              },
+              "source_fact_ids": [
+                "fact_sp1_no_overflow",
+                "fact_sp1_operation_X",
+                "fact_sp1_operation_Y",
+                "fact_sp1_operation_count_any"
+              ]
+            }
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "variables": [
+            {
+              "id": "a",
+              "domain": "integer",
+              "lower_bound": 0,
+              "upper_bound": null,
+              "source_fact_ids": [
+                "fact_sp1_operation_X",
+                "fact_sp1_operation_count_any",
+                "fact_sp1_pail_sizes_integer",
+                "fact_sp1_initial_pails_empty",
+                "fact_sp1_operation_type_count_two",
+                "fact_sp1_pail_count_three"
+              ]
+            },
+            {
+              "id": "b",
+              "domain": "integer",
+              "lower_bound": 0,
+              "upper_bound": null,
+              "source_fact_ids": [
+                "fact_sp1_operation_Y",
+                "fact_sp1_operation_count_any",
+                "fact_sp1_pail_sizes_integer",
+                "fact_sp1_initial_pails_empty",
+                "fact_sp1_operation_type_count_two",
+                "fact_sp1_pail_count_three"
+              ]
+            }
+          ],
+          "parameters": [
+            {
+              "id": "X_size",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "fact_sp1_instance_X"
+              },
+              "source_fact_ids": [
+                "fact_sp1_instance_X",
+                "fact_sp1_pail_sizes_integer",
+                "fact_sp1_X_Y_M_order",
+                "fact_sp1_input_format"
+              ]
+            },
+            {
+              "id": "Y_size",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "fact_sp1_instance_Y"
+              },
+              "source_fact_ids": [
+                "fact_sp1_instance_Y",
+                "fact_sp1_pail_sizes_integer",
+                "fact_sp1_X_Y_M_order",
+                "fact_sp1_input_format"
+              ]
+            },
+            {
+              "id": "M_capacity",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "fact_sp1_instance_M"
+              },
+              "source_fact_ids": [
+                "fact_sp1_instance_M",
+                "fact_sp1_pail_sizes_integer",
+                "fact_sp1_M_range",
+                "fact_sp1_X_Y_M_order",
+                "fact_sp1_order_exactly_M",
+                "fact_sp1_input_format",
+                "fact_sp1_pail_count_three"
+              ]
+            }
+          ],
+          "objective": {
+            "sense": "maximize",
+            "terms": [
+              {
+                "coefficient": {
+                  "kind": "parameter",
+                  "parameter_id": "X_size"
+                },
+                "variable": {
+                  "variable_id": "a"
+                }
+              },
+              {
+                "coefficient": {
+                  "kind": "parameter",
+                  "parameter_id": "Y_size"
+                },
+                "variable": {
+                  "variable_id": "b"
+                }
+              }
+            ],
+            "source_fact_ids": [
+              "fact_sp1_objective_max_added_milk",
+              "fact_sp1_operation_X",
+              "fact_sp1_operation_Y",
+              "fact_sp1_may_not_fill_M",
+              "fact_sp1_output_format",
+              "fact_sp1_order_exactly_M"
+            ]
+          },
+          "constraints": [
+            {
+              "id": "capacity_limit",
+              "terms": [
+                {
+                  "coefficient": {
+                    "kind": "parameter",
+                    "parameter_id": "X_size"
+                  },
+                  "variable": {
+                    "variable_id": "a"
+                  }
+                },
+                {
+                  "coefficient": {
+                    "kind": "parameter",
+                    "parameter_id": "Y_size"
+                  },
+                  "variable": {
+                    "variable_id": "b"
+                  }
+                }
+              ],
+              "relation": "less_equal",
+              "rhs": {
+                "kind": "parameter",
+                "parameter_id": "M_capacity"
+              },
+              "source_fact_ids": [
+                "fact_sp1_no_overflow",
+                "fact_sp1_operation_X",
+                "fact_sp1_operation_Y",
+                "fact_sp1_operation_count_any",
+                "fact_sp1_initial_pails_empty"
+              ]
+            }
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "architecture": {
+            "schema_version": "1.0",
+            "model_id": "pails_max_milk_milp",
+            "subproblems": [
+              {
+                "execution_status": "solvable",
+                "execution_components": [
+                  "indexed_linear_model"
+                ],
+                "subproblem_id": "sp1",
+                "objective": "最大化加入 M 桶的牛奶总量 aX+bY，其中 a、b 分别为完整使用 X 桶和 Y 桶的次数。",
+                "variables": [],
+                "data": [
+                  {
+                    "id": "instance_input",
+                    "source_ref": "inputs/question/question.txt#paragraph-23",
+                    "fields": {
+                      "X": "输入行中的 X=26（牛奶单位）",
+                      "Y": "输入行中的 Y=783（牛奶单位）",
+                      "M": "输入行中的 M=882（牛奶单位）"
+                    },
+                    "unit_overrides": {
+                      "X": "milk units",
+                      "Y": "milk units",
+                      "M": "milk units"
+                    }
+                  }
+                ],
+                "operators": [],
+                "assumptions": [
+                  {
+                    "id": "assumption_counts_not_order",
+                    "statement": "M 桶只累积加入的牛奶，因此可行性只取决于 X 桶和 Y 桶的完整加入次数，与操作先后顺序无关；可将策略压缩为两个非负整数计数 a、b。",
+                    "basis": "standard_modeling_convention",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-8",
+                      "inputs/question/question.txt#paragraph-15"
+                    ],
+                    "affected_model_elements": [
+                      "a",
+                      "b",
+                      "capacity_limit",
+                      "objective"
+                    ],
+                    "alternative_scenarios": [
+                      "显式模拟所有允许的操作顺序，并逐状态记录 M 桶中的牛奶量。"
+                    ],
+                    "sensitivity_checks": [
+                      "用布尔动态规划标记所有可达加入量，确认与计数模型的最大值一致。"
+                    ]
+                  },
+                  {
+                    "id": "assumption_full_pails_only",
+                    "statement": "只考虑题面列出的两种操作：每次要么完整加入 X 单位，要么完整加入 Y 单位；不考虑部分倒出、倒掉或其它转移操作。",
+                    "basis": "standard_modeling_convention",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-9",
+                      "inputs/question/question.txt#paragraph-12"
+                    ],
+                    "affected_model_elements": [
+                      "a",
+                      "b",
+                      "capacity_limit"
+                    ],
+                    "alternative_scenarios": [
+                      "允许部分倒入 X 或 Y 桶，或允许从 M 桶倒出牛奶。"
+                    ],
+                    "sensitivity_checks": [
+                      "若加入部分量或倒出操作被允许，则答案空间会改变；当前模型严格限定为题面两种完整桶操作。"
+                    ]
+                  }
+                ],
+                "candidate_models": [
+                  {
+                    "id": "enumerate_x_count",
+                    "role": "baseline",
+                    "operator_node_ids": [],
+                    "selection_metric": "在 a=0..floor(M/X) 上取 aX+floor((M-aX)/Y)Y 的最大值",
+                    "applicability_boundary": "X、Y、M 为正整数且 X<Y<M；穷举所有 X 桶次数是精确基线，但计算量随 M/X 增长。"
+                  },
+                  {
+                    "id": "indexed_milp",
+                    "role": "recommended",
+                    "operator_node_ids": [],
+                    "selection_metric": "整数线性模型的最优目标值 aX+bY",
+                    "applicability_boundary": "X、Y、M 为正整数且 X<Y<M、M≤1000；变量为非负整数计数，单一容量线性约束，可由 MILP 精确求解。"
+                  },
+                  {
+                    "id": "boolean_reachability_dp",
+                    "role": "alternative",
+                    "operator_node_ids": [],
+                    "selection_metric": "在 0..M 中可达和的最大值",
+                    "applicability_boundary": "M≤1000 且 X、Y 为正整数；布尔动态规划对可达总量精确，但需要 O(M) 状态。"
+                  }
+                ],
+                "validation": {
+                  "model_families": [
+                    "mixed_integer_linear_optimization"
+                  ],
+                  "identifiability_checks": [
+                    "求解器返回唯一的最优目标值；若 (a,b) 不唯一，则报告一组达到该目标值的非负整数计数。",
+                    "核实最优目标值等于使用次数与桶大小乘积之和，而不是仅由容量 M 推断。"
+                  ],
+                  "evidence_checks": [
+                    "检查最优解满足 aX+bY≤M 且 a,b 为非负整数。",
+                    "检查目标值 aX+bY 与求解器报告的最优目标值一致。",
+                    "将 MILP 最优值与枚举 X 桶次数及布尔可达性 DP 的结果交叉核对。"
+                  ],
+                  "robustness_checks": [
+                    "测试 M 接近或恰好等于 X 或 Y 的整数倍等边界情形，确认不溢出约束仍生效。",
+                    "改变操作顺序进行模拟，确认最终加入量与计数模型一致。",
+                    "在 M≤1000 范围内确认不存在可行加入量大于求解器最优值的反例。"
+                  ]
+                },
+                "final_answers": [
+                  {
+                    "id": "max_added_milk",
+                    "item": "可加入 M 桶的最大牛奶量（题面要求的单个整数输出）",
+                    "value_ref": "solution",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "solve_indexed_model"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "submit_model",
+        {}
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModelReviewer_sp1",
+    "submission": {
+      "subproblem_id": "sp1",
+      "status": "approved",
+      "assessment_status": "reviewed",
+      "assumption_checks": [
+        {
+          "assumption_id": "assumption_counts_not_order",
+          "status": "accepted",
+          "rationale": "题面允许任意次完整加入 X 或 Y，且 M 桶只累积加入量；模型用非负整数 a,b 压缩操作顺序。因每次加入量为正，若 aX+bY≤M，则任意顺序下任一前缀加入量都不超过最终总量且不超过 M，故顺序不影响可行性或最优总量。受影响的 a、b、capacity_limit 与 objective 均与该性质一致。",
+          "alternative_scenario_coverage": "替代情景是显式逐操作模拟并记录 M 桶状态；当前模型未逐步模拟，但由加法交换性和单调累积可直接等价，故该情景不会改变最大加入量。只有允许从 M 桶倒出时才会失效，而原文不允许。",
+          "sensitivity_check_coverage": "模型验证清单提出用枚举和布尔可达性交叉核对；evidence_profile 尚无实际执行证据，但正系数线性约束已直接保证计数模型与逐操作模拟同值，该缺口不构成该假设的数学缺陷。"
+        },
+        {
+          "assumption_id": "assumption_full_pails_only",
+          "status": "accepted",
+          "rationale": "原文段落 9 与 12 明确允许的操作是完整装满 X 桶或 Y 桶后倒入 M 桶，且以不溢出为条件；模型仅设整数计数 a,b，系数分别为 X_size=26 与 Y_size=783，未引入部分倒入、倒掉或从 M 桶转移。受影响的 a、b、capacity_limit 与原文一致。",
+          "alternative_scenario_coverage": "若允许部分倒入或从 M 桶倒出，可行加入量空间会扩大并可能改变最大值；但这是对题面未许可操作的替代情景，当前模型按完整桶操作建模是忠实且充分的。",
+          "sensitivity_check_coverage": "敏感性边界清楚：一旦加入部分量或倒出，需要新增连续变量或状态转移；在题面锁定的两种完整桶操作下无需这些扩展，当前整数计数模型不因未实现该替代情景而产生误差。"
+        }
+      ],
+      "blocking_issues": [],
+      "required_revisions": [],
+      "revision_checks": [],
+      "source_conflicts": [],
+      "mathematical_checks": [
+        {
+          "requirement_id": "fact_sp1_pail_count_three",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/0",
+            "/execution_components/0/model/parameters/1",
+            "/execution_components/0/model/parameters/2",
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1"
+          ],
+          "rationale": "模型以 X_size、Y_size、M_capacity 三个参数分别表示三只桶的尺寸 26、783、882，并用 a、b 两个计数变量表示向 M 桶加入 X 或 Y 的操作；M_capacity 在容量约束中承担第三只桶 M 的容量角色。与题面三只桶事实一致。"
+        },
+        {
+          "requirement_id": "fact_sp1_pail_sizes_integer",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/0",
+            "/execution_components/0/model/parameters/1",
+            "/execution_components/0/model/parameters/2",
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1"
+          ],
+          "rationale": "X_size=26.0、Y_size=783.0、M_capacity=882.0 均为整数值；决策变量 a、b 的 domain 为 integer。整数桶尺寸与整数使用次数均被保留，未出现连续分数加入量。"
+        },
+        {
+          "requirement_id": "fact_sp1_order_exactly_M",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/2",
+            "/execution_components/0/model/constraints/0",
+            "/execution_components/0/model/objective"
+          ],
+          "rationale": "M_capacity=882 作为容量上限进入 aX+bY≤M 的右端，目标最大化加入量而不强制等于 M。题面 order 为 M 单位、但段落 15 明确可能无法完全装满，因此模型允许最终量小于 M 是忠实的。"
+        },
+        {
+          "requirement_id": "fact_sp1_M_range",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/2",
+            "/execution_components/0/model/constraints/0"
+          ],
+          "rationale": "实例中 M_capacity=882，满足 1≤M≤1000；该参数直接作为容量约束右端。对给定实例无需另设变量范围，数值和约束使用符合原文范围。"
+        },
+        {
+          "requirement_id": "fact_sp1_X_Y_M_order",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/0",
+            "/execution_components/0/model/parameters/1",
+            "/execution_components/0/model/parameters/2",
+            "/execution_components/0/model/constraints/0"
+          ],
+          "rationale": "参数常数为 X_size=26、Y_size=783、M_capacity=882，满足 1≤X<Y<M；系数 X_size、Y_size 与右端 M_capacity 的顺序和数值均与题面一致。"
+        },
+        {
+          "requirement_id": "fact_sp1_initial_pails_empty",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/constraints/0"
+          ],
+          "rationale": "a、b 的下界均为 0，目标函数和容量约束中没有初始牛奶常数项，因此初始加入量为 0；X 桶和 Y 桶的加入次数从零累计，符合三只桶初始为空。"
+        },
+        {
+          "requirement_id": "fact_sp1_operation_type_count_two",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/objective"
+          ],
+          "rationale": "模型只有 a、b 两个操作计数变量，目标仅有 X_size*a 与 Y_size*b 两项；没有第三种操作变量或额外目标项，准确对应题面两类操作。"
+        },
+        {
+          "requirement_id": "fact_sp1_operation_X",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/0",
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/constraints/0",
+            "/execution_components/0/model/objective"
+          ],
+          "rationale": "变量 a 表示完整使用 X 桶的次数，整数非负；每次 a 在目标函数和容量约束中以系数 X_size=26 出现，等价于完整加入 26 单位，不允许部分加入。"
+        },
+        {
+          "requirement_id": "fact_sp1_operation_Y",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/1",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/constraints/0",
+            "/execution_components/0/model/objective"
+          ],
+          "rationale": "变量 b 表示完整使用 Y 桶的次数，整数非负；每次 b 在目标函数和容量约束中以系数 Y_size=783 出现，等价于完整加入 783 单位，不允许部分加入。"
+        },
+        {
+          "requirement_id": "fact_sp1_operation_count_any",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/constraints/0"
+          ],
+          "rationale": "a、b 只有下界 0 且 upper_bound 为空，没有人为设定固定操作次数上限；实际可用次数只由 aX+bY≤M 的容量约束限制，符合任意次数但不得溢出的规则。"
+        },
+        {
+          "requirement_id": "fact_sp1_no_overflow",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/0",
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1"
+          ],
+          "rationale": "模型通过 X_size*a+Y_size*b≤M_capacity 限制总加入量不超过 882。由于每次加入 X 或 Y 均为正，任意操作顺序下的中间累计量都不超过最终总量，故该总量约束同时保证每一步倒入都不会使 M 桶溢出。"
+        },
+        {
+          "requirement_id": "fact_sp1_may_not_fill_M",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/constraints/0",
+            "/execution_components/0/model/objective"
+          ],
+          "rationale": "容量约束采用 less_equal 而非等号，目标是在可行域中最大化 aX+bY；因此最优加入量可以严格小于 M_capacity=882，符合题面可能无法完全装满 M 桶的事实。"
+        },
+        {
+          "requirement_id": "fact_sp1_objective_max_added_milk",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/objective"
+          ],
+          "rationale": "目标 sense 为 maximize，项为系数 X_size=26 乘 a 与系数 Y_size=783 乘 b，没有额外常数、惩罚或成本项；目标值就是累计加入 M 桶的牛奶总量，符合最大可加入量的要求。"
+        },
+        {
+          "requirement_id": "fact_sp1_input_format",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/0",
+            "/execution_components/0/model/parameters/1",
+            "/execution_components/0/model/parameters/2"
+          ],
+          "rationale": "模型参数 X_size=26、Y_size=783、M_capacity=882 对应题面唯一输入行的 X、Y、M，顺序和实例值一致；data 的 instance_input 也记录同一行。未引入其他外部输入参数。"
+        },
+        {
+          "requirement_id": "fact_sp1_output_format",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/objective",
+            "/execution_components/0/outputs"
+          ],
+          "rationale": "执行组件输出 solution 来自最大化目标 aX+bY，该目标在整数变量和整数参数下为整数牛奶量；模型只需返回这一个最大加入量，符合 pails.out 输出单个整数的要求。"
+        },
+        {
+          "requirement_id": "fact_sp1_instance_X",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/0"
+          ],
+          "rationale": "参数 X_size 的值为 26.0，直接对应实例 X=26；其 source_ref 指向 fact_sp1_instance_X，数值一致。"
+        },
+        {
+          "requirement_id": "fact_sp1_instance_Y",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/1"
+          ],
+          "rationale": "参数 Y_size 的值为 783.0，直接对应实例 Y=783；其 source_ref 指向 fact_sp1_instance_Y，数值一致。"
+        },
+        {
+          "requirement_id": "fact_sp1_instance_M",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/parameters/2",
+            "/execution_components/0/model/constraints/0"
+          ],
+          "rationale": "参数 M_capacity 的值为 882.0，直接对应实例 M=882；该值作为容量约束右端，实例映射一致。"
+        },
+        {
+          "requirement_id": "$objective",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/objective",
+            "/execution_components/0/model/constraints/0"
+          ],
+          "rationale": "所求被准确表达为最大化 aX+bY，其中系数分别为 X_size=26 和 Y_size=783；评价口径是加入 M 桶的牛奶总量，不是桶中剩余空间、使用次数或必须填满 M。容量约束和 max 目标共同给出最大可行加入量。"
+        },
+        {
+          "requirement_id": "$formulation",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/model/variables/0",
+            "/execution_components/0/model/variables/1",
+            "/execution_components/0/model/parameters/0",
+            "/execution_components/0/model/parameters/1",
+            "/execution_components/0/model/parameters/2",
+            "/execution_components/0/model/constraints/0",
+            "/execution_components/0/model/objective"
+          ],
+          "rationale": "决策域为 a、b 非负整数，无硬性操作次数上界；初态通过零下界和无常数项体现；资源约束为 X_size*a+Y_size*b≤M_capacity，目标为最大化同一总量。由于加入量全为正，若总和不超 882，则任意操作顺序的前缀和均不超过总量，故无需时间索引即可同时保证逐步不溢出；模型不要求终态等于 M，只允许小于等于 M。参数 26、783、882 与实例事实一致，未发现遗漏或歪曲题面允许的完整 X/Y 桶操作。"
+        }
+      ]
+    }
+  }
+]

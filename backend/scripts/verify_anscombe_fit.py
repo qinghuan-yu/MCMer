@@ -36,7 +36,20 @@ def reference_fit(pairs):
     return {"intercept": mean_y - slope * mean_x, "slope": slope}
 
 
-def check_fitted_observations(results, pairs, reference, *, supporting_outputs=None):
+def _extracted_field(nodes, item, source, alias, path):
+    """An extractor and its fit must have a direct, same-question edge in the verified plan."""
+    local = {n["node_id"]: n for n in nodes if n["subproblem_id"] == item["subproblem_id"]}
+    fit = local.get(source.get("source_node"))
+    scalar = local.get(item["source_node"])
+    return bool(fit and scalar and fit["operator_id"] == "regression.basis_least_squares"
+                and fit["outputs"] == [alias] and fit["node_id"] in scalar["dependencies"]
+                and scalar["operator_id"] == "artifact.extract_scalar"
+                and scalar["inputs"] == {"artifact": alias}
+                and path in ("named_coefficients.intercept", "named_coefficients.slope")
+                and scalar["parameters"] == {"path": path, "indices": None, "reducer": None})
+
+
+def check_fitted_observations(results, pairs, reference, *, supporting_outputs=None, nodes=()):
     evidence = [item["value"] for item in results]
     by_id = {(item.get("subproblem_id"), item.get("id")): item for item in results}
     for item in results:
@@ -52,7 +65,10 @@ def check_fitted_observations(results, pairs, reference, *, supporting_outputs=N
             source = by_id.get((owner, ref.removeprefix("result_registry.json#")))
         else:
             source = None
-        if source is None or source.get("source_node") != item["source_node"]:
+        if source is None or not (
+            source.get("source_node") == item["source_node"]
+            or _extracted_field(nodes, item, source, artifact, ".".join(fields))
+        ):
             raise ValueError("missing or unrelated supporting output for the published field")
         selected = source["value"]
         for field in fields:

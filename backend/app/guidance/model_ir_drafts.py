@@ -186,10 +186,6 @@ class ModelIRGenerationDraft(IRModel):
                 })
                 for item in subproblem.candidate_models
             ],
-            "final_answers": [
-                item.model_copy(update={"value_ref": INDEXED_SOLUTION_OUTPUT})
-                for item in subproblem.final_answers
-            ],
         })
         return self.model_copy(update={"subproblems": [normalized]})
 

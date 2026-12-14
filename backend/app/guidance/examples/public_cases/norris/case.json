@@ -1,0 +1,26 @@
+{
+  "case_id": "norris",
+  "source_url": "https://www.itl.nist.gov/div898/strd/lls/data/LINKS/DATA/Norris.dat",
+  "source_sha256": "5ab6906c68a9c4b2eb1661c0cd7d2a09f5a469a6d4e05b6b691f190f5f7b944f",
+  "task_file": "question.txt",
+  "task_sha256": "a57cd9b2ef2c84865959bd8348adcc905dfc04f02116fdc7b875cb6d2ae5ee8d",
+  "attachments": [
+    {
+      "file": "Norris.csv",
+      "sha256": "2600bb421b6d0a954dd3ce221501303973434f4ce90ff2fc14bea7739a61d7d7"
+    }
+  ],
+  "budget": {
+    "model": "deepseek-flash",
+    "endpoint": "https://api.deepseek.com",
+    "max_calls": 12,
+    "max_total_tokens": 250000,
+    "max_total_run_seconds": 720,
+    "max_runs": 1,
+    "max_cny": 2
+  },
+  "acceptance": [
+    "按原列方向读取全部 36 行，检验带截距普通最小二乘、每行预测和残差，系数及报告与认证值绝对误差不超过 1e-8。",
+    "仅默认生产流程、来源绑定、真实模型、数学核验、正式发布及独立复算全部通过才能计完整交付。"
+  ]
+}

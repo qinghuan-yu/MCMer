@@ -1,0 +1,21 @@
+{
+  "case_id": "cutting",
+  "source_url": "https://www.mcm.edu.cn/upload_cn/node/1/SkAh1A7Q6f2dd01e58aa621f920e79f45cd5d255.pdf",
+  "source_sha256": "44450a0946bf28e4e4ce2dd051cac72987bdd0edbe2b92bd8c28b960f60569bc",
+  "task_file": "question.txt",
+  "task_sha256": "42e50437790ad6d3a805322be60ab3ad96182f442f3d54cab7072149918be568",
+  "attachments": [],
+  "budget": {
+    "model": "deepseek-flash",
+    "endpoint": "https://api.deepseek.com",
+    "max_calls": 12,
+    "max_total_tokens": 250000,
+    "max_total_run_seconds": 720,
+    "max_runs": 1,
+    "max_cny": 2
+  },
+  "acceptance": [
+    "原卷第 10 页。逐项核对总数、模型、求解方法、贪心反例、零换向费准则及证明、前三组最优费和切序、最后一组闭区间每个断点及区间的所有最优解及费用。金额和断点按有理数精确核对。",
+    "仅默认生产流程、来源绑定、真实模型、数学核验、正式发布及独立复算全部通过才能计完整交付。"
+  ]
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.guidance import operator_parameters as params
 from app.guidance.operator_runtimes import (
     artifact_io,
+    cuboid,
     decision,
     diagnostics,
     dynamics,
@@ -154,6 +155,14 @@ def build_default_operator_registry() -> OperatorRegistry:
             output_contracts.mapping_output_validator("solution"),
         ),
         (
+            "optimization.cuboid_cut_sequence",
+            {},
+            {"solution": _port("artifact")},
+            params.CuboidCutParameters,
+            cuboid.solve,
+            output_contracts.mapping_output_validator("solution"),
+        ),
+        (
             "optimization.milp",
             {},
             {"solution": _port("artifact")},
@@ -231,3 +240,28 @@ def build_default_operator_registry() -> OperatorRegistry:
             validator=validator,
         )
     return registry
+
+
+# Old downloads retain their actual contract and operator versions. Only the release
+# identifier changed for this schema. A changed field or type will fail the full digest.
+_RECORDED_VERSIONS = {
+    "3156ec5315a6813510ae8072760aae9c85847d447cff3812e97d818dc74e21e3": {
+        "regression.basis_least_squares": "2.1.0",
+        "optimization.milp": "2.0.0",
+    },
+    "c851a79c4d7420c6c199b56830962ac40bd03e845d623d570a312c44e501e8ac": {
+        "optimization.milp": "2.0.0",
+    },
+}
+
+
+def compilation_registry(contract_sha256: str) -> OperatorRegistry:
+    """Reconstruct a known set of definitions for plan validation, without any executors."""
+    versions = _RECORDED_VERSIONS.get(contract_sha256, {})
+    snapshot = OperatorRegistry()
+    for item in build_default_operator_registry().definitions():
+        version = versions.get(item.operator_id, item.version)
+        snapshot.register(item.model_copy(update={"version": version}))
+    if snapshot.contract_sha256() != contract_sha256:
+        raise ValueError("unrecognized operator contract for recompilation")
+    return snapshot

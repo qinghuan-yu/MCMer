@@ -40,8 +40,14 @@ def model_source_snapshots(root: Path, model) -> dict[str, str | None]:
         item.source_ref for subproblem in model.subproblems
         if subproblem.execution_status == "solvable" for item in subproblem.data
     ]
-    references.extend(name for name in ("input_catalog.json", "evidence_profile.json", "source_preflight.json")
+    references.extend(name for name in ("input_catalog.json", "evidence_profile.json", "source_preflight.json",
+                                        "inputs/form/question.txt")
                       if (root / name).is_file())
+    if model.model_id.startswith("confirmed_"):
+        from app.guidance.confirmation import CATALOG_COPY, CONDITIONS, DECISION
+        references.extend([CATALOG_COPY, CONDITIONS, DECISION])
+        references.extend(p.relative_to(root).as_posix() for folder in ("inputs", "data")
+                          for p in (root / folder).rglob("*") if p.is_file())
     return file_snapshots(root, references)
 
 

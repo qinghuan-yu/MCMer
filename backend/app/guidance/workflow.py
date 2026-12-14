@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+from pathlib import Path
 from typing import AsyncGenerator
 
 from app.core.llm.llm import LLM
@@ -24,16 +26,39 @@ from app.services.source_ingest import ingest_pasted_question
 from app.services.task_service import task_manager
 
 
-def build_default_guidance_pipeline(workflow_mode: str = "standard") -> GuidancePipeline:
+def build_default_guidance_pipeline(workflow_mode: str = "standard", *, example_task=None, confirmed_root=None) -> GuidancePipeline:
+    operator_registry = build_default_operator_registry()
+    if confirmed_root is not None:
+        from app.guidance.confirmed_model import ConfirmedModel
+        confirmed = ConfirmedModel(confirmed_root, operator_registry)
+        return _pipeline(
+            operator_registry,
+            decomposition_stage=DecompositionStage(decomposer=confirmed),
+            source_stage=SourceStage(source_adjudicator=LLMSourceAdjudicator(None)),
+            modeling_stage=ModelingStage(modeler=confirmed),
+            model_review_stage=ModelReviewStage(reviewer=confirmed),
+        )
+    transport = LLM
+    if example_task is not None:
+        from app.guidance.offline_examples import ExampleReplies
+        from app.guidance.public_examples import RECEIPTS, PublicCase, PublicReplies
+        from app.guidance.provenance import record_example
+        record_example(example_task)
+        if example_task["offline_example"] in RECEIPTS:
+            case = PublicCase.load(example_task["offline_example"])
+            case.check_task(example_task)
+            transport = partial(PublicReplies, case)
+        else:
+            transport = partial(ExampleReplies, example_task)
     budget = resolve_workflow_budget(workflow_mode)
     guidance_budget = budget.guidance
-    decomposition_llm = LLM(
+    decomposition_llm = transport(
         model=config_manager.get_effective_model("COORDINATOR_MODEL"),
         temperature=0.1,
         max_tokens=guidance_budget.structure_tokens.initial,
         request_timeout=guidance_budget.decomposition,
     )
-    modeling_llm = LLM(
+    modeling_llm = transport(
         model=config_manager.get_effective_model("MODELER_MODEL"),
         temperature=0.15,
         max_tokens=guidance_budget.architecture_tokens.initial,
@@ -43,14 +68,14 @@ def build_default_guidance_pipeline(workflow_mode: str = "standard") -> Guidance
             guidance_budget.indexed_constraints,
         ),
     )
-    review_llm = LLM(
+    review_llm = transport(
         model=config_manager.get_effective_model("MODELER_MODEL"),
         temperature=0.0,
         max_tokens=guidance_budget.review_tokens.initial,
         request_timeout=guidance_budget.review,
     )
-    operator_registry = build_default_operator_registry()
-    return GuidancePipeline(
+    return _pipeline(
+        operator_registry,
         decomposition_stage=DecompositionStage(decomposer=LLMProblemDecomposer(
             decomposition_llm,
             request_timeout=guidance_budget.decomposition,
@@ -77,6 +102,13 @@ def build_default_guidance_pipeline(workflow_mode: str = "standard") -> Guidance
             request_timeout=guidance_budget.review,
             token_budget=guidance_budget.review_tokens,
         )),
+    )
+
+
+def _pipeline(operator_registry, *, decomposition_stage, source_stage, modeling_stage, model_review_stage):
+    return GuidancePipeline(
+        decomposition_stage=decomposition_stage, source_stage=source_stage,
+        modeling_stage=modeling_stage, model_review_stage=model_review_stage,
         calculation_stage=CalculationStage(
             compiler=ModelIRCompiler(registry=operator_registry),
             executor=OperatorGraphExecutor(registry=operator_registry),
@@ -94,18 +126,23 @@ async def run_guidance_workflow(task_id: str, task: dict) -> AsyncGenerator[dict
         if source_fields := ingest_pasted_question(task):
             task_manager.update_task_fields(task_id, **source_fields)
             task.update(source_fields)
-        final_status = "completed"
+        options = {"example_task": task} if task.get("offline_example") else {}
+        if task.get("modeling_mode") == "guided":
+            from app.guidance.confirmation import prepare_confirmed_task
+            task = prepare_confirmed_task(task)
+            options = {"confirmed_root": Path(task["work_dir"])}
         async for payload in build_default_guidance_pipeline(
-            str(task.get("workflow_mode") or "standard")
+            str(task.get("workflow_mode") or "standard"), **options
         ).run(task_id, task):
-            if payload.get("type") == "result" and isinstance(payload.get("data"), dict):
-                final_status = str(payload["data"].get("status") or final_status)
+            if payload.get("type") == "result":
+                status = (payload.get("data") or {}).get("status")
+                if status not in {"completed", "partial", "blocked", "failed", "cancelled"}:
+                    raise ValueError("工作流未返回可识别的终态，请检查执行记录。")
+                task_manager.update_status(task_id, TaskStatus(status))
+                yield payload
+                return
             yield payload
-        terminal_status = {
-            "blocked": TaskStatus.BLOCKED,
-            "partial": TaskStatus.PARTIAL,
-        }.get(final_status, TaskStatus.COMPLETED)
-        task_manager.update_status(task_id, terminal_status)
+        raise RuntimeError("工作流中断，未收到最终结果。请检查执行记录。")
     except Exception as exc:
         task_manager.update_status(task_id, TaskStatus.FAILED)
         yield {

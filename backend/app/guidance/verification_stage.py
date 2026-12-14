@@ -5,14 +5,20 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+from app.artifacts.evidence_profile import uploaded_file_digests
+from app.guidance.artifacts import current_report_format
 from app.guidance.contracts import ModelAdequacyLayer, ProblemSpec, VerificationLayer, VerificationReport
 from app.guidance.evidence_consistency import registered_result_source_ids
-from app.guidance.model_ir_compiler import ExecutionPlan
+from app.guidance.model_ir_compiler import ExecutionPlan, ModelIRCompiler
 from app.guidance.model_ir_semantics import validate_model_fact_coverage
 from app.guidance.model_review_contracts import ApprovedModelIR
 from app.guidance.model_review_validation import assess_mathematical_review
 from app.guidance.model_validation.contracts import walk_mappings
-from app.guidance.model_validators import build_default_model_validator_registry
+from app.guidance.model_validation.regression import line_coefficient_projections
+from app.guidance.model_validators import (
+    build_default_model_validator_registry, solution_family, validate_output_identity, validate_solution_reference,
+)
+from app.guidance.operator_catalog import compilation_registry
 from app.guidance.operator_execution import OperatorExecutionManifest
 from app.guidance.output_references import artifact_field, split_output_reference, supporting_output_ref
 from app.guidance.recovery import (
@@ -85,28 +91,32 @@ class ResultVerificationStage:
         ).hexdigest() if execution_plan is not None else ""
         if plan_hash != manifest.execution_plan_sha256:
             execution_issues.append("execution plan hash does not match manifest")
+        problem_path = root / "problem_spec.json"
+        problem_spec = ProblemSpec.model_validate_json(problem_path.read_bytes()) if problem_path.is_file() else None
         plan_nodes = execution_plan.graph.nodes if execution_plan is not None else []
+        # File digests alone cannot detect a plan and a result altered together.
+        # Only a bound review can authorize publication. Recompile without executing any operator.
+        if execution_plan is not None and approved.review_binding is not None:
+            try:
+                _check_reviewed_plan(root, approved, problem_spec, execution_plan, manifest)
+            except (OSError, TypeError, ValueError, KeyError, ArithmeticError) as exc:
+                execution_issues.append(f"cannot confirm execution against the approved model: {exc}")
+                plan_nodes = []
         expected_node_ids = [node.node_id for node in plan_nodes]
         if manifest.status == "partial":
-            verified_subproblem_ids = {
-                str(item.get("subproblem_id") or "")
-                for item in (results.get("verified_results") or [])
-                if isinstance(item, dict) and item.get("subproblem_id")
-            }
+            executed = set(manifest.executed_node_ids)
             ordered_executed = [
                 node.node_id
                 for node in plan_nodes
-                if node.node_id in set(manifest.executed_node_ids)
+                if node.node_id in executed
             ]
-            required_verified_nodes = [
-                node.node_id
-                for node in plan_nodes
-                if node.subproblem_id in verified_subproblem_ids
-            ]
+            # Every recorded node must have its entire dependency chain.
+            # Independent failed nodes in the same subproblem need not have run.
+            dependencies = {dep for node in plan_nodes if node.node_id in executed for dep in node.dependencies}
             if (
-                not required_verified_nodes
+                not results.get("verified_results") or not results.get("blocked_results")
                 or manifest.executed_node_ids != ordered_executed
-                or not set(required_verified_nodes).issubset(manifest.executed_node_ids)
+                or not dependencies.issubset(executed)
             ):
                 execution_issues.append("executed node IDs do not match execution plan order")
         elif manifest.executed_node_ids != expected_node_ids:
@@ -133,18 +143,14 @@ class ResultVerificationStage:
                 for part in approved.approved_model_ir.subproblems if part.execution_status == "solvable"
             },
         )
-        projection_issues, support = _verify_answer_outputs(approved, manifest, plan_nodes, results)
+        projection_issues, support, solutions = _verify_answer_outputs(approved, manifest, plan_nodes, results, root)
         evidence_issues = [*source_issues, *evidence_issues, *projection_issues]
         coverage_issues = _blocked_result_issues(results)
-        problem_path = root / "problem_spec.json"
-        problem_spec = (
-            ProblemSpec.model_validate_json(problem_path.read_text(encoding="utf-8"))
-            if problem_path.is_file() else None
-        )
         model_adequacy = _assess_model_adequacy(
             approved, results, problem_spec=problem_spec,
             mathematical_review=assess_mathematical_review(approved, root=root, problem_spec=problem_spec),
             supporting_values=support if not (execution_issues or evidence_issues) else {},
+            solutions=solutions if not (execution_issues or evidence_issues) else {},
         )
         if execution_issues or evidence_issues:
             model_adequacy["numerical_validation"]["status"] = "blocked"
@@ -204,7 +210,26 @@ class ResultVerificationStage:
         return report
 
 
-def _verify_answer_outputs(approved, manifest, plan_nodes, results):
+def _check_reviewed_plan(root, approved, problem_spec, plan, manifest):
+    registry = compilation_registry(plan.operator_contract_sha256)
+    profile = _read_json(root / "evidence_profile.json")
+    rebuilt = ModelIRCompiler(registry=registry).compile(
+        approved.approved_model_ir, model_ir_ref="approved_model_ir.json#approved_model_ir",
+        problem_spec=problem_spec, evidence_profile=profile,
+    )
+    if rebuilt.execution_plan is None or canonical_digest(rebuilt.execution_plan) != canonical_digest(plan):
+        raise ValueError("execution plan differs from recompilation")
+    uploads = uploaded_file_digests(profile)
+    for node in plan.graph.nodes:
+        if node.node_id not in manifest.executed_node_ids:
+            continue
+        for port in registry.get(node.operator_id).file_inputs:
+            name = node.inputs[port]
+            if name not in uploads or uploads[name] != manifest.input_files_sha256.get(name):
+                raise ValueError(f"missing or changed uploaded data snapshot for {name}")
+
+
+def _verify_answer_outputs(approved, manifest, plan_nodes, results, root):
     """Bind each field to its approved answer, executed output, and full output digest."""
     rows = results.get("verified_results") or []
     subs = {part.subproblem_id: part for part in approved.approved_model_ir.subproblems
@@ -212,13 +237,44 @@ def _verify_answer_outputs(approved, manifest, plan_nodes, results):
     owners = {(node.subproblem_id, alias): node.node_id for node in plan_nodes
               if node.node_id in manifest.executed_node_ids for alias in node.outputs}
     declared = {(sid, answer.id): answer for sid, part in subs.items() for answer in part.final_answers}
+    nodes = {n.node_id: n for n in plan_nodes}
+    coefficient_fields = line_coefficient_projections(plan_nodes)
+    validators = build_default_model_validator_registry()
+    solutions, seen = {}, {}
+
+    def verify_solution(sid, identifier, value):
+        node = nodes[identifier]
+        validate_output_identity(node, value)
+        family = solution_family(node)
+        if not family:
+            return
+        if family not in subs[sid].validation.model_families:
+            raise ValueError(f"solution node {identifier} has no declared {family} verification")
+        digest = canonical_digest(value)
+        if identifier in seen:
+            if seen[identifier] != digest:
+                raise ValueError(f"conflicting registered outputs for solution node {identifier}")
+            return
+        try:
+            assessment = validators.assess_solution(
+                root=root, model=approved.approved_model_ir, nodes=plan_nodes, node=node, value=value,
+            )
+        except (ValueError, ArithmeticError, KeyError, TypeError, AttributeError, OSError) as exc:
+            raise ValueError(f"cannot verify solution {identifier}: {exc}") from exc
+        seen[identifier] = digest
+        solutions.setdefault((sid, family), {})[identifier] = assessment
+
     internal = results.get("supporting_outputs", {})
     if not isinstance(internal, dict) or any(not isinstance(v, dict) for v in internal.values()):
-        return ["malformed supporting_outputs in result registry"], {}
+        return ["malformed supporting_outputs in result registry"], {}, {}
     references = {supporting_output_ref(sid, output) for sid, group in internal.items() for output in group}
     by_id = {row["id"]: row for row in rows if isinstance(row, dict)
              and isinstance(row.get("id"), str) and isinstance(row.get("subproblem_id"), str)}
     issues, support = [], {}
+    try:
+        current_report_format(results)
+    except ValueError as exc:
+        issues.append(str(exc))
     if len(by_id) != len(rows):
         issues.append("registered answers must have distinct result IDs")
     if manifest.status in {"passed", "partial"}:
@@ -242,12 +298,21 @@ def _verify_answer_outputs(approved, manifest, plan_nodes, results):
                 raise ValueError("source node does not own the executed output")
             if row.get("evidence_ids") != answer.evidence_ids or row.get("status") != answer.status:
                 raise ValueError("answer differs from approved evidence or claim status")
+            validate_solution_reference(node, answer.evidence_ids, nodes)
+            if node in coefficient_fields:
+                source, field = coefficient_fields[node]
+                producer = owners.get((sid, source))
+                if not producer or producer != subs[sid].output_producers.get(source):
+                    raise ValueError("coefficient lacks an executed fit in the same subproblem")
+                validate_solution_reference(producer, answer.evidence_ids, nodes)
+                node = producer
             if not field:
                 if "support_ref" in row or "value_ref" in row:
                     raise ValueError("whole output unexpectedly declares a field projection")
+                verify_solution(sid, node, row["value"])
                 continue
             reference = row.get("support_ref")
-            if row.get("value_ref") != answer.value_ref or not isinstance(reference, str):
+            if row.get("value_ref") != f"{source}.{field}" or not isinstance(reference, str):
                 raise ValueError("missing or incorrect approved output field")
             if reference == supporting_output_ref(sid, source):
                 backing = internal.get(sid, {}).get(source)
@@ -266,6 +331,8 @@ def _verify_answer_outputs(approved, manifest, plan_nodes, results):
                 raise ValueError("supporting output differs from the executed value digest")
             if "value" not in row or canonical_digest(artifact_field(value, field)) != canonical_digest(row["value"]):
                 raise ValueError("answer differs from the specified output field")
+            validate_output_identity(nodes[node], row["value"], projected=True)
+            verify_solution(sid, node, value)
             used_outputs.add(reference)
             if reference in references and isinstance(value, dict):
                 support.setdefault(sid, {})[reference] = value
@@ -273,7 +340,7 @@ def _verify_answer_outputs(approved, manifest, plan_nodes, results):
             issues.append(f"result {identifier}: {exc}")
     if used_outputs != set(manifest.output_value_sha256) or references - used_outputs:
         issues.append("supporting output references differ from the verified projections")
-    return issues, support
+    return issues, support, solutions
 
 def _blocked_result_issues(result_registry: dict) -> list[str]:
     blocked_results = result_registry.get("blocked_results")
@@ -300,11 +367,12 @@ def _assess_model_adequacy(
     problem_spec: ProblemSpec | None,
     mathematical_review: VerificationLayer,
     supporting_values: dict | None = None,
+    solutions: dict | None = None,
 ) -> dict:
     return ModelAdequacyLayer(
         source_coverage=_assess_source_coverage(approved, problem_spec),
         mathematical_review=mathematical_review,
-        numerical_validation=_assess_numerical_validation(approved, result_registry, supporting_values),
+        numerical_validation=_assess_numerical_validation(approved, result_registry, supporting_values, solutions),
     ).model_dump()
 
 
@@ -341,6 +409,7 @@ def _assess_numerical_validation(
     approved: ApprovedModelIR,
     result_registry: dict,
     supporting_values: dict | None = None,
+    solutions: dict | None = None,
 ) -> dict:
     registry = build_default_model_validator_registry()
     verified_results = result_registry.get("verified_results")
@@ -385,14 +454,18 @@ def _assess_numerical_validation(
                 for node in walk_mappings([value]):
                     source_refs.setdefault(id(node), reference)
 
+        assessments = {}
         for family in subproblem.validation.model_families:
-            assessment = registry.assess(
-                family=family,
-                candidate_roles=roles,
-                evidence=evidence,
-            )
-            family_statuses.append(assessment.status)
             prefix = f"{subproblem.subproblem_id}.{family}"
+            by_node = (solutions or {}).get((subproblem.subproblem_id, family), {})
+            if by_node:
+                for node_id, assessment in sorted(by_node.items()):
+                    key = prefix if len(by_node) == 1 else f"{prefix}.{node_id}"
+                    assessments[key] = assessment
+            else:
+                assessments[prefix] = registry.assess(family=family, candidate_roles=roles, evidence=evidence)
+        for prefix, assessment in assessments.items():
+            family_statuses.append(assessment.status)
             for name, check in assessment.checks.items():
                 check_ref = f"{prefix}.{name}"
                 checks[check_ref] = check.status

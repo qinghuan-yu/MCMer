@@ -236,7 +236,15 @@ def assess_mathematical_review(
         return VerificationLayer(status="not_assessed", reasons=["no mathematical review bound to the current model and sources was registered"])
     try:
         from app.guidance.recovery import load_source_preflight
+        from app.guidance.provenance import read_example
 
+        example = read_example(root)
+        from app.guidance.confirmation import CONDITIONS, DECISION, load_confirmation
+        confirmed = (root / DECISION).is_file() or approved.model_id.startswith("confirmed_")
+        if confirmed or (load_review_catalog(root) or {}).get("source_file") == CONDITIONS:
+            from app.guidance.confirmed_model import check_equivalence
+            record, sheet = load_confirmation(root)
+            check_equivalence(record, sheet, approved.approved_model_ir)
         source_preflight = load_source_preflight(root, problem_spec)
         review = ModelIRReview.model_validate_json((root / approved.review_ref).read_text(encoding="utf-8"))
         model_ir = ModelIR.model_validate_json((root / approved.model_ir_ref).read_text(encoding="utf-8"))
@@ -288,7 +296,13 @@ def assess_mathematical_review(
             reasons.append(f"{decision.subproblem_id}: mathematical correspondence is incomplete or unassessed")
         else:
             statuses.append("passed")
-            reasons.append(f"{decision.subproblem_id}: independent reviewer accepted {len(expected)} mathematical requirements under the bound source snapshots")
+            if confirmed:
+                reasons.append(f"{decision.subproblem_id} · 本地对照用户确认条件核对 {len(expected)} 项要求。原题语义由用户确认。")
+            elif example:
+                kind = "回放原模型审核记录" if example["example_mode"] == "recorded_actions" else "离线脚本模拟审核"
+                reasons.append(f"{decision.subproblem_id} · {kind}覆盖 {len(expected)} 项要求。数值与来源另行复核。")
+            else:
+                reasons.append(f"{decision.subproblem_id}: independent reviewer accepted {len(expected)} mathematical requirements under the bound source snapshots")
         refs.append(f"{approved.review_ref}#/subproblem_reviews/{index}/mathematical_checks")
     status = "failed" if "failed" in statuses else "passed" if statuses and all(item == "passed" for item in statuses) else "not_assessed"
     return VerificationLayer(

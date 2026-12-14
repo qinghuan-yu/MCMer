@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.artifacts.evidence_profile import uploaded_file_digests
 from app.guidance.contracts import ProblemSpec
 from app.guidance.indexed_linear import (
     expand_indexed_linear_model,
@@ -343,10 +344,16 @@ class ModelIRCompiler:
             *subproblem.validation.robustness_checks,
         }
 
+        files = file_input_paths(evidence_profile, subproblem.data)
         for invocation in invocation_list:
             definition = definitions.get(invocation.node_id)
             if definition is None:
                 continue
+            for message in file_input_errors(invocation.node_id, definition, invocation.inputs, files).values():
+                diagnostics.append(CompilationDiagnostic(
+                    code="unregistered_file_input", subproblem_id=subproblem.subproblem_id,
+                    node_id=invocation.node_id, message=message,
+                ))
             expected_inputs = set(definition.inputs)
             actual_inputs = set(invocation.inputs)
             if expected_inputs != actual_inputs:
@@ -410,22 +417,12 @@ class ModelIRCompiler:
                         node_id=invocation.node_id,
                         message=f"operator output is not declared by Model IR: {artifact}",
                     ))
-                variable = variables.get(artifact)
-                if variable is not None:
-                    actual = OperatorPort(
-                        value_kind=expected.value_kind if expected.value_kind in {"table", "artifact"} else _value_kind(variable.shape),
-                        unit=variable.unit,
-                    )
-                    if not _ports_match(actual, expected):
-                        diagnostics.append(CompilationDiagnostic(
-                            code="output_type_mismatch",
-                            subproblem_id=subproblem.subproblem_id,
-                            node_id=invocation.node_id,
-                            message=(
-                                f"output {artifact!r} expects {expected.value_kind}/{expected.unit}, "
-                                f"got {actual.value_kind}/{actual.unit}"
-                            ),
-                        ))
+                mismatch = output_variable_mismatch(variables.get(artifact), expected)
+                if mismatch:
+                    diagnostics.append(CompilationDiagnostic(
+                        code="output_type_mismatch", subproblem_id=subproblem.subproblem_id,
+                        node_id=invocation.node_id, message=mismatch,
+                    ))
             for precondition in definition.preconditions:
                 if precondition not in satisfied_preconditions:
                     diagnostics.append(CompilationDiagnostic(
@@ -508,6 +505,40 @@ class ModelIRCompiler:
                     message=f"data reference escapes the workspace: {data_ref.source_ref}",
                 ))
         return diagnostics
+
+
+def file_input_paths(profile, data) -> list[str] | None:
+    """Validate references here. Missing uploads fail on their own execution node."""
+    if profile is None:
+        return None
+    declared = {d.source_ref.partition("#")[0] for d in data}
+    uploaded = uploaded_file_digests(profile)
+    return sorted(path for path in declared if path in uploaded or path.startswith("data/"))
+
+
+def file_input_errors(node_id, definition, inputs, files) -> dict[str, str]:
+    if files is None:
+        return {}
+    problems = {}
+    for port in definition.file_inputs:
+        if port in inputs and inputs[port] not in files:
+            field = f"{node_id}.{port}"
+            problems[field] = f"{field} requires a file source_ref, declared paths: {files[:10]}"
+    return problems
+
+
+def output_variable_mismatch(variable, expected: OperatorPort) -> str | None:
+    """Use the same check in the editable draft and the final compiler."""
+    if variable is None:
+        return None
+    actual = OperatorPort(
+        value_kind=expected.value_kind if expected.value_kind in {"table", "artifact"} else _value_kind(variable.shape),
+        unit=variable.unit,
+    )
+    if not _ports_match(actual, expected):
+        return (f"output {variable.id!r} expects {expected.value_kind}/{expected.unit}, "
+                f"got {actual.value_kind}/{actual.unit}")
+    return None
 
 
 def _ports_match(actual: OperatorPort, expected: OperatorPort) -> bool:

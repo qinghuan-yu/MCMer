@@ -10,7 +10,7 @@
       </header>
 
       <div class="page-grid">
-        <ApiKeySettings />
+        <ApiKeySettings @saved="refreshEffectiveModels" />
 
         <section class="model-card">
           <div class="card-head model-head">
@@ -19,28 +19,38 @@
             </div>
           </div>
 
-          <div v-if="saveMsg" class="save-toast" :class="saveType">{{ saveMsg }}</div>
+          <div v-if="saveMsg" role="status" class="save-toast" :class="saveType">{{ saveMsg }}</div>
+
+          <section aria-label="当前生效模型" class="effective-models" aria-live="polite">
+            <h3>当前生效模型</h3>
+            <dl v-if="ready">
+              <div v-for="stage in activeStages" :key="stage.label">
+                <dt>{{ stage.label }}</dt>
+                <dd>
+                  <strong>{{ stage.model || '未配置' }}</strong>
+                  <small v-if="stage.key">
+                    {{ stage.source === 'runtime' ? '网页设置' : '环境配置' }} · {{ stage.key }}
+                  </small>
+                  <small v-if="stage.configured_model && stage.configured_model !== stage.model">
+                    兼容端点已转换原模型 {{ stage.configured_model }}
+                  </small>
+                </dd>
+              </div>
+            </dl>
+            <p class="model-hint">在线建模会向对应服务商发送题面、相关数据和工具调用上下文。</p>
+          </section>
 
           <div class="model-stack">
-            <div class="model-panel">
-              <div class="field-group">
-                <label>默认模型</label>
-                <BaseSelect v-model="form.default_model" :options="defaultModelOptions" placeholder="使用 .env 配置" />
-              </div>
+            <div class="field-group" v-for="field in modelFields" :key="field.key">
+              <label>{{ field.label }}</label>
+              <BaseSelect v-model="form[field.key]" :disabled="!ready || saving"
+                :options="[{ value: '', label: field.fallback }, ...modelOptions]" />
             </div>
-
-            <div class="model-panel">
-              <div class="field-group">
-                <label>写作手模型</label>
-                <BaseSelect v-model="form.writer_model" :options="writerModelOptions" placeholder="使用默认模型" />
-              </div>
-
-              <p class="model-hint">建议为长文写作单独选择更擅长长上下文的模型。</p>
-            </div>
+            <p class="model-hint">优先使用网页中的专用模型，其次是网页默认模型。清除这两项并保存后，恢复环境中的专用或默认模型。</p>
           </div>
 
           <div class="model-actions">
-            <button class="btn-primary" @click="saveModels" :disabled="saving">
+            <button class="btn-primary" @click="saveModels" :disabled="!ready || saving || !changes.length">
               <span v-if="saving" class="spinner"></span>
               {{ saving ? '保存中...' : '保存模型设置' }}
             </button>
@@ -59,29 +69,26 @@ import BaseSelect from './ui/BaseSelect.vue'
 defineEmits<{ 'new-task': [] }>()
 
 const models = ref<Array<{ id: string; name: string; provider: string }>>([])
-const form = reactive({
-  default_model: '',
-  writer_model: '',
-})
+const modelFields = [
+  { key: 'DEFAULT_MODEL', label: '默认模型', fallback: '使用 .env 配置' },
+  { key: 'COORDINATOR_MODEL', label: '拆题模型', fallback: '不单独指定' },
+  { key: 'MODELER_MODEL', label: '建模与审核模型', fallback: '不单独指定' },
+  { key: 'WRITER_MODEL', label: '写作手模型', fallback: '不单独指定' },
+] as const
+const form = reactive(Object.fromEntries(modelFields.map(({ key }) => [key, ''])))
+const saved = ref<Record<string, string>>({})
+const changes = computed(() => modelFields.filter(({ key }) => form[key] !== saved.value[key]))
+type StageModel = { model: string; configured_model: string; source: string; key: string }
+const activeStages = ref<Array<StageModel & { label: string }>>([])
+const ready = ref(false)
 const saving = ref(false)
 const saveMsg = ref('')
 const saveType = ref<'success' | 'error'>('success')
 
-const defaultModelOptions = computed(() => [
-  { value: '', label: '使用 .env 配置', meta: '跟随后端环境变量中的默认模型。' },
-  ...models.value.map((model) => ({
-    value: model.id,
-    label: `${model.name} (${model.provider})`,
-  })),
-])
-
-const writerModelOptions = computed(() => [
-  { value: '', label: '使用默认模型', meta: '不单独指定写作模型。' },
-  ...models.value.map((model) => ({
-    value: model.id,
-    label: `${model.name} (${model.provider})`,
-  })),
-])
+const modelOptions = computed(() => models.value.map((model) => ({
+  value: model.id,
+  label: `${model.name} (${model.provider})`,
+})))
 
 function inferProvider(modelId: string): string {
   const raw = (modelId || '').split('/', 1)[0]?.toLowerCase() || 'custom'
@@ -146,17 +153,38 @@ async function fetchJsonOrThrow(url: string, init?: RequestInit) {
   return parsed ?? {}
 }
 
+function showEffectiveModels(modelData: { effective_models: Record<string, StageModel> }) {
+  const stages = modelData.effective_models
+  activeStages.value = [
+    { label: '拆题', ...stages.breakdown },
+    { label: '建模', ...stages.modeling },
+    { label: '审核', ...stages.review },
+  ]
+}
+
+async function refreshEffectiveModels() {
+  try {
+    showEffectiveModels(await fetchJsonOrThrow('/api/config/models'))
+  } catch {
+    activeStages.value = []
+    saveType.value = 'error'
+    saveMsg.value = '无法刷新生效模型，请检查服务商配置或重新加载。'
+  }
+}
+
 async function loadSettings() {
   const [modelData, keyData] = await Promise.all([
     fetchJsonOrThrow('/api/config/models'),
     fetchJsonOrThrow('/api/config/keys'),
   ])
-
   models.value = modelData.models || []
-  form.default_model = keyData.DEFAULT_MODEL || ''
-  form.writer_model = keyData.WRITER_MODEL || ''
-  ensureSavedModelVisible(form.default_model)
-  ensureSavedModelVisible(form.writer_model)
+  showEffectiveModels(modelData)
+  for (const { key } of modelFields) {
+    form[key] = keyData[key] || ''
+    ensureSavedModelVisible(form[key])
+  }
+  saved.value = { ...form }
+  ready.value = true
 }
 
 onMounted(async () => {
@@ -171,26 +199,18 @@ onMounted(async () => {
 })
 
 async function saveModels() {
+  if (!ready.value || saving.value || !changes.value.length) return
   saving.value = true
   saveMsg.value = ''
-
-  const payload: Record<string, string> = {}
-  if (form.default_model) payload.DEFAULT_MODEL = form.default_model
-  if (form.writer_model) payload.WRITER_MODEL = form.writer_model
+  const payload = Object.fromEntries(changes.value.map(({ key }) => [key, form[key]]))
 
   try {
-    if (Object.keys(payload).length === 0) {
-      saveMsg.value = '没有可保存的模型设置。'
-      saveType.value = 'error'
-      return
-    }
-
     await fetchJsonOrThrow('/api/config/keys', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
-
+    await loadSettings()
     saveMsg.value = '模型设置已保存。'
     saveType.value = 'success'
   } catch (error) {
@@ -317,15 +337,25 @@ async function saveModels() {
   gap: 14px;
 }
 
-.model-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.effective-models {
   padding: 16px;
   border: 1px solid rgba(20, 28, 45, 0.09);
   border-radius: 14px;
   background: #fbfcfe;
 }
+
+.effective-models h3 { margin: 0; font-size: 15px; }
+.effective-models dl { margin: 0; }
+.effective-models dl > div {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.effective-models dd { margin: 0; overflow-wrap: anywhere; }
+.effective-models small { display: block; margin-top: 3px; color: var(--muted); }
+.model-hint { font-size: 13px; }
 
 .save-toast {
   padding: 12px 16px;
@@ -415,7 +445,7 @@ async function saveModels() {
     padding: 20px 16px 16px;
   }
 
-  .model-panel {
+  .effective-models {
     padding: 14px;
   }
 }

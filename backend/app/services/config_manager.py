@@ -4,6 +4,7 @@
 import os
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Optional
 
 from app.utils.log_util import logger
@@ -18,6 +19,7 @@ class ConfigManager:
 
     def __init__(self):
         self._config: dict = {}
+        self._original_env: dict[str, str | None] = {}
         self._load()
 
     def _load(self) -> None:
@@ -33,14 +35,16 @@ class ConfigManager:
             logger.warning(f"加载运行时配置失败: {e}")
             self._config = {}
 
-    def _save(self) -> None:
-        """保存配置到文件"""
+    def _save(self, updated: dict) -> None:
+        """完整写入后再替换文件。失败时保留旧文件和当前运行配置。"""
+        self.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile("w", dir=self.CONFIG_FILE.parent, encoding="utf-8", delete=False) as stream:
+            staged = Path(stream.name)
         try:
-            self.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.CONFIG_FILE, "w", encoding="utf-8") as f:
-                json.dump(self._config, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logger.error(f"保存运行时配置失败: {e}")
+            staged.write_text(json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8")
+            staged.replace(self.CONFIG_FILE)
+        finally:
+            staged.unlink(missing_ok=True)
 
     def _migrate_legacy_config(self) -> None:
         """兼容旧位置的本地运行时配置。"""
@@ -84,27 +88,31 @@ class ConfigManager:
             "DEFAULT_MODEL", "COORDINATOR_MODEL", "MODELER_MODEL",
             "CODER_MODEL", "WRITER_MODEL", "OPENAI_BASE_URL", "LLM_PROXY_URL",
         )
+        updated = self._config.copy()
         for k, v in keys.items():
             if any(k.startswith(p) for p in valid_prefixes) or k in valid_prefixes:
                 if v and v.strip():
-                    self._config[k] = v.strip()
-                elif k in self._config:
-                    del self._config[k]
+                    updated[k] = v.strip()
+                else:
+                    updated.pop(k, None)
 
-        self._save()
+        self._save(updated)
+        self._config = updated
         self._apply_to_env()
         logger.info(f"已更新 {len(keys)} 项运行时配置")
 
     def _apply_to_env(self) -> None:
-        """将运行时配置应用到环境变量"""
-        from app.config.setting import settings
-
+        """服务商 SDK 可读取凭据。模型覆盖只在解析时生效，保留原始环境。"""
+        for k in self._original_env.keys() - self._config.keys():
+            original = self._original_env.pop(k)
+            if original is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = original
         for k, v in self._config.items():
-            os.environ[k] = str(v)
-            try:
-                object.__setattr__(settings, k.lower(), v)
-            except Exception:
-                pass
+            if not k.endswith("_MODEL"):
+                self._original_env.setdefault(k, os.environ.get(k))
+                os.environ[k] = str(v)
 
     def get_effective_key(self, key_name: str) -> Optional[str]:
         """获取有效 API Key（运行时配置优先于 .env）"""
@@ -115,26 +123,20 @@ class ConfigManager:
         from app.config.setting import settings
         return getattr(settings, key_name, None) or os.environ.get(key_name)
 
-    def get_effective_model(self, key_name: str) -> Optional[str]:
-        """获取有效模型配置。
-
-        优先级：运行时专用模型 > 运行时默认模型 > 环境专用模型 > 环境默认模型。
-        """
-        runtime_model = self._config.get(key_name)
-        if runtime_model:
-            return runtime_model
-
-        runtime_default = self._config.get("DEFAULT_MODEL")
-        if runtime_default:
-            return runtime_default
-
+    def model_selection(self, key_name: str) -> dict[str, str]:
+        """工作流与设置页共用同一优先级，并保留命中的配置项。"""
         from app.config.setting import settings
 
-        env_model = getattr(settings, key_name, None) or os.environ.get(key_name)
-        if env_model:
-            return env_model
+        for source in ("runtime", "environment"):
+            for key in (key_name, "DEFAULT_MODEL"):
+                value = (self._config.get(key) if source == "runtime"
+                         else getattr(settings, key, None) or os.environ.get(key))
+                if value and value.strip():
+                    return {"configured_model": value.strip(), "source": source, "key": key}
+        return {"configured_model": "", "source": "", "key": ""}
 
-        return getattr(settings, "DEFAULT_MODEL", None) or os.environ.get("DEFAULT_MODEL")
+    def get_effective_model(self, key_name: str) -> Optional[str]:
+        return self.model_selection(key_name)["configured_model"] or None
 
 
 # 全局单例

@@ -9,6 +9,7 @@ from collections.abc import (
 from typing import Any
 
 from app.guidance.model_validation import (
+    cuboid,
     dynamics,
     evaluation,
     forecast,
@@ -22,6 +23,7 @@ from app.guidance.model_validation.contracts import (
     ModelValidationAssessment,
     ValidationStatus,
     Validator,
+    passed_check,
     walk_mappings,
 )
 
@@ -75,8 +77,20 @@ class ModelValidatorRegistry:
             )
 
         evidence_nodes = list(walk_mappings(evidence))
+        # A second fit/solution must not borrow the first one's certificate.
+        markers = {
+            "mixed_integer_linear_optimization": "compiled_model",
+            "regression": "named_coefficients",
+        }
+        instances = [node for node in evidence_nodes if markers.get(family) in node]
+        groups = (
+            [(f"solution_{number}.", list(walk_mappings([instance])))
+             for number, instance in enumerate(instances, 1)]
+            if len(instances) > 1 else [("", evidence_nodes)]
+        )
         checks = {
-            name: validator(evidence_nodes)
+            prefix + name: validator(nodes)
+            for prefix, nodes in groups
             for name, validator in validators.items()
         }
         reasons: list[str] = []
@@ -107,8 +121,86 @@ class ModelValidatorRegistry:
             status = "passed"
         return ModelValidationAssessment(status=status, checks=checks, reasons=reasons)
 
+    def assess_solution(self, *, root, model, nodes, node, value, inputs=None) -> ModelValidationAssessment:
+        """Recheck one source-bound result, both before registration and before publication."""
+        sub = next(item for item in model.subproblems if item.subproblem_id == node.subproblem_id)
+        roles = {candidate.role for candidate in sub.candidate_models}
+        if node.operator_id == "optimization.milp":
+            milp.check_milp_binding(root=root, model=model, node=node, inputs=inputs, solution=value)
+            assessment = self.assess(family="mixed_integer_linear_optimization", candidate_roles=roles,
+                                     evidence=[value])
+        elif node.operator_id == "optimization.cuboid_cut_sequence":
+            if not {"baseline", "recommended"} <= roles:
+                raise ValueError("both greedy and optimal cutting strategies are required")
+            cuboid.verify_solution(root=root, model=model, node=node, value=value)
+            assessment = ModelValidationAssessment(status="passed", checks={
+                "source_geometry_and_fees": passed_check("dimensions, charges and changeover rule checked against source"),
+                "permutation_optimality": passed_check("all 720 orders and all optimal cost intervals verified"),
+                "greedy_comparison": passed_check("extremal greedy tie choices and costs independently verified"),
+                "zero_charge_rule": passed_check("sorted zero-changeover order verified by enumeration"),
+            })
+        elif regression.is_descriptive_line(node):
+            regression.check_line_fit(root=root, nodes=nodes, node=node, fit=value)
+            regression.check_line_answers(root=root, model=model, nodes=nodes, node=node)
+            # A descriptive fit may tie the constant baseline and may have only
+            # two observations. It makes no out-of-sample prediction claim.
+            comparison = passed_check("fit and mean baseline RMSE recomputed from original observations")
+            comparison.record_comparison(value, "response_mean", "rmse",
+                                         value["baseline_metrics"]["rmse"], value["metrics"]["rmse"])
+            assessment = ModelValidationAssessment(status="passed", checks={
+                "source_line_recompute": passed_check("source observations, coefficients and fitted rows verified"),
+                "residual_recompute": passed_check("all residuals and RMSE independently recomputed"),
+                "baseline_comparison": comparison,
+            })
+        else:
+            raise ValueError(f"unsupported source-bound operator: {node.operator_id}")
+        if assessment.status != "passed":
+            failures = [f"{name}: {check.reason}" for name, check in assessment.checks.items()
+                        if check.status != "passed"]
+            raise ValueError("; ".join(failures or assessment.reasons))
+        return assessment
+
+
+def solution_family(node) -> str | None:
+    if node.operator_id == "optimization.cuboid_cut_sequence":
+        return "cuboid_cutting"
+    if node.operator_id == "optimization.milp":
+        return "mixed_integer_linear_optimization"
+    if regression.is_descriptive_line(node):
+        return "regression"
+    return None
+
+
+def validate_output_identity(node, value, *, projected=False):
+    """Specialized answer rendering requires the complete, verified output of its own solver."""
+    if not isinstance(value, dict):
+        return
+    if value.get("kind") == "cuboid_cut_sequence":
+        if projected or node.operator_id != "optimization.cuboid_cut_sequence":
+            raise ValueError("a cuboid cutting result must come directly from the cuboid solver")
+    # Tables may have columns with these names. Only mapping-valued fields
+    # have the special meaning used by the answer table and the answer card.
+    if isinstance(value.get("decision_values"), dict):
+        if projected or node.operator_id != "optimization.milp":
+            raise ValueError("integer decisions must come directly from the MILP solver")
+    if isinstance(value.get("named_coefficients"), dict):
+        if projected or not regression.is_descriptive_line(node):
+            raise ValueError("named line coefficients must come directly from the descriptive line solver")
+
+
+def validate_solution_reference(producer, evidence_ids, nodes) -> None:
+    """A source citation is allowed. A different solver's result cannot replace the producing node."""
+    node = nodes[producer]
+    family = solution_family(node)
+    if family and producer not in evidence_ids and any(
+        ref in nodes and solution_family(nodes[ref]) == family for ref in evidence_ids
+    ):
+        raise ValueError(f"answer cites another {family} result instead of its own node {producer}")
+
+
 def build_default_model_validator_registry() -> ModelValidatorRegistry:
     registry = ModelValidatorRegistry()
+    registry.register_family_methods("cuboid_cutting", ["optimization.cuboid_cut_sequence"])
     for family in ("regression", "forecast"):
         registry.register(family, "baseline_comparison", regression.regression_baseline)
         registry.register(family, "residual_recompute", regression.residual_recompute)

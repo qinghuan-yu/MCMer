@@ -66,12 +66,12 @@ if "%NEED_BACKEND%"=="1" (
 
 if "%NEED_BACKEND%"=="1" (
   echo [INFO] Starting local backend...
-  start "MCMer Backend" powershell -NoExit -ExecutionPolicy Bypass -Command "Set-Location '%BACKEND_DIR%'; & '%PYTHON_EXE%' -m uvicorn app.main:app --host 0.0.0.0 --port %BACKEND_PORT%"
+  start "MCMer Backend" powershell -NoExit -ExecutionPolicy Bypass -Command "Set-Location '%BACKEND_DIR%'; & '%PYTHON_EXE%' -m uvicorn app.main:app --host 127.0.0.1 --port %BACKEND_PORT%"
 )
 
 if "%NEED_FRONTEND%"=="1" (
   echo [INFO] Starting local frontend...
-  start "MCMer Frontend" powershell -NoExit -ExecutionPolicy Bypass -Command "Set-Location '%FRONTEND_DIR%'; if (-not (Test-Path 'node_modules')) { pnpm install }; pnpm run dev --host 0.0.0.0 --port 5173"
+  start "MCMer Frontend" powershell -NoExit -ExecutionPolicy Bypass -Command "Set-Location '%FRONTEND_DIR%'; if (-not (Test-Path 'node_modules')) { pnpm install --frozen-lockfile --ignore-scripts; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }; pnpm run dev --host 127.0.0.1 --port 5173"
 )
 
 echo.

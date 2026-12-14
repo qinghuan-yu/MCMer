@@ -6,6 +6,8 @@ import json
 from typing import Any
 
 from app.guidance.artifacts import registered_output_statement
+from app.guidance.provenance import ReportOrigin
+from app.guidance.guidance_rendering.cuboid import cutting_explanation, cutting_rows
 from app.guidance.guidance_rendering.data import (
     _READER_DECISION_TOPIC_LABELS,
     _cell,
@@ -35,6 +37,79 @@ from app.guidance.guidance_rendering.sections import (
     _verification_layer_rows,
     _verification_layer_summaries,
 )
+
+
+def candidate_description(sub: dict, candidate: dict) -> str:
+    return (f"- `{_cell(sub['subproblem_id'])}` 的模型拟议方案（{_cell(candidate.get('role'))}）"
+            f"`{_cell(candidate.get('id'))}`，模型所述适用范围为“{_cell(candidate.get('applicability_boundary'))}”。")
+
+
+REGISTERED_HEADER = ["| 子问题 | 输出项 | 数值 | 状态 | 证据 |", "| --- | --- | --- | --- | --- |"]
+
+
+def registered_answer_rows(result_registry):
+    lines = []
+    for result in result_registry["verified_results"]:
+        if "value" not in result:
+            continue
+        value = result["value"]
+        if isinstance(value, dict) and value.get("kind") == "cuboid_cut_sequence":
+            lines.extend(cutting_rows(result))
+            continue
+        if isinstance(value, dict) and "objective_value" in value and isinstance(value.get("decision_values"), dict):
+            fields = {"objective_value": value["objective_value"], **value["decision_values"]}
+        elif isinstance(value, dict) and isinstance(value.get("named_coefficients"), dict) and value["named_coefficients"]:
+            fields = value["named_coefficients"]
+        elif result.get("support_ref") and isinstance(result.get("value_ref"), str) and "." in result["value_ref"]:
+            field = result["value_ref"].rsplit(".", 1)[-1]
+            fields = value if field == "named_coefficients" and isinstance(value, dict) else {field: value}
+        else:
+            fields = {result["id"]: value}
+        for name, number in fields.items():
+            display = json.dumps(number, ensure_ascii=False) if isinstance(number, (list, dict)) else str(number)
+            if len(display) > 500:
+                display = display[:500] + "…（完整输出见登记记录）"
+            lines.append(f"| {_cell(result.get('subproblem_id'))} | {_cell(name)} | {_cell(display)} | "
+                         f"{_cell(result.get('status'))} | `result_registry.json#{_cell(result['id'])}` |")
+    return lines
+
+
+def registered_parameter_table(parameter_registry: dict, model: dict) -> list[str]:
+    """Exact rows from the parameter registry and approved indexed models."""
+    lines = [
+        "| parameter_id | 符号 | 含义 | 数值 | 单位 | 来源类型 | 来源 | 可信状态 |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for parameter in parameter_registry.get("parameters", []):
+        if not isinstance(parameter, dict):
+            continue
+        lines.append(
+            "| {id} | {symbol} | {name} | {value} | {unit} | {source_type} | {source} | {status} |".format(
+                id=_cell(parameter.get("id") or parameter.get("parameter_id")),
+                symbol=_cell(parameter.get("symbol")),
+                name=_cell(parameter.get("name")),
+                value=_cell(parameter.get("value")),
+                unit=_cell(parameter.get("unit")),
+                source_type=_cell(parameter.get("source_type")),
+                source=_cell(parameter.get("source_ref") or parameter.get("source_node")),
+                status=_cell(parameter.get("trust_status") or parameter.get("status")),
+            )
+        )
+
+    for sub in model.get("subproblems", []):
+        for component in sub.get("execution_components", []):
+            if component["kind"] != "indexed_linear":
+                continue
+            for parameter in component["model"]["parameters"]:
+                references = [v["source_ref"] for v in parameter.get("values", [])]
+                values = [v["value"] for v in parameter.get("values", [])] or parameter.get("dense_values", [])
+                source = references or [parameter.get("dense_source_ref") or parameter.get("runtime_source")]
+                source_text = ", ".join(dict.fromkeys(str(ref) for ref in source))
+                preview = ", ".join(str(v) for v in values[:8]) + ("…" if len(values) > 8 else "")
+                lines.append(f"| {_cell(parameter['id'])} | — | {_cell(sub['subproblem_id'])} | "
+                             f"{_cell(preview or '执行时绑定')} | — | ModelIR | "
+                             f"{_cell(source_text)} | 来源绑定 |")
+    return lines
 
 
 def render_guidance_markdown(
@@ -153,6 +228,7 @@ def render_verified_guidance(
     execution_manifest: dict[str, Any] | None = None,
     calculation_failure: dict[str, Any] | None = None,
     problem_spec: dict[str, Any] | None = None,
+    origin: ReportOrigin | None = None,
 ) -> str:
     model = approved_model.get("approved_model_ir", {})
     model = model if isinstance(model, dict) else {}
@@ -165,6 +241,7 @@ def render_verified_guidance(
             ),
             problem_spec=problem_spec,
             model=model,
+            origin=origin,
         )
     if _is_calculation_failure_without_verified_evidence(
         status=status,
@@ -181,6 +258,7 @@ def render_verified_guidance(
             ),
             problem_spec=problem_spec,
             model=model,
+            origin=origin,
         )
     if status == "blocked":
         return _append_fact_traceability(
@@ -191,6 +269,7 @@ def render_verified_guidance(
             ),
             problem_spec=problem_spec,
             model=model,
+            origin=origin,
         )
     problem_understanding = _problem_understanding_lines(model, result_registry)
     lines = [
@@ -214,44 +293,13 @@ def render_verified_guidance(
         "",
         "## 参数与来源表",
         "",
-        "| parameter_id | 符号 | 含义 | 数值 | 单位 | 来源类型 | 来源 | 可信状态 |",
-        "|---|---|---|---|---|---|---|---|",
+        *registered_parameter_table(parameter_registry, model),
     ]
-    for parameter in parameter_registry.get("parameters", []):
-        if not isinstance(parameter, dict):
-            continue
-        lines.append(
-            "| {id} | {symbol} | {name} | {value} | {unit} | {source_type} | {source} | {status} |".format(
-                id=_cell(parameter.get("id")),
-                symbol=_cell(parameter.get("symbol")),
-                name=_cell(parameter.get("name")),
-                value=_cell(parameter.get("value")),
-                unit=_cell(parameter.get("unit")),
-                source_type=_cell(parameter.get("source_type")),
-                source=_cell(parameter.get("source_ref")),
-                status=_cell(parameter.get("trust_status")),
-            )
-        )
-
-    for sub in model.get("subproblems", []):
-        for component in sub.get("execution_components", []):
-            if component["kind"] != "indexed_linear":
-                continue
-            for parameter in component["model"]["parameters"]:
-                references = [v["source_ref"] for v in parameter.get("values", [])]
-                values = [v["value"] for v in parameter.get("values", [])] or parameter.get("dense_values", [])
-                source = references or [parameter.get("dense_source_ref") or parameter.get("runtime_source")]
-                source_text = ", ".join(dict.fromkeys(str(ref) for ref in source))
-                preview = ", ".join(str(v) for v in values[:8]) + ("…" if len(values) > 8 else "")
-                lines.append(f"| {_cell(parameter['id'])} | — | {_cell(sub['subproblem_id'])} | "
-                             f"{_cell(preview or '执行时绑定')} | — | ModelIR | "
-                             f"{_cell(source_text)} | 来源绑定 |")
 
     lines.extend(["", "## 模型选择理由", ""])
     for sub in model.get("subproblems", []):
         for candidate in sub.get("candidate_models", []):
-            lines.append(f"- `{_cell(sub['subproblem_id'])}` 的模型拟议方案（{_cell(candidate.get('role'))}）"
-                         f"`{_cell(candidate.get('id'))}`，模型所述适用范围为“{_cell(candidate.get('applicability_boundary'))}”。")
+            lines.append(candidate_description(sub, candidate))
     if model.get("selected_method"):
         lines.append(str(model["selected_method"]))
     candidates = model.get("candidate_methods", [])
@@ -380,36 +428,26 @@ def render_verified_guidance(
             lines.append("")
 
     elif any("value" in item for item in result_registry.get("verified_results", [])):
-        lines.extend(["", "## 最终答案与应填表格", "", "| 子问题 | 输出项 | 数值 | 状态 | 证据 |",
-                      "| --- | --- | --- | --- | --- |"])
-        for result in result_registry["verified_results"]:
-            if "value" not in result:
-                continue
-            value = result["value"]
-            if isinstance(value, dict) and "objective_value" in value and isinstance(value.get("decision_values"), dict):
-                fields = {"objective_value": value["objective_value"], **value["decision_values"]}
-            elif isinstance(value, dict) and isinstance(value.get("named_coefficients"), dict) and value["named_coefficients"]:
-                fields = value["named_coefficients"]
-            elif result.get("support_ref") and isinstance(result.get("value_ref"), str) and "." in result["value_ref"]:
-                field = result["value_ref"].rsplit(".", 1)[-1]
-                fields = value if field == "named_coefficients" and isinstance(value, dict) else {field: value}
-            else:
-                fields = {result["id"]: value}
-            for name, number in fields.items():
-                display = json.dumps(number, ensure_ascii=False) if isinstance(number, (list, dict)) else str(number)
-                if len(display) > 500:
-                    display = display[:500] + "…（完整输出见登记记录）"
-                lines.append(f"| {_cell(result.get('subproblem_id'))} | {_cell(name)} | {_cell(display)} | "
-                             f"{_cell(result.get('status'))} | `result_registry.json#{_cell(result['id'])}` |")
+        lines.extend(["", "## 最终答案与应填表格", "", *REGISTERED_HEADER, *registered_answer_rows(result_registry)])
 
     lines.extend(["", "## 分问题建模步骤", ""])
     executed_nodes = set((execution_manifest or {}).get("executed_node_ids", []))
     lines.extend(_registered_subproblem_modeling_lines(result_registry, model, executed_nodes))
 
+    certificates = _milp_certificate_lines(model, result_registry, executed_nodes, verification_report)
+    if certificates:
+        lines.extend(["", "## 求解证书与最优性", "", *certificates])
     lines.extend(["", "## 必要计算结果", ""])
     if model.get("subproblems"):
         lines.append("参数与约束见审核后的 ModelIR。各项输出按执行清单中的求解器及节点登记。")
-        lines.extend(_milp_certificate_lines(model, registered, executed_nodes, verification_report))
+        cutting_nodes = set()
+        for item in registered:
+            value = item.get("value")
+            node = item.get("source_node")
+            if (isinstance(value, dict) and value.get("kind") == "cuboid_cut_sequence"
+                    and node in executed_nodes and node not in cutting_nodes):
+                cutting_nodes.add(node)
+                lines.extend(cutting_explanation(item))
     else:
         lines.extend(_calculation_context_lines(result_registry, parameter_registry))
     for result in result_registry.get("verified_results", []):
@@ -521,4 +559,5 @@ def render_verified_guidance(
         "\n".join(lines) + "\n",
         problem_spec=problem_spec,
         model=model,
+        origin=origin,
     )

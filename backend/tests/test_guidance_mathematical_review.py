@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from app.guidance.contracts import ProblemSpec, VerificationReport
+from app.guidance.contracts import VerificationReport
 from source_preflight_fixtures import write_source_preflight
 from app.guidance.model_review_contracts import ModelIRReview, ModelReviewSubmission
 from app.guidance.stages import ModelReviewStage
 from app.guidance.verification_stage import ResultVerificationStage
-from test_guidance_mathematical_adequacy import _execute_case
+from test_guidance_mathematical_adequacy import _inventory_case
 
 
 def _review_payload(model) -> dict:
@@ -54,15 +54,36 @@ class CorrespondenceReviewer:
         return ModelIRReview.model_validate(payload)
 
 
-def _review_case(root: Path, alter=None) -> VerificationReport:
-    _execute_case(root, "original")
+def _review_case(root: Path, alter=None, *, include_tables=True) -> VerificationReport:
+    from docx import Document
+    from app.artifacts.evidence_profile import build_evidence_profile
     from app.artifacts.input_catalog import build_input_catalog
 
-    source = root / "question.txt"
-    text = "Conserve stock from five initial items. Purchases arrive one period later and require a paid setup activity."
-    source.write_text(text, encoding="utf-8")
-    build_input_catalog(source, work_dir=root, extracted_text=text)
-    write_source_preflight(root, ProblemSpec.model_validate_json((root / "problem_spec.json").read_text(encoding="utf-8")))
+    spec, model = _inventory_case("original")
+    # Use fixed source rows, independent of the model. The former test compiled
+    # the inventory directly with no static evidence for its ten parameters.
+    source = root / "question.docx"
+    document = Document()
+    for index, fact in enumerate(spec.locked_facts, 1):
+        document.add_paragraph(fact.statement)
+        fact.source_refs = [f"{source.name}#paragraph-{index}"]
+    tables = (
+        [["period", "demand", "loss", "maintenance", "initial_stock"],
+         ["p0", 2, 1, 0, 5], ["p1", 4, 0, 1, ""], ["p2", 3, 1, 0, ""]],
+        [["parameter", "value"], ["tier_one_cost", 2], ["tier_two_cost", 5], ["setup_cost", 1],
+         ["holding_cost", 0.5], ["tier_capacity", 2], ["setup_capacity", 20]],
+    )
+    for rows in tables if include_tables else ():
+        table = document.add_table(rows=0, cols=len(rows[0]))
+        for values in rows:
+            for cell, value in zip(table.add_row().cells, values, strict=True):
+                cell.text = str(value)
+    document.save(source)
+    build_input_catalog(source, work_dir=root, extracted_text="")
+    build_evidence_profile(root)
+    write_source_preflight(root, spec)
+    serialized = model.model_dump_json(indent=2).replace("input_catalog.json#table-", "question.docx#table-")
+    (root / "model_ir.json").write_text(serialized, encoding="utf-8")
     submission = root / "model_review_submission.json"
     submission.write_text(
         ModelReviewSubmission(model_ir_ref="model_ir.json").model_dump_json(), encoding="utf-8",
@@ -74,14 +95,14 @@ def _review_case(root: Path, alter=None) -> VerificationReport:
     from app.guidance.model_ir_compiler import ModelIRCompiler
     from app.guidance.operator_catalog import build_default_operator_registry
     from app.guidance.operator_execution import OperatorGraphExecutor
-    from app.guidance.model_ir import ModelIR
+    from app.guidance.stages import CalculationStage
 
     registry = build_default_operator_registry()
-    model = ModelIR.model_validate_json((root / "model_ir.json").read_text(encoding="utf-8"))
-    compilation = ModelIRCompiler(registry=registry).compile_to_file(model, output_path=root / "execution_plan.json")
-    OperatorGraphExecutor(registry=registry).execute(
-        execution_plan=compilation.execution_plan, model_ir=model, work_dir=root,
-    )
+    stage = CalculationStage(compiler=ModelIRCompiler(registry=registry), executor=OperatorGraphExecutor(registry=registry))
+    asyncio.run(stage.run(
+        task_id="mathematical-review", task={}, input_path=root / "approved_model_ir.json",
+        output_path=root / "execution_manifest.json",
+    ))
     return _verify(root)
 
 
@@ -131,6 +152,14 @@ def test_missing_correspondence_is_unassessed_even_with_review_binding(tmp_path:
     report = _review_case(tmp_path, lambda data: data["subproblem_reviews"][0]["mathematical_checks"].pop())
     assert report.model_adequate.mathematical_review.status == "not_assessed"
     assert report.status == "partial"
+
+
+def test_approved_inventory_without_its_source_tables_cannot_publish(tmp_path):
+    report = _review_case(tmp_path, include_tables=False)
+    assert report.status == "blocked"
+    compilation = json.loads((tmp_path / "compilation_result.json").read_bytes())
+    assert "indexed_parameter_evidence_mismatch" in {d["code"] for d in compilation["diagnostics"]}
+    assert not json.loads((tmp_path / "result_registry.json").read_bytes())["verified_results"]
 
 
 def test_missing_source_snapshot_is_not_silently_rebuilt_during_verification(tmp_path: Path) -> None:

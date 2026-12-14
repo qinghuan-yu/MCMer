@@ -147,7 +147,7 @@ class WriterAgent(Agent):
 
         response_content = ""
         tool_only_turns = 0
-        force_plaintext_response = False
+        force_plaintext_response = self.scholar is None
         for _ in range(self.max_chat_turns):
             response = await self.model.chat(
                 history=self.chat_history,
@@ -159,6 +159,8 @@ class WriterAgent(Agent):
             message = response.choices[0].message
 
             if hasattr(message, "tool_calls") and message.tool_calls:
+                if force_plaintext_response:
+                    raise ValueError("本轮文字编辑不允许调用外部工具。")
                 tool_only_turns += 1
                 logger.info("检测到工具调用")
                 await self.append_chat_history(message.model_dump())
@@ -219,14 +221,7 @@ class WriterAgent(Agent):
         if not response_content:
             raise RuntimeError(f"{sub_title or '写作任务'} 返回空内容")
 
-        await redis_manager.publish_message(
-            self.task_id,
-            WriterMessage(
-                type="section_complete",
-                content=response_content or "",
-                section=sub_title,
-            ),
-        )
+        # A model draft is private until the workflow's document checks pass.
         self.chat_history.append({"role": "assistant", "content": response_content})
         logger.info(f"{self.__class__.__name__}:完成:执行对话")
         return WriterResponse(response_content=response_content, footnotes=footnotes)

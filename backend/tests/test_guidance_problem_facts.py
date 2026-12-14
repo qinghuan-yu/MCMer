@@ -767,7 +767,7 @@ def test_modeler_slices_structured_facts_by_target_subproblem(tmp_path: Path) ->
         model_families=["regression"],
         variables=[{
             "id": "result", "role": "derived", "symbol": "r",
-            "unit": "manipulator/unit", "shape": [],
+            "unit": "unspecified", "shape": [],
         }],
         operators=[{
             "node_id": "estimate", "operator_id": "data.scalar_constant",

@@ -62,18 +62,25 @@ class GuidancePipeline:
     async def run(self, task_id: str, task: dict) -> AsyncGenerator[dict, None]:
         root = Path(str(task["work_dir"]))
         root.mkdir(parents=True, exist_ok=True)
+        from app.guidance.provenance import read_example
+        example = read_example(root) if task.get("offline_example") else {}
+        guided = task.get("modeling_mode") == "guided"
+        review_message = "正在对照确认条件核对模型" if guided else "正在独立审核模型"
+        if example:
+            review_message = ("正在回放原模型的审核记录" if example["example_mode"] == "recorded_actions"
+                              else "正在读取离线示例的模拟审核记录")
 
-        yield _progress(task_id, "decomposition", 0.10, "正在拆解题目与数据")
+        yield _progress(task_id, "decomposition", 0.10, "正在读取确认条件" if guided else "正在读取离线示例的拆题记录" if example else "正在拆解题目与数据")
         problem_path = await self._run_stage(
             "decomposition", task_id, task, None, root / "problem_spec.json"
         )
 
-        yield _progress(task_id, "source", 0.18, "正在独立核对来源解释与题意")
+        yield _progress(task_id, "source", 0.18, "正在核对原件和数据" if guided else "正在核对示例原件与来源引用" if example else "正在独立核对来源解释与题意")
         problem_path = await self._run_stage(
             "source", task_id, task, problem_path, root / "problem_spec.json"
         )
 
-        yield _progress(task_id, "modeling", 0.25, "正在生成建模方案")
+        yield _progress(task_id, "modeling", 0.25, "正在建立确认模型" if guided else "正在执行离线建模动作" if example else "正在生成建模方案")
         try:
             model_path = await self._run_stage(
                 "modeling", task_id, task, problem_path, root / "model_ir.json"
@@ -98,7 +105,7 @@ class GuidancePipeline:
                 yield payload
             return
 
-        yield _progress(task_id, "model_review", 0.40, "正在独立审核模型")
+        yield _progress(task_id, "model_review", 0.40, review_message)
         review_submission_path = _write_review_submission(root, model_path)
         approved_path = await self._run_stage(
             "model_review",

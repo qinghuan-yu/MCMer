@@ -1,0 +1,1654 @@
+[
+  {
+    "agent": "GuidanceDecomposerStructure",
+    "submission": {
+      "schema_version": "1.0",
+      "task_summary": "对 NIST StRD Norris 臭氧监测仪校准数据，使用全部 36 对观测按普通最小二乘法拟合带截距直线 y = B0 + B1 × x + e，并交付一份包含截距 B0 与斜率 B1 估计值且至少保留八位小数的结果。",
+      "subproblems": [
+        {
+          "id": "sp1_ols_intercept_slope",
+          "depends_on_subproblem_ids": [],
+          "request_quote": "使用全部观测，按普通最小二乘法拟合带截距的直线 y = B0 + B1 × x + e。以一份结果给出截距 B0 和斜率 B1 的估计值，至少保留八位小数。只描述这组观测。",
+          "title": "Norris 数据带截距 OLS 拟合与系数估计",
+          "objective": "使用 Norris.csv 中全部观测估计带截距线性模型 y = B0 + B1 × x + e 的截距 B0 与斜率 B1。",
+          "description": "读取上传的 Norris.csv，将第二列 x 作为自变量、第一列 y 作为响应变量，按普通最小二乘法拟合一条带截距直线，并在一份结果中报告 B0 和 B1 的估计值，至少保留八位小数。",
+          "brief_description": "对 Norris 观测做带截距 OLS 并输出 B0、B1。",
+          "goals": [
+            "读取 Norris.csv，识别列名 y 与 x，并整理全部有效观测对。",
+            "建立带截距线性回归模型 y = B0 + B1 × x + e。",
+            "按普通最小二乘法估计截距 B0 和斜率 B1。",
+            "验算 OLS 计算与数据使用范围，确认使用了全部观测且模型含截距。",
+            "以一份结果给出 B0 与 B1 的估计值，数值至少保留八位小数，并说明该结果只描述所给这组观测。"
+          ],
+          "inputs": [
+            "data/Norris.csv 中的 36 对观测",
+            "第一列 y 为响应变量",
+            "第二列 x 为自变量",
+            "CSV 第一行为列名"
+          ],
+          "outputs": [
+            "一份 OLS 拟合结果：带截距直线 y = B0 + B1 × x + e 的 B0 与 B1 估计值",
+            "截距 B0 的估计值，至少保留八位小数",
+            "斜率 B1 的估计值，至少保留八位小数",
+            "关于估计结果仅描述这组观测的说明"
+          ],
+          "constraints": [
+            "必须使用全部 36 对观测",
+            "模型必须包含截距项 B0",
+            "必须使用普通最小二乘法估计参数",
+            "B0 与 B1 的估计值至少保留八位小数",
+            "输出结果只描述所给这组 Norris 观测，不作外推或推广"
+          ],
+          "assumptions": [
+            "CSV 第一行为列名，第一列名为 y，第二列名为 x",
+            "题面所述 36 对观测均作为有效成对数据进行拟合，不人为剔除观测"
+          ],
+          "candidate_directions": [
+            "使用一元线性回归 OLS 闭式解计算斜率与截距",
+            "构建设计矩阵并使用正规方程求解 OLS 系数",
+            "使用数值线性回归工具拟合并用残差平方和一阶条件验算"
+          ],
+          "problem_type": "线性回归参数估计 / 普通最小二乘"
+        }
+      ],
+      "data_sources": [
+        {
+          "id": "ds_norris_csv",
+          "description": "上传的 Norris.csv 数据文件，包含响应变量 y 和自变量 x 的成对观测，第一行为列名。",
+          "source_ref": "data/Norris.csv"
+        }
+      ],
+      "source_requirements": [
+        {
+          "reference": "data/Norris.csv",
+          "status": "available",
+          "matched_files": [
+            "data/Norris.csv"
+          ],
+          "note": "题目所需 Norris 观测数据已作为上传 CSV 文件提供。"
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceDecomposerFacts",
+    "submission": {
+      "locked_facts": [
+        {
+          "fact_id": "fact_norris_dataset_file",
+          "statement": "附件为 Norris.csv；数据集级事实：原始单元格完整保存在正式 InputCatalog/EvidenceProfile 中，content_omitted=true，不在事实草稿中逐行展开。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "data/Norris.csv"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "dataset.Norris.file",
+          "value": "Norris.csv",
+          "unit": "file"
+        },
+        {
+          "fact_id": "fact_norris_context",
+          "statement": "题目将数据描述为 NIST StRD Norris 数据集，用于臭氧监测仪校准。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-1"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "dataset.Norris.context",
+          "value": "NIST StRD Norris; ozone monitor calibration",
+          "unit": ""
+        },
+        {
+          "fact_id": "fact_norris_row_count",
+          "statement": "Norris.csv 包含 36 对观测。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "data/Norris.csv"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "dataset.Norris.observation_pair_count",
+          "value": 36,
+          "unit": "pairs"
+        },
+        {
+          "fact_id": "fact_norris_header",
+          "statement": "Norris.csv 第一行为列名。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "data/Norris.csv"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "dataset.Norris.first_row_is_header",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_norris_columns",
+          "statement": "Norris.csv 第一列为 y，第二列为 x。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "data/Norris.csv"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "dataset.Norris.column_order",
+          "value": "y,x",
+          "unit": "columns"
+        },
+        {
+          "fact_id": "fact_norris_response",
+          "statement": "第一列 y 为响应变量。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "data/Norris.csv"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "dataset.Norris.response_column",
+          "value": "y",
+          "unit": "column"
+        },
+        {
+          "fact_id": "fact_norris_predictor",
+          "statement": "第二列 x 为自变量。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "data/Norris.csv"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "dataset.Norris.predictor_column",
+          "value": "x",
+          "unit": "column"
+        },
+        {
+          "fact_id": "fact_model_formula",
+          "statement": "拟合模型为带截距直线 y = B0 + B1 × x + e，其中 B0 为截距、B1 为斜率、e 为误差项。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "model.formula.with_intercept",
+          "value": "y = B0 + B1*x + e",
+          "unit": "equation"
+        },
+        {
+          "fact_id": "fact_model_includes_intercept",
+          "statement": "模型必须包含截距项 B0。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "model.includes_intercept",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_estimation_ols",
+          "statement": "必须使用普通最小二乘法（OLS）估计参数。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "estimation.method",
+          "value": "OLS",
+          "unit": ""
+        },
+        {
+          "fact_id": "fact_use_all_observations",
+          "statement": "必须使用全部 36 对观测进行拟合，不人为剔除观测。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "inputs/question/question.txt#paragraph-3",
+            "data/Norris.csv"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "constraint.use_all_observations",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_output_single_result_parameters",
+          "statement": "以一份结果给出截距 B0 和斜率 B1 的估计值。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "output.parameters",
+          "value": "B0,B1",
+          "unit": "parameters"
+        },
+        {
+          "fact_id": "fact_output_decimal_places",
+          "statement": "B0 和 B1 的估计值至少保留八位小数。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "output.decimal_places_minimum",
+          "value": 8,
+          "unit": "decimal places"
+        },
+        {
+          "fact_id": "fact_scope_only_observations",
+          "statement": "估计结果只描述所给这组 Norris 观测，不作外推或推广。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1_ols_intercept_slope"
+          ],
+          "semantic_key": "constraint.scope",
+          "value": "only provided observations",
+          "unit": ""
+        }
+      ],
+      "uncertainties": []
+    }
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {
+          "schema": "architecture"
+        }
+      ],
+      [
+        "inspect_operators",
+        {
+          "operator_ids": [
+            "data.read_excel_table",
+            "artifact.extract_vector",
+            "regression.basis_least_squares",
+            "diagnostics.leave_one_out",
+            "plot.xy_evidence",
+            "data.inspect_file"
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "architecture": {
+            "model_id": "norris_ols_intercept_slope_model",
+            "subproblems": [
+              {
+                "execution_status": "solvable",
+                "execution_components": [
+                  "operator_graph"
+                ],
+                "subproblem_id": "sp1_ols_intercept_slope",
+                "objective": "在带截距线性模型 y = B0 + B1*x + e 下，用 Norris.csv 全部 36 对成对观测最小化残差平方和，得到普通最小二乘估计 B0_hat（截距）与 B1_hat（斜率）。结果仅描述这组观测，不作外推或推广。",
+                "variables": [
+                  {
+                    "id": "x_obs",
+                    "role": "observed",
+                    "symbol": "x",
+                    "unit": "unspecified",
+                    "shape": [
+                      "n_obs"
+                    ]
+                  },
+                  {
+                    "id": "y_obs",
+                    "role": "observed",
+                    "symbol": "y",
+                    "unit": "unspecified",
+                    "shape": [
+                      "n_obs"
+                    ]
+                  },
+                  {
+                    "id": "B0_hat",
+                    "role": "unknown_parameter",
+                    "symbol": "B0",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "B1_hat",
+                    "role": "unknown_parameter",
+                    "symbol": "B1",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "y_fit",
+                    "role": "derived",
+                    "symbol": "yhat",
+                    "unit": "unspecified",
+                    "shape": [
+                      "n_obs"
+                    ]
+                  }
+                ],
+                "data": [
+                  {
+                    "id": "ds_norris_obs",
+                    "source_ref": "data/Norris.csv",
+                    "fields": {
+                      "y": "unspecified",
+                      "x": "unspecified"
+                    }
+                  }
+                ],
+                "operators": [
+                  {
+                    "node_id": "n_inspect_csv",
+                    "operator_id": "data.inspect_file",
+                    "inputs": {
+                      "source": "data/Norris.csv"
+                    },
+                    "outputs": [
+                      "csv_inspection"
+                    ],
+                    "parameters": {
+                      "preview_rows": 8,
+                      "preview_columns": 4
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_dataset_file",
+                      "fact_norris_context"
+                    ]
+                  },
+                  {
+                    "node_id": "n_read_csv",
+                    "operator_id": "data.read_excel_table",
+                    "inputs": {
+                      "source": "data/Norris.csv"
+                    },
+                    "outputs": [
+                      "norris_table"
+                    ],
+                    "parameters": {
+                      "header_row": 0,
+                      "trim_trailing_empty_rows": true
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_dataset_file",
+                      "fact_norris_header",
+                      "fact_norris_columns",
+                      "fact_norris_row_count",
+                      "fact_use_all_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "n_extract_x",
+                    "operator_id": "artifact.extract_vector",
+                    "inputs": {
+                      "artifact": "norris_table"
+                    },
+                    "outputs": [
+                      "x_vector"
+                    ],
+                    "parameters": {
+                      "path": "x"
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_predictor"
+                    ]
+                  },
+                  {
+                    "node_id": "n_extract_y",
+                    "operator_id": "artifact.extract_vector",
+                    "inputs": {
+                      "artifact": "norris_table"
+                    },
+                    "outputs": [
+                      "y_vector"
+                    ],
+                    "parameters": {
+                      "path": "y"
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_response"
+                    ]
+                  },
+                  {
+                    "node_id": "n_ols_intercept_slope",
+                    "operator_id": "regression.basis_least_squares",
+                    "inputs": {
+                      "x": "x_vector",
+                      "y": "y_vector"
+                    },
+                    "outputs": [
+                      "ols_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        },
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_model_formula",
+                      "fact_model_includes_intercept",
+                      "fact_estimation_ols",
+                      "fact_output_single_result_parameters",
+                      "fact_output_decimal_places",
+                      "fact_scope_only_observations",
+                      "fact_use_all_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "n_ols_intercept_only",
+                    "operator_id": "regression.basis_least_squares",
+                    "inputs": {
+                      "x": "x_vector",
+                      "y": "y_vector"
+                    },
+                    "outputs": [
+                      "intercept_only_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_estimation_ols"
+                    ]
+                  },
+                  {
+                    "node_id": "n_ols_zero_intercept",
+                    "operator_id": "regression.basis_least_squares",
+                    "inputs": {
+                      "x": "x_vector",
+                      "y": "y_vector"
+                    },
+                    "outputs": [
+                      "zero_intercept_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_model_formula",
+                      "fact_estimation_ols"
+                    ]
+                  },
+                  {
+                    "node_id": "n_loo_check",
+                    "operator_id": "diagnostics.leave_one_out",
+                    "inputs": {
+                      "x": "x_vector",
+                      "y": "y_vector"
+                    },
+                    "outputs": [
+                      "loo_diagnostic"
+                    ],
+                    "parameters": {
+                      "zero_intercept": false
+                    },
+                    "source_fact_ids": [
+                      "fact_use_all_observations",
+                      "fact_estimation_ols"
+                    ]
+                  }
+                ],
+                "assumptions": [
+                  {
+                    "id": "as_header_and_column_order",
+                    "statement": "Norris.csv 第一行为列名，第一列名为 y（响应）、第二列为 x（自变量）；读取时 header_row=0，不做列名猜测或列序重排。",
+                    "basis": "standard_modeling_convention",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-2",
+                      "data/Norris.csv"
+                    ],
+                    "affected_model_elements": [
+                      "n_read_csv.parameters.header_row",
+                      "n_extract_x.parameters.path",
+                      "n_extract_y.parameters.path"
+                    ],
+                    "alternative_scenarios": [
+                      "若首行不是列名，则 header_row 置空并跳过首行读取"
+                    ],
+                    "sensitivity_checks": [
+                      "对比 header_row=0 与无表头读取得到的成对观测数是否仍为 36"
+                    ]
+                  },
+                  {
+                    "id": "as_all_pairs_valid",
+                    "statement": "题面所述 36 对观测全部视为有效成对数据，不剔除、不插补、不加权。",
+                    "basis": "problem_ambiguity",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-2",
+                      "inputs/question/question.txt#paragraph-3",
+                      "data/Norris.csv"
+                    ],
+                    "affected_model_elements": [
+                      "n_read_csv",
+                      "n_ols_intercept_slope"
+                    ],
+                    "alternative_scenarios": [
+                      "若存在缺失或无效单元格，则成对删除后重新估计并报告有效样本量"
+                    ],
+                    "sensitivity_checks": [
+                      "diagnostics.leave_one_out 逐点复核 B0、B1 的稳定性",
+                      "核对读取到的行数与 fact_norris_row_count=36 是否一致"
+                    ]
+                  },
+                  {
+                    "id": "as_ols_equal_weight",
+                    "statement": "按题意采用普通最小二乘：误差项等权、同方差、模型仅含常数与 x 两个基函数，不使用加权、正则化或稳健损失。",
+                    "basis": "standard_modeling_convention",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-3"
+                    ],
+                    "affected_model_elements": [
+                      "n_ols_intercept_slope.parameters.basis"
+                    ],
+                    "alternative_scenarios": [
+                      "改用过原点模型 basis=[identity] 作对照",
+                      "改用仅截距均值模型 basis=[constant] 作基线"
+                    ],
+                    "sensitivity_checks": [
+                      "比较三种基函数组合的残差平方和并确认含截距路线最优"
+                    ]
+                  }
+                ],
+                "candidate_models": [
+                  {
+                    "id": "cm_baseline_intercept_only",
+                    "role": "baseline",
+                    "operator_node_ids": [
+                      "n_ols_intercept_only",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y"
+                    ],
+                    "selection_metric": "残差平方和 RSS（仅截距均值模型）",
+                    "applicability_boundary": "仅作为对照基线，说明引入 x 后 RSS 的下降幅度；不作为最终报告结果。"
+                  },
+                  {
+                    "id": "cm_recommended_ols_intercept_slope",
+                    "role": "recommended",
+                    "operator_node_ids": [
+                      "n_ols_intercept_slope",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y",
+                      "n_inspect_csv",
+                      "n_loo_check"
+                    ],
+                    "selection_metric": "最小残差平方和 RSS，设计矩阵 [1, x] 满秩的闭式 OLS 解",
+                    "applicability_boundary": "仅适用于所提供的 36 对 Norris 观测；不外推到其他量程或监测仪校准场景。"
+                  },
+                  {
+                    "id": "cm_alternative_zero_intercept",
+                    "role": "alternative",
+                    "operator_node_ids": [
+                      "n_ols_zero_intercept",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y"
+                    ],
+                    "selection_metric": "残差平方和 RSS（过原点模型）与含截距模型 RSS 之差",
+                    "applicability_boundary": "仅在物理上强制 y 过原点时成立；与题面要求含截距 B0 不符，只用于说明截距必要性。"
+                  }
+                ],
+                "validation": {
+                  "model_families": [
+                    "regression"
+                  ],
+                  "identifiability_checks": [
+                    "x 在 36 个观测中非常数，设计矩阵 [1, x] 满秩，B0 与 B1 可唯一识别",
+                    "读取后 x 与 y 向量长度相等且等于 36，保证成对拟合"
+                  ],
+                  "evidence_checks": [
+                    "data.inspect_file 的 SHA256 与 EvidenceProfile upload.file.1 记录的 2600bb42... 一致",
+                    "data.read_excel_table 返回列名 y、x 且数据行数为 36，与 fact_norris_row_count 一致",
+                    "regression.basis_least_squares 的 fit 诊断报告 full rank 且 named_coefficients 同时含 intercept 与 slope"
+                  ],
+                  "robustness_checks": [
+                    "diagnostics.leave_one_out 逐点复核：删除单点后 B1 符号与量级不变，说明系数不由单点驱动",
+                    "比较仅截距、含截距、过原点三种模型的 RSS，确认含截距路线拟合最优且截距不可省略",
+                    "最终 B0、B1 以至少八位小数报告，仅描述这组观测"
+                  ]
+                },
+                "final_answers": [
+                  {
+                    "id": "fa_intercept_B0",
+                    "item": "带截距 OLS 的截距估计值 B0（至少八位小数）",
+                    "value_ref": "ols_fit.named_coefficients.intercept",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "n_ols_intercept_slope",
+                      "upload.file.1"
+                    ]
+                  },
+                  {
+                    "id": "fa_slope_B1",
+                    "item": "带截距 OLS 的斜率估计值 B1（至少八位小数）",
+                    "value_ref": "ols_fit.named_coefficients.slope",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "n_ols_intercept_slope",
+                      "upload.file.1"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "architecture": {
+            "model_id": "norris_ols_intercept_slope_model",
+            "subproblems": [
+              {
+                "assumptions": [
+                  {
+                    "affected_model_elements": [
+                      "n_read_csv.parameters.header_row",
+                      "n_extract_x.parameters.path",
+                      "n_extract_y.parameters.path"
+                    ],
+                    "alternative_scenarios": [
+                      "若首行不是列名，则 header_row 置空并跳过首行读取"
+                    ],
+                    "basis": "standard_modeling_convention",
+                    "id": "as_header_and_column_order",
+                    "sensitivity_checks": [
+                      "对比 header_row=0 与无表头读取得到的成对观测数是否仍为 36"
+                    ],
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-2",
+                      "data/Norris.csv"
+                    ],
+                    "statement": "Norris.csv 第一行为列名，第一列名为 y（响应）、第二列为 x（自变量）；读取时 header_row=0，不做列名猜测或列序重排。"
+                  },
+                  {
+                    "affected_model_elements": [
+                      "n_read_csv",
+                      "n_ols_intercept_slope"
+                    ],
+                    "alternative_scenarios": [
+                      "若存在缺失或无效单元格，则成对删除后重新估计并报告有效样本量"
+                    ],
+                    "basis": "standard_modeling_convention",
+                    "id": "as_all_pairs_valid",
+                    "sensitivity_checks": [
+                      "diagnostics.leave_one_out 逐点复核 B0、B1 的稳定性",
+                      "核对读取到的行数与 fact_norris_row_count=36 是否一致"
+                    ],
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-2",
+                      "inputs/question/question.txt#paragraph-3",
+                      "data/Norris.csv"
+                    ],
+                    "statement": "题面所述 36 对观测全部视为有效成对数据，不剔除、不插补、不加权。"
+                  },
+                  {
+                    "affected_model_elements": [
+                      "n_ols_intercept_slope.parameters.basis"
+                    ],
+                    "alternative_scenarios": [
+                      "改用过原点模型 basis=[identity] 作对照",
+                      "改用仅截距的均值模型 basis=[constant] 作基线"
+                    ],
+                    "basis": "standard_modeling_convention",
+                    "id": "as_ols_equal_weight",
+                    "sensitivity_checks": [
+                      "比较三种基函数组合的残差平方和并确认含截距路线最优"
+                    ],
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-3"
+                    ],
+                    "statement": "按题意采用普通最小二乘：误差项等权、同方差、模型仅含常数与 x 两个基函数，不使用加权、正则化或稳健损失。"
+                  }
+                ],
+                "candidate_models": [
+                  {
+                    "applicability_boundary": "仅作为对照基线，说明引入 x 后 RSS 的下降幅度；不作为最终报告结果。",
+                    "id": "cm_baseline_intercept_only",
+                    "operator_node_ids": [
+                      "n_ols_intercept_only",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y"
+                    ],
+                    "role": "baseline",
+                    "selection_metric": "残差平方和 RSS（仅截距均值模型）"
+                  },
+                  {
+                    "applicability_boundary": "仅适用于所提供的 36 对 Norris 观测；不外推到其他量程或监测仪校准场景。",
+                    "id": "cm_recommended_ols_intercept_slope",
+                    "operator_node_ids": [
+                      "n_ols_intercept_slope",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y",
+                      "n_inspect_csv",
+                      "n_loo_check"
+                    ],
+                    "role": "recommended",
+                    "selection_metric": "最小残差平方和 RSS，设计矩阵 [1, x] 满秩的闭式 OLS 解"
+                  },
+                  {
+                    "applicability_boundary": "仅在物理上强制 y 过原点时成立；与题面要求含截距 B0 不符，只用于说明截距必要性。",
+                    "id": "cm_alternative_zero_intercept",
+                    "operator_node_ids": [
+                      "n_ols_zero_intercept",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y"
+                    ],
+                    "role": "alternative",
+                    "selection_metric": "残差平方和 RSS（过原点模型）与含截距模型 RSS 之差"
+                  }
+                ],
+                "data": [
+                  {
+                    "fields": {
+                      "x": "unspecified",
+                      "y": "unspecified"
+                    },
+                    "id": "ds_norris_obs",
+                    "source_ref": "data/Norris.csv"
+                  }
+                ],
+                "execution_components": [
+                  "operator_graph"
+                ],
+                "execution_status": "solvable",
+                "final_answers": [
+                  {
+                    "evidence_ids": [
+                      "n_ols_intercept_slope",
+                      "upload.file.1"
+                    ],
+                    "id": "fa_intercept_B0",
+                    "item": "带截距 OLS 的截距估计值 B0（至少八位小数）",
+                    "status": "evidence_verified",
+                    "value_ref": "ols_fit.named_coefficients.intercept"
+                  },
+                  {
+                    "evidence_ids": [
+                      "n_ols_intercept_slope",
+                      "upload.file.1"
+                    ],
+                    "id": "fa_slope_B1",
+                    "item": "带截距 OLS 的斜率估计值 B1（至少八位小数）",
+                    "status": "evidence_verified",
+                    "value_ref": "ols_fit.named_coefficients.slope"
+                  }
+                ],
+                "objective": "在带截距线性模型 y = B0 + B1*x + e 下，用 Norris.csv 全部 36 对成对观测最小化残差平方和，得到普通最小二乘估计 B0_hat（截距）与 B1_hat（斜率）。结果仅描述这组观测，不作外推或推广。",
+                "operators": [
+                  {
+                    "inputs": {
+                      "source": "data/Norris.csv"
+                    },
+                    "node_id": "n_inspect_csv",
+                    "operator_id": "data.inspect_file",
+                    "outputs": [
+                      "csv_inspection"
+                    ],
+                    "parameters": {
+                      "preview_columns": 4,
+                      "preview_rows": 8
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_dataset_file",
+                      "fact_norris_context"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "source": "data/Norris.csv"
+                    },
+                    "node_id": "n_read_csv",
+                    "operator_id": "data.read_excel_table",
+                    "outputs": [
+                      "norris_table"
+                    ],
+                    "parameters": {
+                      "header_row": 0,
+                      "trim_trailing_empty_rows": true
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_dataset_file",
+                      "fact_norris_header",
+                      "fact_norris_columns",
+                      "fact_norris_row_count",
+                      "fact_use_all_observations"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "artifact": "norris_table"
+                    },
+                    "node_id": "n_extract_x",
+                    "operator_id": "artifact.extract_vector",
+                    "outputs": [
+                      "x_vector"
+                    ],
+                    "parameters": {
+                      "path": "x"
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_predictor"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "artifact": "norris_table"
+                    },
+                    "node_id": "n_extract_y",
+                    "operator_id": "artifact.extract_vector",
+                    "outputs": [
+                      "y_vector"
+                    ],
+                    "parameters": {
+                      "path": "y"
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_response"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "x": "x_vector",
+                      "y": "y_vector"
+                    },
+                    "node_id": "n_ols_intercept_slope",
+                    "operator_id": "regression.basis_least_squares",
+                    "outputs": [
+                      "ols_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        },
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_model_formula",
+                      "fact_model_includes_intercept",
+                      "fact_estimation_ols",
+                      "fact_output_single_result_parameters",
+                      "fact_output_decimal_places",
+                      "fact_scope_only_observations",
+                      "fact_use_all_observations"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "x": "x_vector",
+                      "y": "y_vector"
+                    },
+                    "node_id": "n_ols_intercept_only",
+                    "operator_id": "regression.basis_least_squares",
+                    "outputs": [
+                      "intercept_only_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_estimation_ols"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "x": "x_vector",
+                      "y": "y_vector"
+                    },
+                    "node_id": "n_ols_zero_intercept",
+                    "operator_id": "regression.basis_least_squares",
+                    "outputs": [
+                      "zero_intercept_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_model_formula",
+                      "fact_estimation_ols"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "x": "x_vector",
+                      "y": "y_vector"
+                    },
+                    "node_id": "n_loo_check",
+                    "operator_id": "diagnostics.leave_one_out",
+                    "outputs": [
+                      "loo_diagnostic"
+                    ],
+                    "parameters": {
+                      "zero_intercept": false
+                    },
+                    "source_fact_ids": [
+                      "fact_use_all_observations",
+                      "fact_estimation_ols"
+                    ]
+                  }
+                ],
+                "subproblem_id": "sp1_ols_intercept_slope",
+                "validation": {
+                  "evidence_checks": [
+                    "data.inspect_file 的 SHA256 与 EvidenceProfile upload.file.1 记录的 2600bb42... 一致",
+                    "data.read_excel_table 返回列名 y、x 且数据行数为 36，与 fact_norris_row_count 一致",
+                    "regression.basis_least_squares 的 fit 诊断报告满秩且 named_coefficients 同时含 intercept 与 slope"
+                  ],
+                  "identifiability_checks": [
+                    "x 在 36 个观测中非常数，设计矩阵 [1, x] 满秩，B0 与 B1 可唯一识别",
+                    "读取后 x 与 y 向量长度相等且等于 36，保证成对拟合"
+                  ],
+                  "model_families": [
+                    "regression"
+                  ],
+                  "robustness_checks": [
+                    "diagnostics.leave_one_out 逐点复核：删除单点后 B1 符号与量级不变，说明系数不由单点驱动",
+                    "比较仅截距、含截距、过原点三种模型的 RSS，确认含截距路线拟合最优且截距不可省略",
+                    "最终 B0、B1 以至少八位小数报告，仅描述这组观测"
+                  ]
+                },
+                "variables": [
+                  {
+                    "id": "x_obs",
+                    "role": "observed",
+                    "shape": [
+                      "n_obs"
+                    ],
+                    "symbol": "x",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "y_obs",
+                    "role": "observed",
+                    "shape": [
+                      "n_obs"
+                    ],
+                    "symbol": "y",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "B0_hat",
+                    "role": "unknown_parameter",
+                    "symbol": "B0",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "B1_hat",
+                    "role": "unknown_parameter",
+                    "symbol": "B1",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "y_fit",
+                    "role": "derived",
+                    "shape": [
+                      "n_obs"
+                    ],
+                    "symbol": "yhat",
+                    "unit": "unspecified"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "architecture": {
+            "model_id": "norris_ols_intercept_slope_model",
+            "subproblems": [
+              {
+                "assumptions": [
+                  {
+                    "affected_model_elements": [
+                      "n_read_csv.parameters.header_row",
+                      "n_extract_x.parameters.path",
+                      "n_extract_y.parameters.path"
+                    ],
+                    "alternative_scenarios": [
+                      "若首行不是列名，则 header_row 置空并跳过首行读取"
+                    ],
+                    "basis": "standard_modeling_convention",
+                    "id": "as_header_and_column_order",
+                    "sensitivity_checks": [
+                      "对比 header_row=0 与无表头读取得到的成对观测数是否仍为 36"
+                    ],
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-2",
+                      "data/Norris.csv"
+                    ],
+                    "statement": "Norris.csv 第一行为列名，第一列名为 y（响应）、第二列为 x（自变量）；读取时 header_row=0，不做列名猜测或列序重排。"
+                  },
+                  {
+                    "affected_model_elements": [
+                      "n_read_csv",
+                      "n_ols_intercept_slope"
+                    ],
+                    "alternative_scenarios": [
+                      "若存在缺失或无效单元格，则成对删除后重新估计并报告有效样本量"
+                    ],
+                    "basis": "standard_modeling_convention",
+                    "id": "as_all_pairs_valid",
+                    "sensitivity_checks": [
+                      "diagnostics.leave_one_out 逐点复核 B0、B1 的稳定性",
+                      "核对读取到的行数与 fact_norris_row_count=36 是否一致"
+                    ],
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-2",
+                      "inputs/question/question.txt#paragraph-3",
+                      "data/Norris.csv"
+                    ],
+                    "statement": "题面所述 36 对观测全部视为有效成对数据，不剔除、不插补、不加权。"
+                  },
+                  {
+                    "affected_model_elements": [
+                      "n_ols_intercept_slope.parameters.basis"
+                    ],
+                    "alternative_scenarios": [
+                      "改用过原点模型 basis=[identity] 作对照",
+                      "改用仅截距的均值模型 basis=[constant] 作基线"
+                    ],
+                    "basis": "standard_modeling_convention",
+                    "id": "as_ols_equal_weight",
+                    "sensitivity_checks": [
+                      "比较三种基函数组合的残差平方和并确认含截距路线最优"
+                    ],
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-3"
+                    ],
+                    "statement": "按题意采用普通最小二乘：误差项等权、同方差、模型仅含常数与 x 两个基函数，不使用加权、正则化或稳健损失。"
+                  }
+                ],
+                "candidate_models": [
+                  {
+                    "applicability_boundary": "仅作为对照基线，说明引入 x 后 RSS 的下降幅度；不作为最终报告结果。",
+                    "id": "cm_baseline_intercept_only",
+                    "operator_node_ids": [
+                      "n_ols_intercept_only",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y"
+                    ],
+                    "role": "baseline",
+                    "selection_metric": "残差平方和 RSS（仅截距均值模型）"
+                  },
+                  {
+                    "applicability_boundary": "仅适用于所提供的 36 对 Norris 观测；不外推到其他量程或监测仪校准场景。",
+                    "id": "cm_recommended_ols_intercept_slope",
+                    "operator_node_ids": [
+                      "n_ols_intercept_slope",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y",
+                      "n_inspect_csv",
+                      "n_loo_check"
+                    ],
+                    "role": "recommended",
+                    "selection_metric": "最小残差平方和 RSS，设计矩阵 [1, x] 满秩的闭式 OLS 解"
+                  },
+                  {
+                    "applicability_boundary": "仅在物理上强制 y 过原点时成立；与题面要求含截距 B0 不符，只用于说明截距必要性。",
+                    "id": "cm_alternative_zero_intercept",
+                    "operator_node_ids": [
+                      "n_ols_zero_intercept",
+                      "n_read_csv",
+                      "n_extract_x",
+                      "n_extract_y"
+                    ],
+                    "role": "alternative",
+                    "selection_metric": "残差平方和 RSS（过原点模型）与含截距模型 RSS 之差"
+                  }
+                ],
+                "data": [
+                  {
+                    "fields": {
+                      "x": "unspecified",
+                      "y": "unspecified"
+                    },
+                    "id": "ds_norris_obs",
+                    "source_ref": "data/Norris.csv"
+                  }
+                ],
+                "execution_components": [
+                  "operator_graph"
+                ],
+                "execution_status": "solvable",
+                "final_answers": [
+                  {
+                    "evidence_ids": [
+                      "n_ols_intercept_slope",
+                      "upload.file.1"
+                    ],
+                    "id": "fa_intercept_B0",
+                    "item": "带截距 OLS 的截距估计值 B0（至少八位小数）",
+                    "status": "evidence_verified",
+                    "value_ref": "ols_fit.named_coefficients.intercept"
+                  },
+                  {
+                    "evidence_ids": [
+                      "n_ols_intercept_slope",
+                      "upload.file.1"
+                    ],
+                    "id": "fa_slope_B1",
+                    "item": "带截距 OLS 的斜率估计值 B1（至少八位小数）",
+                    "status": "evidence_verified",
+                    "value_ref": "ols_fit.named_coefficients.slope"
+                  }
+                ],
+                "objective": "在带截距线性模型 y = B0 + B1*x + e 下，用 Norris.csv 全部 36 对成对观测最小化残差平方和，得到普通最小二乘估计 B0_hat（截距）与 B1_hat（斜率）。结果仅描述这组观测，不作外推或推广。",
+                "operators": [
+                  {
+                    "inputs": {
+                      "source": "data/Norris.csv"
+                    },
+                    "node_id": "n_inspect_csv",
+                    "operator_id": "data.inspect_file",
+                    "outputs": [
+                      "csv_inspection"
+                    ],
+                    "parameters": {
+                      "preview_columns": 4,
+                      "preview_rows": 8
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_dataset_file",
+                      "fact_norris_context"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "source": "data/Norris.csv"
+                    },
+                    "node_id": "n_read_csv",
+                    "operator_id": "data.read_excel_table",
+                    "outputs": [
+                      "norris_table"
+                    ],
+                    "parameters": {
+                      "header_row": 0,
+                      "trim_trailing_empty_rows": true
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_dataset_file",
+                      "fact_norris_header",
+                      "fact_norris_columns",
+                      "fact_norris_row_count",
+                      "fact_use_all_observations"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "artifact": "norris_table"
+                    },
+                    "node_id": "n_extract_x",
+                    "operator_id": "artifact.extract_vector",
+                    "outputs": [
+                      "x_obs"
+                    ],
+                    "parameters": {
+                      "path": "x"
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_predictor"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "artifact": "norris_table"
+                    },
+                    "node_id": "n_extract_y",
+                    "operator_id": "artifact.extract_vector",
+                    "outputs": [
+                      "y_obs"
+                    ],
+                    "parameters": {
+                      "path": "y"
+                    },
+                    "source_fact_ids": [
+                      "fact_norris_response"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "x": "x_obs",
+                      "y": "y_obs"
+                    },
+                    "node_id": "n_ols_intercept_slope",
+                    "operator_id": "regression.basis_least_squares",
+                    "outputs": [
+                      "ols_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        },
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_model_formula",
+                      "fact_model_includes_intercept",
+                      "fact_estimation_ols",
+                      "fact_output_single_result_parameters",
+                      "fact_output_decimal_places",
+                      "fact_scope_only_observations",
+                      "fact_use_all_observations"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "x": "x_obs",
+                      "y": "y_obs"
+                    },
+                    "node_id": "n_ols_intercept_only",
+                    "operator_id": "regression.basis_least_squares",
+                    "outputs": [
+                      "intercept_only_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_estimation_ols"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "x": "x_obs",
+                      "y": "y_obs"
+                    },
+                    "node_id": "n_ols_zero_intercept",
+                    "operator_id": "regression.basis_least_squares",
+                    "outputs": [
+                      "zero_intercept_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_model_formula",
+                      "fact_estimation_ols"
+                    ]
+                  },
+                  {
+                    "inputs": {
+                      "x": "x_obs",
+                      "y": "y_obs"
+                    },
+                    "node_id": "n_loo_check",
+                    "operator_id": "diagnostics.leave_one_out",
+                    "outputs": [
+                      "loo_diagnostic"
+                    ],
+                    "parameters": {
+                      "zero_intercept": false
+                    },
+                    "source_fact_ids": [
+                      "fact_use_all_observations",
+                      "fact_estimation_ols"
+                    ]
+                  }
+                ],
+                "subproblem_id": "sp1_ols_intercept_slope",
+                "validation": {
+                  "evidence_checks": [
+                    "data.inspect_file 的 SHA256 与 EvidenceProfile upload.file.1 记录的 2600bb42... 一致",
+                    "data.read_excel_table 返回列名 y、x 且数据行数为 36，与 fact_norris_row_count 一致",
+                    "regression.basis_least_squares 的 fit 诊断报告满秩且 named_coefficients 同时含 intercept 与 slope"
+                  ],
+                  "identifiability_checks": [
+                    "x 在 36 个观测中非常数，设计矩阵 [1, x] 满秩，B0 与 B1 可唯一识别",
+                    "读取后 x 与 y 向量长度相等且等于 36，保证成对拟合"
+                  ],
+                  "model_families": [
+                    "regression"
+                  ],
+                  "robustness_checks": [
+                    "diagnostics.leave_one_out 逐点复核：删除单点后 B1 符号与量级不变，说明系数不由单点驱动",
+                    "比较仅截距、含截距、过原点三种模型的 RSS，确认含截距路线拟合最优且截距不可省略",
+                    "最终 B0、B1 以至少八位小数报告，仅描述这组观测"
+                  ]
+                },
+                "variables": [
+                  {
+                    "id": "csv_inspection",
+                    "role": "observed",
+                    "symbol": "inspection",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "norris_table",
+                    "role": "observed",
+                    "shape": [
+                      "n_rows",
+                      "n_cols"
+                    ],
+                    "symbol": "T",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "x_obs",
+                    "role": "observed",
+                    "shape": [
+                      "n_obs"
+                    ],
+                    "symbol": "x",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "y_obs",
+                    "role": "observed",
+                    "shape": [
+                      "n_obs"
+                    ],
+                    "symbol": "y",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "ols_fit",
+                    "role": "derived",
+                    "symbol": "fit_ols",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "intercept_only_fit",
+                    "role": "derived",
+                    "symbol": "fit_mean",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "zero_intercept_fit",
+                    "role": "derived",
+                    "symbol": "fit_origin",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "loo_diagnostic",
+                    "role": "derived",
+                    "symbol": "d_loo",
+                    "unit": "unspecified"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {}
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "submit_model",
+        {}
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModelReviewer_sp1_ols_intercept_slope",
+    "submission": {
+      "subproblem_id": "sp1_ols_intercept_slope",
+      "status": "approved",
+      "assessment_status": "reviewed",
+      "assumption_checks": [
+        {
+          "assumption_id": "as_header_and_column_order",
+          "status": "accepted",
+          "rationale": "fact_norris_header and fact_norris_columns state the first row is column names and first column is y, second is x. The model sets n_read_csv.parameters.header_row=0 and extracts y_obs by path y and x_obs by path x, so the assumed header and column order are faithful.",
+          "alternative_scenario_coverage": "The no-header alternative is declared in the assumption but no separate no-header read operator is implemented. This does not affect the model because the locked facts explicitly state that the first row is a header, so the alternative is unnecessary rather than used as evidence.",
+          "sensitivity_check_coverage": "The declared header versus no-header row-count comparison is not implemented as an executable operator. The locked header fact and extraction by column names make the assumption stable without that check."
+        },
+        {
+          "assumption_id": "as_all_pairs_valid",
+          "status": "accepted",
+          "rationale": "fact_norris_row_count and fact_use_all_observations state 36 observation pairs must be used. n_read_csv reads the full table without row filtering except trailing empty-row trimming, and n_ols_intercept_slope receives the full x_obs and y_obs vectors; n_loo_check is diagnostic and does not drop observations from the final fit.",
+          "alternative_scenario_coverage": "The missing-or-invalid-cell pairwise-deletion alternative is declared but not implemented. No missing-cell scenario is supported by the locked 36-pair fact, so the model does not substitute a different sample.",
+          "sensitivity_check_coverage": "n_loo_check is implemented as diagnostics.leave_one_out over x_obs and y_obs. The row-count equality check is stated in validation.evidence_checks rather than as a separate assertion operator, but the read path itself does not remove observations beyond empty trailing rows."
+        },
+        {
+          "assumption_id": "as_ols_equal_weight",
+          "status": "accepted",
+          "rationale": "fact_estimation_ols requires ordinary least squares. n_ols_intercept_slope uses regression.basis_least_squares with basis [constant, identity], no weights, regularization, or robust loss parameters, so B0 and B1 are fitted by equal-weight OLS.",
+          "alternative_scenario_coverage": "The intercept-only and zero-intercept alternatives are implemented as n_ols_intercept_only and n_ols_zero_intercept, while the final route remains the required intercept-plus-slope fit in n_ols_intercept_slope.",
+          "sensitivity_check_coverage": "The three fitted routes are executable as operators 4, 5, and 6. The explicit RSS comparison is described in candidate_models and validation metadata rather than as a separate executable comparison node, so it is only partial sensitivity evidence, not a replacement for the locked OLS fact."
+        }
+      ],
+      "blocking_issues": [],
+      "required_revisions": [],
+      "revision_checks": [],
+      "source_conflicts": [],
+      "mathematical_checks": [
+        {
+          "requirement_id": "fact_norris_dataset_file",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/0",
+            "/execution_components/0/operators/1"
+          ],
+          "rationale": "n_inspect_csv and n_read_csv both take source=data/Norris.csv, and both carry fact_norris_dataset_file. The model therefore uses the stated Norris.csv attachment rather than a substituted file."
+        },
+        {
+          "requirement_id": "fact_norris_context",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/0"
+          ],
+          "rationale": "n_inspect_csv carries the Norris context fact source_fact_ids including fact_norris_context. The context is descriptive and does not alter the estimated B0 and B1."
+        },
+        {
+          "requirement_id": "fact_norris_row_count",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/1"
+          ],
+          "rationale": "n_read_csv reads the file with header_row=0 and trim_trailing_empty_rows=true, and no operator filters non-empty observation rows. The full table read is the path intended to yield the locked 36 pairs; validation.evidence_checks also asserts 36 rows."
+        },
+        {
+          "requirement_id": "fact_norris_header",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/1"
+          ],
+          "rationale": "n_read_csv.parameters.header_row=0 implements the first row being column names. No alternative header index is used in the final route."
+        },
+        {
+          "requirement_id": "fact_norris_columns",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/1",
+            "/execution_components/0/operators/2",
+            "/execution_components/0/operators/3"
+          ],
+          "rationale": "n_read_csv carries the column-order fact, n_extract_x selects path x into x_obs, and n_extract_y selects path y into y_obs. This matches the stated first column y and second column x while also using the named columns."
+        },
+        {
+          "requirement_id": "fact_norris_response",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/3"
+          ],
+          "rationale": "n_extract_y uses parameters.path=y and outputs y_obs. n_ols_intercept_slope later uses y_obs as the response input, so y is correctly the response variable."
+        },
+        {
+          "requirement_id": "fact_norris_predictor",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/2"
+          ],
+          "rationale": "n_extract_x uses parameters.path=x and outputs x_obs. n_ols_intercept_slope uses x_obs as the predictor input, so x is correctly the explanatory variable."
+        },
+        {
+          "requirement_id": "fact_model_formula",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/4"
+          ],
+          "rationale": "n_ols_intercept_slope uses regression.basis_least_squares with basis [constant, identity] on x_obs and y_obs. This is the design-matrix implementation of y = B0 + B1*x + e, with intercept B0 and slope coefficient B1."
+        },
+        {
+          "requirement_id": "fact_model_includes_intercept",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/4"
+          ],
+          "rationale": "The final OLS operator includes a constant basis term in basis [constant, identity], so B0 is not constrained to zero. n_ols_zero_intercept is a comparison alternative only and is not the final route."
+        },
+        {
+          "requirement_id": "fact_estimation_ols",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/4"
+          ],
+          "rationale": "The final parameter estimate uses operator regression.basis_least_squares with two basis functions, constant and identity. No weighting, regularization, or robust-loss parameter is applied, matching the required OLS method."
+        },
+        {
+          "requirement_id": "fact_use_all_observations",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/1",
+            "/execution_components/0/operators/4",
+            "/execution_components/0/operators/7"
+          ],
+          "rationale": "n_read_csv reads the full CSV, n_ols_intercept_slope consumes the full x_obs and y_obs vectors, and n_loo_check is only a diagnostic leave-one-out node. No execution path deletes observations before the final B0 and B1 fit."
+        },
+        {
+          "requirement_id": "fact_output_single_result_parameters",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/4"
+          ],
+          "rationale": "n_ols_intercept_slope produces one ols_fit object with named_coefficients.intercept and named_coefficients.slope. The two final-answer references both point into this single fit, so the intercept and slope estimates are reported as one regression result."
+        },
+        {
+          "requirement_id": "fact_output_decimal_places",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/4"
+          ],
+          "rationale": "n_ols_intercept_slope returns coefficients in ols_fit without applying a truncating or rounding operator. The final-answer entries specify at least eight decimal places, so full-precision coefficient output can satisfy the reporting requirement without altering the OLS estimates."
+        },
+        {
+          "requirement_id": "fact_scope_only_observations",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/4"
+          ],
+          "rationale": "The final OLS operator is fitted only on x_obs and y_obs read from data/Norris.csv. No prediction or extrapolation operator is used for the final answers, and the alternative fits are comparison routes only."
+        },
+        {
+          "requirement_id": "$objective",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/4"
+          ],
+          "rationale": "The objective is to minimize the OLS residual sum of squares for B0 and B1 using all Norris observations. n_ols_intercept_slope with basis [constant, identity] implements least-squares estimation of exactly those two coefficients, and the final-answer value_refs point to ols_fit.named_coefficients.intercept and ols_fit.named_coefficients.slope."
+        },
+        {
+          "requirement_id": "$formulation",
+          "status": "passed",
+          "model_paths": [
+            "/execution_components/0/operators/1",
+            "/execution_components/0/operators/2",
+            "/execution_components/0/operators/3",
+            "/execution_components/0/operators/4"
+          ],
+          "rationale": "The decision domain is the real intercept B0 and slope B1 in a design matrix [1, x]. n_read_csv handles header_row=0, n_extract_x and n_extract_y construct x_obs and y_obs, and n_ols_intercept_slope applies equal-weight OLS. There are no time, conservation, or resource constraints in this regression problem; the only scope constraint is using the 36 Norris pairs, and no operator drops or extrapolates beyond them. The sample x values differ and the model validation checks full rank of [1, x], so B0 and B1 are structurally identifiable unless all x are equal, which the evidence does not indicate."
+        }
+      ]
+    }
+  }
+]

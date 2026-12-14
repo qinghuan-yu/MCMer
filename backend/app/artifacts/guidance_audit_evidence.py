@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import re
 from typing import Any
 
@@ -10,6 +11,13 @@ _NUMBER_RE = re.compile(r"(?<![\w.])-?(?:\d+\.\d+|\d+)(?:[eE][+-]?\d+)?(?![\w.])
 
 
 _URL_RE = re.compile(r"https?://\S+")
+
+
+@dataclass(frozen=True)
+class AssumptionNumbers:
+    original: str
+    without_assignments: str
+    source_values: frozenset[int | float]
 
 
 def _registered_source_refs(
@@ -102,7 +110,7 @@ def _check_registered_numbers(
     result_registry: dict[str, object],
     parameter_registry: dict[str, object],
     blocks: list[dict[str, object]],
-    assumption_number_context: dict[str, tuple[str, set[int | float]]] | None = None,
+    assumption_number_context: dict[str, AssumptionNumbers] | None = None,
 ) -> None:
     if assumption_number_context:
         lines = text.splitlines()
@@ -116,9 +124,10 @@ def _check_registered_numbers(
             if len(cells) != 8:
                 continue
             entry = assumption_number_context.get(cells[1].strip())
-            if entry and cells[5].strip() == entry[0]:
-                allowed = {_normalize_number(value) for value in entry[1]}
-                cells[5] = _NUMBER_RE.sub(lambda m: "" if _normalize_number(m[0]) in allowed else m[0], cells[5])
+            if entry and cells[5].strip() == entry.original:
+                allowed = {_normalize_number(value) for value in entry.source_values}
+                cells[5] = _NUMBER_RE.sub(lambda m: "" if _normalize_number(m[0]) in allowed else m[0],
+                                          entry.without_assignments)
                 lines[i] = "|".join(cells)
         text = "\n".join(lines)
     text_numbers = _extract_numbers(text)

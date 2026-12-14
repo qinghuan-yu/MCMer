@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -112,6 +113,35 @@ def _fit_basis(x: np.ndarray, y: np.ndarray, basis: list[dict], candidate=None) 
     }
 
 
+def _fit_descriptive_line(x: np.ndarray, y: np.ndarray, kinds: list[str]) -> dict:
+    """Solve the two normal equations using exact decimal moments of the supplied columns.
+
+    The publication check independently reads the original cells and uses centered
+    sums. Neither branch can infer a real trend from a nonzero floating-point floor.
+    """
+    xs = [Fraction(str(v)) for v in x.tolist()]
+    ys = [Fraction(str(v)) for v in y.tolist()]
+    n = len(xs)
+    sx, sy = sum(xs), sum(ys)
+    xx = sum(a * a for a in xs)
+    xy = sum(a * b for a, b in zip(xs, ys, strict=True))
+    determinant = n * xx - sx * sx
+    intercept = (sy * xx - sx * xy) / determinant
+    slope = (n * xy - sx * sy) / determinant
+    predicted = [intercept + slope * a for a in xs]
+    residuals = np.array([float(b - p) for b, p in zip(ys, predicted, strict=True)])
+    columns = {"constant": np.ones_like(x), "identity": x}
+    values = {"constant": float(intercept), "identity": float(slope)}
+    return {
+        "coefficients": [values[kind] for kind in kinds],
+        "predicted": [float(v) for v in predicted],
+        "residuals": residuals.tolist(),
+        "metrics": residual_metrics(residuals),
+        "rank": 2,
+        "design_matrix": np.column_stack([columns[kind] for kind in kinds]).tolist(),
+    }
+
+
 def _descriptive_line_evidence(x: np.ndarray, y: np.ndarray, fit: dict, kinds: list[str], threshold: float) -> dict:
     intercept = fit["coefficients"][kinds.index("constant")]
     slope = fit["coefficients"][kinds.index("identity")]
@@ -173,9 +203,13 @@ def basis_least_squares(
     search = parameters["search"]
     if not search:
         basis = parameters["basis"]
-        fit = _fit_basis(x, y, basis)
         kinds = [term["kind"] for term in basis]
-        if x.ndim == y.ndim == 1 and sorted(kinds) == ["constant", "identity"] and fit["rank"] == 2:
+        descriptive = x.ndim == y.ndim == 1 and sorted(kinds) == ["constant", "identity"]
+        if descriptive and 2 <= len(x) <= 1000 and np.min(x) != np.max(x):
+            fit = _fit_descriptive_line(x, y, kinds)
+        else:
+            fit = _fit_basis(x, y, basis)
+        if descriptive and fit["rank"] == 2:
             fit.update(_descriptive_line_evidence(x, y, fit, kinds, parameters["sensitivity_threshold"]))
         return {"fit": fit}
     candidates = [float(value) for value in search["candidates"]]

@@ -376,6 +376,7 @@ def test_published_methods_are_grounded_in_execution(tmp_path, monkeypatch, use_
         mentions = [line for line in report.splitlines() if description in line]
         assert mentions and all("模型拟定的输出项" in line for line in mentions)
         assert report.count(bound_line) == report.count(baseline_line) == 1
+        assert report.count("枚举 12 个候选点，12 个可行点，最优解共 1 个") == 1
         assert "optimization.milp" in report and "solve_indexed_model" in report
 
     check_report((tmp_path / "guidance.md").read_text(encoding="utf-8"))
@@ -391,6 +392,7 @@ def test_published_methods_are_grounded_in_execution(tmp_path, monkeypatch, use_
     numerical["checks"][bound_check] = "not_assessed"
     without_bound = render_verified_guidance(**args)
     assert bound_line not in without_bound and baseline_line in without_bound
+    assert "候选点" not in without_bound
     numerical["checks"][bound_check] = "passed"
     args["verification_report"]["evidence_supported"]["status"] = "blocked"
     assert bound_line not in render_verified_guidance(**args)

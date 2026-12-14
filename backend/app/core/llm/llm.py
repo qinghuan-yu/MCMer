@@ -3,6 +3,7 @@ LLM 模块 - 基于 LiteLLM 的多模型支持
 """
 import os
 import asyncio
+from urllib.parse import urlsplit
 from typing import Optional, AsyncGenerator
 
 from app.utils.proxy import clear_proxy_env, should_ignore_system_proxy
@@ -17,6 +18,7 @@ from litellm import completion, acompletion
 from litellm.exceptions import APIError, RateLimitError, ServiceUnavailableError
 
 from app.config.setting import settings
+from app.core.llm.budget import ACTIVE_BUDGET, require_unbudgeted_context
 from app.utils.log_util import logger
 
 # 配置 LiteLLM
@@ -91,8 +93,8 @@ def _normalize_deepseek_compat(
     if _infer_provider(model) == "mimo":
         return model, api_key
 
-    base = (base_url or "").lower()
-    if "deepseek.com" not in base:
+    base = urlsplit(base_url or "")
+    if base.scheme != "https" or base.hostname != "api.deepseek.com":
         return model, api_key
 
     normalized_model = model
@@ -105,10 +107,8 @@ def _normalize_deepseek_compat(
 
     # DeepSeek 路径优先使用 DEEPSEEK_API_KEY
     normalized_key = api_key
-    if _infer_provider(normalized_model) == "deepseek":
-        deepseek_key = _get_effective_key("DEEPSEEK_API_KEY", settings.DEEPSEEK_API_KEY)
-        if deepseek_key:
-            normalized_key = deepseek_key
+    if provider != "deepseek" and _infer_provider(normalized_model) == "deepseek":
+        normalized_key = _get_effective_key("DEEPSEEK_API_KEY", settings.DEEPSEEK_API_KEY)
 
     return normalized_model, normalized_key
 
@@ -221,6 +221,10 @@ class LLM:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice
 
+        budget = ACTIVE_BUDGET.get()
+        if budget is not None:
+            return await budget.request(acompletion, kwargs)
+
         for attempt in range(max_attempts):
             try:
                 response = await asyncio.wait_for(
@@ -262,6 +266,7 @@ class LLM:
         agent_name: str = "",
     ) -> AsyncGenerator[str, None]:
         """流式对话"""
+        require_unbudgeted_context()
         kwargs = {
             "model": self.model,
             "messages": history,
@@ -292,6 +297,7 @@ class LLM:
 
     def chat_sync(self, history: list[dict]) -> str:
         """同步对话（用于简单场景）"""
+        require_unbudgeted_context()
         try:
             response = completion(
                 model=self.model,

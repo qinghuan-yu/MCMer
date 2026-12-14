@@ -1,0 +1,1622 @@
+[
+  {
+    "agent": "GuidanceDecomposerStructure",
+    "submission": {
+      "schema_version": "1.0",
+      "task_summary": "根据 cars.csv 中全部 50 对速度 speed 与停车距离 dist 观测，在原单位下拟合带截距的普通最小二乘直线 dist = B0 + B1 × speed + e，并给出至少保留八位小数的截距 B0 与斜率 B1 估计值。",
+      "subproblems": [
+        {
+          "id": "sp1",
+          "request_quote": "给出截距 B0 和斜率 B1 的估计值，至少保留八位小数。只描述这组观测。",
+          "title": "带截距一元线性回归的 OLS 参数估计",
+          "objective": "使用全部观测，在原单位下估计直线 dist = B0 + B1 × speed + e 的截距和斜率。",
+          "description": "读取 cars.csv 的 speed 与 dist 两列，以 speed 为自变量、dist 为响应变量，用普通最小二乘法拟合带截距的一元线性模型，计算并报告 B0 与 B1 的估计值，且至少保留八位小数。",
+          "brief_description": "对全部 50 条观测做带截距 OLS，输出 B0 和 B1。",
+          "goals": [
+            "读取 cars.csv 并确认列名为 speed 与 dist，行数为 50。",
+            "使用全部观测，以 speed 为自变量、dist 为响应变量建立带截距线性回归模型 dist = B0 + B1 × speed + e。",
+            "用普通最小二乘法在原单位下估计截距 B0 和斜率 B1。",
+            "检查回归计算是否使用全部观测并核对参数含义、单位与拟合结果。",
+            "报告 B0 与 B1 的估计值，至少保留八位小数，仅描述这组观测。"
+          ],
+          "inputs": [
+            "cars.csv 中的 50 对观测",
+            "自变量列 speed，单位英里每小时",
+            "响应变量列 dist，单位英尺"
+          ],
+          "outputs": [
+            "截距 B0 的 OLS 估计值，至少保留八位小数",
+            "斜率 B1 的 OLS 估计值，至少保留八位小数",
+            "带截距线性拟合方程 dist = B0 + B1 × speed 的参数估计说明",
+            "使用全部观测进行 OLS 拟合的简要验算说明"
+          ],
+          "constraints": [
+            "模型必须带截距",
+            "使用全部观测",
+            "在原单位下拟合",
+            "speed 是自变量，dist 是响应变量",
+            "只描述这组观测",
+            "参数估计值至少保留八位小数"
+          ],
+          "assumptions": [
+            "给定 50 条观测视为本题全部可用观测",
+            "普通最小二乘拟合使用残差平方和最小化准则",
+            "线性模型形式严格为 dist = B0 + B1 × speed + e"
+          ],
+          "candidate_directions": [
+            "使用一元线性回归 OLS 闭式公式计算斜率与截距",
+            "使用设计矩阵 [1, speed] 的最小二乘解计算参数"
+          ],
+          "problem_type": "统计回归与最小二乘参数估计",
+          "depends_on_subproblem_ids": []
+        }
+      ],
+      "data_sources": [
+        {
+          "id": "upload.file.1",
+          "description": "cars.csv 上传数据，包含 speed 与 dist 两列，共 50 对观测，第一行为列名。",
+          "source_ref": "data/cars.csv"
+        }
+      ],
+      "source_requirements": [
+        {
+          "reference": "data/cars.csv",
+          "status": "available",
+          "matched_files": [
+            "data/cars.csv"
+          ],
+          "note": "题面要求的 cars.csv 数据文件已在上传证据中登记，可直接用于读取 speed 与 dist 观测。"
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceDecomposerFacts",
+    "submission": {
+      "locked_facts": [
+        {
+          "fact_id": "fact_sp1_dataset_cars",
+          "statement": "cars.csv is the dataset-level input for this problem, containing 50 paired observations; original cell contents are preserved in the evidence profile and are not expanded row by row here.",
+          "source_refs": [
+            "data/cars.csv",
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "dataset.cars_csv.n_pairs",
+          "value": 50,
+          "unit": "paired observations"
+        },
+        {
+          "fact_id": "fact_sp1_first_row_header",
+          "statement": "The first row of cars.csv contains column names.",
+          "source_refs": [
+            "data/cars.csv",
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "dataset.cars_csv.first_row_is_header",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_sp1_columns",
+          "statement": "cars.csv has exactly two columns named speed and dist.",
+          "source_refs": [
+            "data/cars.csv",
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "dataset.cars_csv.columns",
+          "value": "speed,dist",
+          "unit": "column names"
+        },
+        {
+          "fact_id": "fact_sp1_speed_role",
+          "statement": "speed is the independent variable.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "variable.speed.role",
+          "value": "independent variable",
+          "unit": "role"
+        },
+        {
+          "fact_id": "fact_sp1_dist_role",
+          "statement": "dist is the response variable.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "variable.dist.role",
+          "value": "response variable",
+          "unit": "role"
+        },
+        {
+          "fact_id": "fact_sp1_speed_unit",
+          "statement": "The unit of speed is miles per hour.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "variable.speed.unit",
+          "value": "miles per hour",
+          "unit": "unit"
+        },
+        {
+          "fact_id": "fact_sp1_dist_unit",
+          "statement": "The unit of dist is feet.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "variable.dist.unit",
+          "value": "feet",
+          "unit": "unit"
+        },
+        {
+          "fact_id": "fact_sp1_model_form",
+          "statement": "The model form is dist = B0 + B1 × speed + e, with B0 as the intercept and B1 as the slope.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3",
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "model.dist_speed.equation",
+          "value": "dist = B0 + B1 * speed + e",
+          "unit": "equation"
+        },
+        {
+          "fact_id": "fact_sp1_intercept_included",
+          "statement": "The linear model must include an intercept.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "model.intercept.included",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_sp1_param_roles",
+          "statement": "B0 denotes the intercept and B1 denotes the slope in the specified linear model.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3",
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "model.parameters.B0_B1.roles",
+          "value": "B0=intercept; B1=slope",
+          "unit": "parameter roles"
+        },
+        {
+          "fact_id": "fact_sp1_ols_method",
+          "statement": "The parameters are estimated by ordinary least squares.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "estimation.method",
+          "value": "ordinary least squares",
+          "unit": "method"
+        },
+        {
+          "fact_id": "fact_sp1_use_all_observations",
+          "statement": "All 50 observations must be used in the fitting.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "estimation.observations_used",
+          "value": "all",
+          "unit": "scope"
+        },
+        {
+          "fact_id": "fact_sp1_original_units",
+          "statement": "The OLS fit is performed in the original units of speed and dist.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "estimation.fit_in_original_units",
+          "value": true,
+          "unit": "boolean"
+        },
+        {
+          "fact_id": "fact_sp1_min_decimal_places",
+          "statement": "The reported estimates of B0 and B1 must retain at least eight decimal places.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "output.B0_B1.min_decimal_places",
+          "value": 8,
+          "unit": "decimal places"
+        },
+        {
+          "fact_id": "fact_sp1_only_describe_observations",
+          "statement": "The analysis scope is limited to describing this set of observations only.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "scope.only_describe_these_observations",
+          "value": true,
+          "unit": "boolean"
+        }
+      ],
+      "uncertainties": [
+        {
+          "uncertainty_id": "uncert_sp1_rounding_convention",
+          "statement": "The prompt requires at least eight decimal places for B0 and B1 but does not specify a rounding convention for the reported estimates.",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "semantic_key": "output.B0_B1.rounding_convention",
+          "candidate_values": [
+            "unspecified"
+          ],
+          "unit": "rounding convention"
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceSourceInterpreter",
+    "submission": {
+      "decisions": [
+        {
+          "uncertainty_id": "uncert_sp1_rounding_convention",
+          "subproblem_ids": [
+            "sp1"
+          ],
+          "status": "ambiguous",
+          "replacement_fact": null,
+          "evidence": [
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-4",
+              "quote": "给出截距 B0 和斜率 B1 的估计值，至少保留八位小数。只描述这组观测。"
+            }
+          ],
+          "rationale": "原文只要求 B0 和 B1 的估计值至少保留八位小数，未说明舍入方式、舍入位点或截断规则；因此无法由原文决定报告估计值时采用的具体 rounding convention。"
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceSourceAdjudicator",
+    "submission": {
+      "checks": [
+        {
+          "uncertainty_id": "uncert_sp1_rounding_convention",
+          "status": "supported",
+          "evidence": [
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-4",
+              "quote": "给出截距 B0 和斜率 B1 的估计值，至少保留八位小数。只描述这组观测。"
+            }
+          ],
+          "rationale": "原文只规定 B0 和 B1 的估计值至少保留八位小数，没有规定采用何种舍入方式、舍入到哪一位或是否截断；因此原件确实不足以确定具体的 rounding convention，保留该歧义有原文依据。"
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_operators",
+        {
+          "operator_ids": [
+            "data.read_excel_table",
+            "artifact.extract_vector",
+            "regression.basis_least_squares",
+            "diagnostics.leave_one_out",
+            "plot.xy_evidence",
+            "data.inspect_file"
+          ]
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "architecture"
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {
+          "schema": "variables"
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "constraints"
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_operators",
+        {
+          "operator_ids": [
+            "data.profile_table"
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "architecture": {
+            "schema_version": "1.0",
+            "model_id": "sp1_cars_ols_intercept_v1",
+            "subproblems": [
+              {
+                "execution_status": "solvable",
+                "execution_components": [
+                  "operator_graph"
+                ],
+                "subproblem_id": "sp1",
+                "objective": "Read cars.csv, use all 50 paired observations in original units, fit dist = B0 + B1*speed + e with an intercept by ordinary least squares, and report B0 and B1 with at least eight decimal places.",
+                "variables": [
+                  {
+                    "id": "source_inspection",
+                    "role": "derived",
+                    "symbol": "cars.csv file inspection",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "cars_table",
+                    "role": "derived",
+                    "symbol": "cars data table",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "cars_profile",
+                    "role": "derived",
+                    "symbol": "cars table profile",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "speed_vector",
+                    "role": "observed",
+                    "symbol": "speed",
+                    "unit": "unspecified",
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_columns",
+                      "fact_sp1_speed_role",
+                      "fact_sp1_speed_unit"
+                    ]
+                  },
+                  {
+                    "id": "dist_vector",
+                    "role": "observed",
+                    "symbol": "dist",
+                    "unit": "unspecified",
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_columns",
+                      "fact_sp1_dist_role",
+                      "fact_sp1_dist_unit"
+                    ]
+                  },
+                  {
+                    "id": "ols_fit",
+                    "role": "derived",
+                    "symbol": "OLS fit artifact",
+                    "unit": "unspecified",
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_model_form",
+                      "fact_sp1_intercept_included",
+                      "fact_sp1_param_roles",
+                      "fact_sp1_ols_method",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "id": "loo_diagnostic",
+                    "role": "derived",
+                    "symbol": "leave-one-out coefficient diagnostic",
+                    "unit": "unspecified",
+                    "source_fact_ids": [
+                      "fact_sp1_ols_method",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "id": "b0_estimate",
+                    "role": "derived",
+                    "symbol": "B0",
+                    "unit": "unspecified",
+                    "source_fact_ids": [
+                      "fact_sp1_param_roles",
+                      "fact_sp1_min_decimal_places",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "id": "b1_estimate",
+                    "role": "derived",
+                    "symbol": "B1",
+                    "unit": "unspecified",
+                    "source_fact_ids": [
+                      "fact_sp1_param_roles",
+                      "fact_sp1_min_decimal_places",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  }
+                ],
+                "data": [
+                  {
+                    "id": "data_cars",
+                    "source_ref": "data/cars.csv",
+                    "fields": {
+                      "speed": "speed",
+                      "dist": "dist"
+                    },
+                    "unit_overrides": {
+                      "speed": "miles per hour",
+                      "dist": "feet"
+                    }
+                  }
+                ],
+                "operators": [
+                  {
+                    "node_id": "node_inspect_source",
+                    "operator_id": "data.inspect_file",
+                    "inputs": {
+                      "source": "upload.file.1"
+                    },
+                    "outputs": [
+                      "source_inspection"
+                    ],
+                    "parameters": {
+                      "preview_rows": 8,
+                      "preview_columns": 8
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_first_row_header",
+                      "fact_sp1_columns"
+                    ]
+                  },
+                  {
+                    "node_id": "node_read_csv",
+                    "operator_id": "data.read_excel_table",
+                    "inputs": {
+                      "source": "upload.file.1"
+                    },
+                    "outputs": [
+                      "cars_table"
+                    ],
+                    "parameters": {
+                      "sheet": 0,
+                      "header_row": 0,
+                      "columns": [
+                        "speed",
+                        "dist"
+                      ],
+                      "trim_trailing_empty_rows": true,
+                      "row_limit": null
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_first_row_header",
+                      "fact_sp1_columns",
+                      "fact_sp1_use_all_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_profile_cars",
+                    "operator_id": "data.profile_table",
+                    "inputs": {
+                      "table": "cars_table"
+                    },
+                    "outputs": [
+                      "cars_profile"
+                    ],
+                    "parameters": {},
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_columns",
+                      "fact_sp1_use_all_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_speed",
+                    "operator_id": "artifact.extract_vector",
+                    "inputs": {
+                      "artifact": "cars_table"
+                    },
+                    "outputs": [
+                      "speed_vector"
+                    ],
+                    "parameters": {
+                      "path": "speed"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_columns",
+                      "fact_sp1_speed_role",
+                      "fact_sp1_speed_unit",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_dist",
+                    "operator_id": "artifact.extract_vector",
+                    "inputs": {
+                      "artifact": "cars_table"
+                    },
+                    "outputs": [
+                      "dist_vector"
+                    ],
+                    "parameters": {
+                      "path": "dist"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_columns",
+                      "fact_sp1_dist_role",
+                      "fact_sp1_dist_unit",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units"
+                    ]
+                  },
+                  {
+                    "node_id": "node_ols_fit",
+                    "operator_id": "regression.basis_least_squares",
+                    "inputs": {
+                      "x": "speed_vector",
+                      "y": "dist_vector"
+                    },
+                    "outputs": [
+                      "ols_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        },
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_model_form",
+                      "fact_sp1_intercept_included",
+                      "fact_sp1_param_roles",
+                      "fact_sp1_ols_method",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_loo_review",
+                    "operator_id": "diagnostics.leave_one_out",
+                    "inputs": {
+                      "x": "speed_vector",
+                      "y": "dist_vector"
+                    },
+                    "outputs": [
+                      "loo_diagnostic"
+                    ],
+                    "parameters": {
+                      "zero_intercept": false
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_model_form",
+                      "fact_sp1_intercept_included",
+                      "fact_sp1_ols_method",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_b0",
+                    "operator_id": "artifact.extract_scalar",
+                    "inputs": {
+                      "artifact": "ols_fit"
+                    },
+                    "outputs": [
+                      "b0_estimate"
+                    ],
+                    "parameters": {
+                      "path": "named_coefficients.intercept"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_param_roles",
+                      "fact_sp1_min_decimal_places",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_b1",
+                    "operator_id": "artifact.extract_scalar",
+                    "inputs": {
+                      "artifact": "ols_fit"
+                    },
+                    "outputs": [
+                      "b1_estimate"
+                    ],
+                    "parameters": {
+                      "path": "named_coefficients.slope"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_param_roles",
+                      "fact_sp1_min_decimal_places",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  }
+                ],
+                "assumptions": [
+                  {
+                    "id": "assump_rounding_convention",
+                    "statement": "B0 and B1 will be carried at full available double precision and displayed with at least eight decimal places; the problem does not impose any additional rounding rule beyond that minimum precision.",
+                    "basis": "problem_ambiguity",
+                    "source_refs": [
+                      "problem_spec.json#uncertainties/uncert_sp1_rounding_convention"
+                    ],
+                    "affected_model_elements": [
+                      "b0_estimate",
+                      "b1_estimate",
+                      "fa_b0_estimate",
+                      "fa_b1_estimate"
+                    ],
+                    "alternative_scenarios": [
+                      "round the eighth decimal place half-up",
+                      "truncate after the eighth decimal place",
+                      "report the unrounded full-precision estimate at eight or more decimal places"
+                    ],
+                    "sensitivity_checks": [
+                      "Compare eight-, ten-, and twelve-decimal presentations of the same unrounded fitted coefficients.",
+                      "Confirm that any presentation rounding changes only digits beyond the displayed precision and does not alter the underlying OLS equation."
+                    ]
+                  }
+                ],
+                "candidate_models": [
+                  {
+                    "id": "candidate_ols_basis_design_matrix",
+                    "role": "baseline",
+                    "operator_node_ids": [
+                      "node_read_csv",
+                      "node_extract_speed",
+                      "node_extract_dist",
+                      "node_ols_fit"
+                    ],
+                    "selection_metric": "Full-sample OLS residual sum of squares; the selected coefficients must attain the least-squares minimum for the design matrix [1, speed].",
+                    "applicability_boundary": "Exactly the 50 observed speed-dist pairs in cars.csv, a linear model with intercept, original units, and descriptive use only; no extrapolation or inference beyond this sample."
+                  },
+                  {
+                    "id": "candidate_ols_with_data_and_loo_checks",
+                    "role": "recommended",
+                    "operator_node_ids": [
+                      "node_inspect_source",
+                      "node_read_csv",
+                      "node_profile_cars",
+                      "node_extract_speed",
+                      "node_extract_dist",
+                      "node_ols_fit",
+                      "node_loo_review",
+                      "node_extract_b0",
+                      "node_extract_b1"
+                    ],
+                    "selection_metric": "The same full-sample OLS residual-sum-of-squares optimum as the baseline, supported by source identification, data-profile checks, and leave-one-out coefficient stability.",
+                    "applicability_boundary": "Exactly the 50 observed speed-dist pairs in cars.csv, a linear model with intercept, original units, and descriptive use only; leave-one-out values assess stability within this sample and are not a prediction model for new observations."
+                  }
+                ],
+                "validation": {
+                  "model_families": [
+                    "regression"
+                  ],
+                  "identifiability_checks": [
+                    "The design matrix [1, speed_i] has 50 rows and two columns; the constant-plus-identity basis requires at least two distinct speed values and full column rank.",
+                    "The intercept B0 and slope B1 are separately identified because the basis explicitly includes constant and identity terms and no zero-intercept variant is used.",
+                    "The extracted speed and dist vectors must have matching length 50 so that each response is paired with its own predictor."
+                  ],
+                  "evidence_checks": [
+                    "node_inspect_source must confirm the uploaded CSV metadata and SHA256 before fitting.",
+                    "node_profile_cars must confirm two columns named speed and dist, 50 usable paired rows, and any missing or non-numeric entries that would invalidate the full-sample fit.",
+                    "node_ols_fit must expose named_coefficients.intercept and named_coefficients.slope together with fit diagnostics, and node_extract_b0/node_extract_b1 must retrieve those exact fields."
+                  ],
+                  "robustness_checks": [
+                    "node_loo_review must recompute one-point-left-out intercepts and slopes using every observation once as the omitted point, with zero_intercept set to false.",
+                    "Verify that all 50 observations enter the fit and that the final B0 and B1 are displayed with at least eight decimal places under the selected rounding-presentation convention.",
+                    "Compare the basis least-squares solution with the standard closed-form centered OLS identities using the reported sufficient statistics and residual diagnostics."
+                  ]
+                },
+                "final_answers": [
+                  {
+                    "id": "fa_b0_estimate",
+                    "item": "OLS intercept estimate B0 in feet, reported with at least eight decimal places; descriptive for the 50 observed pairs only.",
+                    "value_ref": "b0_estimate",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_extract_b0",
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  },
+                  {
+                    "id": "fa_b1_estimate",
+                    "item": "OLS slope estimate B1 in feet per mile per hour, reported with at least eight decimal places; descriptive for the 50 observed pairs only.",
+                    "value_ref": "b1_estimate",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_extract_b1",
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  },
+                  {
+                    "id": "fa_fitted_equation",
+                    "item": "Fitted intercept-and-slope equation dist = B0 + B1 * speed in original units, using the full-sample OLS coefficient pair and at least eight displayed decimal places.",
+                    "value_ref": "ols_fit.named_coefficients",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "architecture": {
+            "schema_version": "1.0",
+            "model_id": "sp1_cars_ols_intercept_v1",
+            "subproblems": [
+              {
+                "execution_status": "solvable",
+                "execution_components": [
+                  "operator_graph"
+                ],
+                "subproblem_id": "sp1",
+                "objective": "Read cars.csv, use all 50 paired observations in original units, fit dist = B0 + B1*speed + e with an intercept by ordinary least squares, and report B0 and B1 with at least eight decimal places.",
+                "variables": [
+                  {
+                    "id": "source_inspection",
+                    "role": "derived",
+                    "symbol": "cars.csv file inspection",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "cars_table",
+                    "role": "derived",
+                    "symbol": "cars data table",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "cars_profile",
+                    "role": "derived",
+                    "symbol": "cars table profile",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "speed_vector",
+                    "role": "observed",
+                    "symbol": "speed",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "dist_vector",
+                    "role": "observed",
+                    "symbol": "dist",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "ols_fit",
+                    "role": "derived",
+                    "symbol": "OLS fit artifact",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "loo_diagnostic",
+                    "role": "derived",
+                    "symbol": "leave-one-out coefficient diagnostic",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "b0_estimate",
+                    "role": "derived",
+                    "symbol": "B0",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "b1_estimate",
+                    "role": "derived",
+                    "symbol": "B1",
+                    "unit": "unspecified"
+                  }
+                ],
+                "data": [
+                  {
+                    "id": "data_cars",
+                    "source_ref": "data/cars.csv",
+                    "fields": {
+                      "speed": "speed",
+                      "dist": "dist"
+                    },
+                    "unit_overrides": {
+                      "speed": "miles per hour",
+                      "dist": "feet"
+                    }
+                  }
+                ],
+                "operators": [
+                  {
+                    "node_id": "node_inspect_source",
+                    "operator_id": "data.inspect_file",
+                    "inputs": {
+                      "source": "upload.file.1"
+                    },
+                    "outputs": [
+                      "source_inspection"
+                    ],
+                    "parameters": {
+                      "preview_rows": 8,
+                      "preview_columns": 8
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_first_row_header",
+                      "fact_sp1_columns"
+                    ]
+                  },
+                  {
+                    "node_id": "node_read_csv",
+                    "operator_id": "data.read_excel_table",
+                    "inputs": {
+                      "source": "upload.file.1"
+                    },
+                    "outputs": [
+                      "cars_table"
+                    ],
+                    "parameters": {
+                      "sheet": 0,
+                      "header_row": 0,
+                      "columns": [
+                        "speed",
+                        "dist"
+                      ],
+                      "trim_trailing_empty_rows": true,
+                      "row_limit": null
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_first_row_header",
+                      "fact_sp1_columns",
+                      "fact_sp1_use_all_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_profile_cars",
+                    "operator_id": "data.profile_table",
+                    "inputs": {
+                      "table": "cars_table"
+                    },
+                    "outputs": [
+                      "cars_profile"
+                    ],
+                    "parameters": {},
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_columns",
+                      "fact_sp1_use_all_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_speed",
+                    "operator_id": "artifact.extract_vector",
+                    "inputs": {
+                      "artifact": "cars_table"
+                    },
+                    "outputs": [
+                      "speed_vector"
+                    ],
+                    "parameters": {
+                      "path": "speed"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_columns",
+                      "fact_sp1_speed_role",
+                      "fact_sp1_speed_unit",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_dist",
+                    "operator_id": "artifact.extract_vector",
+                    "inputs": {
+                      "artifact": "cars_table"
+                    },
+                    "outputs": [
+                      "dist_vector"
+                    ],
+                    "parameters": {
+                      "path": "dist"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_columns",
+                      "fact_sp1_dist_role",
+                      "fact_sp1_dist_unit",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units"
+                    ]
+                  },
+                  {
+                    "node_id": "node_ols_fit",
+                    "operator_id": "regression.basis_least_squares",
+                    "inputs": {
+                      "x": "speed_vector",
+                      "y": "dist_vector"
+                    },
+                    "outputs": [
+                      "ols_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        },
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_model_form",
+                      "fact_sp1_intercept_included",
+                      "fact_sp1_param_roles",
+                      "fact_sp1_ols_method",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_loo_review",
+                    "operator_id": "diagnostics.leave_one_out",
+                    "inputs": {
+                      "x": "speed_vector",
+                      "y": "dist_vector"
+                    },
+                    "outputs": [
+                      "loo_diagnostic"
+                    ],
+                    "parameters": {
+                      "zero_intercept": false
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_model_form",
+                      "fact_sp1_intercept_included",
+                      "fact_sp1_ols_method",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_b0",
+                    "operator_id": "artifact.extract_scalar",
+                    "inputs": {
+                      "artifact": "ols_fit"
+                    },
+                    "outputs": [
+                      "b0_estimate"
+                    ],
+                    "parameters": {
+                      "path": "named_coefficients.intercept"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_param_roles",
+                      "fact_sp1_min_decimal_places",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_b1",
+                    "operator_id": "artifact.extract_scalar",
+                    "inputs": {
+                      "artifact": "ols_fit"
+                    },
+                    "outputs": [
+                      "b1_estimate"
+                    ],
+                    "parameters": {
+                      "path": "named_coefficients.slope"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_param_roles",
+                      "fact_sp1_min_decimal_places",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  }
+                ],
+                "assumptions": [
+                  {
+                    "id": "assump_rounding_convention",
+                    "statement": "B0 and B1 will be carried at full available double precision and displayed with at least eight decimal places; the problem does not impose any additional rounding rule beyond that minimum precision.",
+                    "basis": "problem_ambiguity",
+                    "source_refs": [
+                      "problem_spec.json#uncertainties/uncert_sp1_rounding_convention"
+                    ],
+                    "affected_model_elements": [
+                      "b0_estimate",
+                      "b1_estimate",
+                      "fa_b0_estimate",
+                      "fa_b1_estimate"
+                    ],
+                    "alternative_scenarios": [
+                      "round the eighth decimal place half-up",
+                      "truncate after the eighth decimal place",
+                      "report the unrounded full-precision estimate at eight or more decimal places"
+                    ],
+                    "sensitivity_checks": [
+                      "Compare eight-, ten-, and twelve-decimal presentations of the same unrounded fitted coefficients.",
+                      "Confirm that any presentation rounding changes only digits beyond the displayed precision and does not alter the underlying OLS equation."
+                    ]
+                  }
+                ],
+                "candidate_models": [
+                  {
+                    "id": "candidate_ols_basis_design_matrix",
+                    "role": "baseline",
+                    "operator_node_ids": [
+                      "node_read_csv",
+                      "node_extract_speed",
+                      "node_extract_dist",
+                      "node_ols_fit"
+                    ],
+                    "selection_metric": "Full-sample OLS residual sum of squares; the selected coefficients must attain the least-squares minimum for the design matrix [1, speed].",
+                    "applicability_boundary": "Exactly the 50 observed speed-dist pairs in cars.csv, a linear model with intercept, original units, and descriptive use only; no extrapolation or inference beyond this sample."
+                  },
+                  {
+                    "id": "candidate_ols_with_data_and_loo_checks",
+                    "role": "recommended",
+                    "operator_node_ids": [
+                      "node_inspect_source",
+                      "node_read_csv",
+                      "node_profile_cars",
+                      "node_extract_speed",
+                      "node_extract_dist",
+                      "node_ols_fit",
+                      "node_loo_review",
+                      "node_extract_b0",
+                      "node_extract_b1"
+                    ],
+                    "selection_metric": "The same full-sample OLS residual-sum-of-squares optimum as the baseline, supported by source identification, data-profile checks, and leave-one-out coefficient stability.",
+                    "applicability_boundary": "Exactly the 50 observed speed-dist pairs in cars.csv, a linear model with intercept, original units, and descriptive use only; leave-one-out values assess stability within this sample and are not a prediction model for new observations."
+                  }
+                ],
+                "validation": {
+                  "model_families": [
+                    "regression"
+                  ],
+                  "identifiability_checks": [
+                    "The design matrix [1, speed_i] has 50 rows and two columns; the constant-plus-identity basis requires at least two distinct speed values and full column rank.",
+                    "The intercept B0 and slope B1 are separately identified because the basis explicitly includes constant and identity terms and no zero-intercept variant is used.",
+                    "The extracted speed and dist vectors must have matching length 50 so that each response is paired with its own predictor."
+                  ],
+                  "evidence_checks": [
+                    "node_inspect_source must confirm the uploaded CSV metadata and SHA256 before fitting.",
+                    "node_profile_cars must confirm two columns named speed and dist, 50 usable paired rows, and any missing or non-numeric entries that would invalidate the full-sample fit.",
+                    "node_ols_fit must expose named_coefficients.intercept and named_coefficients.slope together with fit diagnostics, and node_extract_b0/node_extract_b1 must retrieve those exact fields."
+                  ],
+                  "robustness_checks": [
+                    "node_loo_review must recompute one-point-left-out intercepts and slopes using every observation once as the omitted point, with zero_intercept set to false.",
+                    "Verify that all 50 observations enter the fit and that the final B0 and B1 are displayed with at least eight decimal places under the selected rounding-presentation convention.",
+                    "Compare the basis least-squares solution with the standard closed-form centered OLS identities using the reported sufficient statistics and residual diagnostics."
+                  ]
+                },
+                "final_answers": [
+                  {
+                    "id": "fa_b0_estimate",
+                    "item": "OLS intercept estimate B0 in feet, reported with at least eight decimal places; descriptive for the 50 observed pairs only.",
+                    "value_ref": "b0_estimate",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_extract_b0",
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  },
+                  {
+                    "id": "fa_b1_estimate",
+                    "item": "OLS slope estimate B1 in feet per mile per hour, reported with at least eight decimal places; descriptive for the 50 observed pairs only.",
+                    "value_ref": "b1_estimate",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_extract_b1",
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  },
+                  {
+                    "id": "fa_fitted_equation",
+                    "item": "Fitted intercept-and-slope equation dist = B0 + B1 * speed in original units, using the full-sample OLS coefficient pair and at least eight displayed decimal places.",
+                    "value_ref": "ols_fit.named_coefficients",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "architecture": {
+            "schema_version": "1.0",
+            "model_id": "sp1_cars_ols_intercept_v1",
+            "subproblems": [
+              {
+                "execution_status": "solvable",
+                "execution_components": [
+                  "operator_graph"
+                ],
+                "subproblem_id": "sp1",
+                "objective": "Read cars.csv, use all 50 paired observations in original units, fit dist = B0 + B1*speed + e with an intercept by ordinary least squares, and report B0 and B1 with at least eight decimal places.",
+                "variables": [
+                  {
+                    "id": "source_inspection",
+                    "role": "derived",
+                    "symbol": "cars.csv file inspection",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "cars_table",
+                    "role": "derived",
+                    "symbol": "cars data table",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "cars_profile",
+                    "role": "derived",
+                    "symbol": "cars table profile",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "speed_vector",
+                    "role": "observed",
+                    "symbol": "speed",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "dist_vector",
+                    "role": "observed",
+                    "symbol": "dist",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "ols_fit",
+                    "role": "derived",
+                    "symbol": "OLS fit artifact",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "loo_diagnostic",
+                    "role": "derived",
+                    "symbol": "leave-one-out coefficient diagnostic",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "b0_estimate",
+                    "role": "derived",
+                    "symbol": "B0",
+                    "unit": "unspecified"
+                  },
+                  {
+                    "id": "b1_estimate",
+                    "role": "derived",
+                    "symbol": "B1",
+                    "unit": "unspecified"
+                  }
+                ],
+                "data": [
+                  {
+                    "id": "data_cars",
+                    "source_ref": "data/cars.csv",
+                    "fields": {
+                      "speed": "speed",
+                      "dist": "dist"
+                    },
+                    "unit_overrides": {
+                      "speed": "miles per hour",
+                      "dist": "feet"
+                    }
+                  }
+                ],
+                "operators": [
+                  {
+                    "node_id": "node_inspect_source",
+                    "operator_id": "data.inspect_file",
+                    "inputs": {
+                      "source": "upload.file.1"
+                    },
+                    "outputs": [
+                      "source_inspection"
+                    ],
+                    "parameters": {
+                      "preview_rows": 8,
+                      "preview_columns": 8
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_first_row_header",
+                      "fact_sp1_columns"
+                    ]
+                  },
+                  {
+                    "node_id": "node_read_csv",
+                    "operator_id": "data.read_excel_table",
+                    "inputs": {
+                      "source": "upload.file.1"
+                    },
+                    "outputs": [
+                      "cars_table"
+                    ],
+                    "parameters": {
+                      "sheet": 0,
+                      "header_row": 0,
+                      "columns": [
+                        "speed",
+                        "dist"
+                      ],
+                      "trim_trailing_empty_rows": true,
+                      "row_limit": null
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_first_row_header",
+                      "fact_sp1_columns",
+                      "fact_sp1_use_all_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_profile_cars",
+                    "operator_id": "data.profile_table",
+                    "inputs": {
+                      "table": "cars_table"
+                    },
+                    "outputs": [
+                      "cars_profile"
+                    ],
+                    "parameters": {},
+                    "source_fact_ids": [
+                      "fact_sp1_dataset_cars",
+                      "fact_sp1_columns",
+                      "fact_sp1_use_all_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_speed",
+                    "operator_id": "artifact.extract_vector",
+                    "inputs": {
+                      "artifact": "cars_table"
+                    },
+                    "outputs": [
+                      "speed_vector"
+                    ],
+                    "parameters": {
+                      "path": "speed"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_columns",
+                      "fact_sp1_speed_role",
+                      "fact_sp1_speed_unit",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_dist",
+                    "operator_id": "artifact.extract_vector",
+                    "inputs": {
+                      "artifact": "cars_table"
+                    },
+                    "outputs": [
+                      "dist_vector"
+                    ],
+                    "parameters": {
+                      "path": "dist"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_columns",
+                      "fact_sp1_dist_role",
+                      "fact_sp1_dist_unit",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units"
+                    ]
+                  },
+                  {
+                    "node_id": "node_ols_fit",
+                    "operator_id": "regression.basis_least_squares",
+                    "inputs": {
+                      "x": "speed_vector",
+                      "y": "dist_vector"
+                    },
+                    "outputs": [
+                      "ols_fit"
+                    ],
+                    "parameters": {
+                      "basis": [
+                        {
+                          "kind": "constant"
+                        },
+                        {
+                          "kind": "identity"
+                        }
+                      ],
+                      "sensitivity_threshold": 0.2
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_model_form",
+                      "fact_sp1_intercept_included",
+                      "fact_sp1_param_roles",
+                      "fact_sp1_ols_method",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_loo_review",
+                    "operator_id": "diagnostics.leave_one_out",
+                    "inputs": {
+                      "x": "speed_vector",
+                      "y": "dist_vector"
+                    },
+                    "outputs": [
+                      "loo_diagnostic"
+                    ],
+                    "parameters": {
+                      "zero_intercept": false
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_model_form",
+                      "fact_sp1_intercept_included",
+                      "fact_sp1_ols_method",
+                      "fact_sp1_use_all_observations",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_b0",
+                    "operator_id": "artifact.extract_scalar",
+                    "inputs": {
+                      "artifact": "ols_fit"
+                    },
+                    "outputs": [
+                      "b0_estimate"
+                    ],
+                    "parameters": {
+                      "path": "named_coefficients.intercept"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_param_roles",
+                      "fact_sp1_min_decimal_places",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  },
+                  {
+                    "node_id": "node_extract_b1",
+                    "operator_id": "artifact.extract_scalar",
+                    "inputs": {
+                      "artifact": "ols_fit"
+                    },
+                    "outputs": [
+                      "b1_estimate"
+                    ],
+                    "parameters": {
+                      "path": "named_coefficients.slope"
+                    },
+                    "source_fact_ids": [
+                      "fact_sp1_param_roles",
+                      "fact_sp1_min_decimal_places",
+                      "fact_sp1_original_units",
+                      "fact_sp1_only_describe_observations"
+                    ]
+                  }
+                ],
+                "assumptions": [
+                  {
+                    "id": "assump_rounding_convention",
+                    "statement": "B0 and B1 will be carried at full available double precision and displayed with at least eight decimal places; the problem does not impose any additional rounding rule beyond that minimum precision.",
+                    "basis": "problem_ambiguity",
+                    "source_refs": [
+                      "problem_spec.json#uncertainties/uncert_sp1_rounding_convention"
+                    ],
+                    "affected_model_elements": [
+                      "b0_estimate",
+                      "b1_estimate",
+                      "fa_b0_estimate",
+                      "fa_b1_estimate"
+                    ],
+                    "alternative_scenarios": [
+                      "round the eighth decimal place half-up",
+                      "truncate after the eighth decimal place",
+                      "report the unrounded full-precision estimate at eight or more decimal places"
+                    ],
+                    "sensitivity_checks": [
+                      "Compare eight-, ten-, and twelve-decimal presentations of the same unrounded fitted coefficients.",
+                      "Confirm that any presentation rounding changes only digits beyond the displayed precision and does not alter the underlying OLS equation."
+                    ]
+                  }
+                ],
+                "candidate_models": [
+                  {
+                    "id": "candidate_ols_basis_design_matrix",
+                    "role": "baseline",
+                    "operator_node_ids": [
+                      "node_read_csv",
+                      "node_extract_speed",
+                      "node_extract_dist",
+                      "node_ols_fit"
+                    ],
+                    "selection_metric": "Full-sample OLS residual sum of squares at its minimum.",
+                    "applicability_boundary": "Exactly the 50 observed speed-dist pairs in cars.csv, a linear model with intercept, original units, and descriptive use only; no extrapolation or inference beyond this sample."
+                  },
+                  {
+                    "id": "candidate_ols_with_data_and_loo_checks",
+                    "role": "recommended",
+                    "operator_node_ids": [
+                      "node_inspect_source",
+                      "node_read_csv",
+                      "node_profile_cars",
+                      "node_extract_speed",
+                      "node_extract_dist",
+                      "node_ols_fit",
+                      "node_loo_review",
+                      "node_extract_b0",
+                      "node_extract_b1"
+                    ],
+                    "selection_metric": "Baseline OLS optimum plus data-profile and leave-one-out stability checks.",
+                    "applicability_boundary": "Exactly the 50 observed speed-dist pairs in cars.csv, a linear model with intercept, original units, and descriptive use only; leave-one-out values assess stability within this sample and are not a prediction model for new observations."
+                  }
+                ],
+                "validation": {
+                  "model_families": [
+                    "regression"
+                  ],
+                  "identifiability_checks": [
+                    "The design matrix [1, speed_i] has 50 rows and two columns; the constant-plus-identity basis requires at least two distinct speed values and full column rank.",
+                    "The intercept B0 and slope B1 are separately identified because the basis explicitly includes constant and identity terms and no zero-intercept variant is used.",
+                    "The extracted speed and dist vectors must have matching length 50 so that each response is paired with its own predictor."
+                  ],
+                  "evidence_checks": [
+                    "node_inspect_source must confirm the uploaded CSV metadata and SHA256 before fitting.",
+                    "node_profile_cars must confirm two columns named speed and dist, 50 usable paired rows, and any missing or non-numeric entries that would invalidate the full-sample fit.",
+                    "node_ols_fit must expose named_coefficients.intercept and named_coefficients.slope together with fit diagnostics, and node_extract_b0/node_extract_b1 must retrieve those exact fields."
+                  ],
+                  "robustness_checks": [
+                    "node_loo_review must recompute one-point-left-out intercepts and slopes using every observation once as the omitted point, with zero_intercept set to false.",
+                    "Verify that all 50 observations enter the fit and that the final B0 and B1 are displayed with at least eight decimal places under the selected rounding-presentation convention.",
+                    "Compare the basis least-squares solution with the standard closed-form centered OLS identities using the reported sufficient statistics and residual diagnostics."
+                  ]
+                },
+                "final_answers": [
+                  {
+                    "id": "fa_b0_estimate",
+                    "item": "OLS intercept estimate B0 in feet, reported with at least eight decimal places; descriptive for the 50 observed pairs only.",
+                    "value_ref": "b0_estimate",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_extract_b0",
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  },
+                  {
+                    "id": "fa_b1_estimate",
+                    "item": "OLS slope estimate B1 in feet per mile per hour, reported with at least eight decimal places; descriptive for the 50 observed pairs only.",
+                    "value_ref": "b1_estimate",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_extract_b1",
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  },
+                  {
+                    "id": "fa_fitted_equation",
+                    "item": "Fitted intercept-and-slope equation dist = B0 + B1 * speed in original units, using the full-sample OLS coefficient pair and at least eight displayed decimal places.",
+                    "value_ref": "ols_fit.named_coefficients",
+                    "status": "candidate_design",
+                    "evidence_ids": [
+                      "node_ols_fit",
+                      "upload.file.1"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  }
+]

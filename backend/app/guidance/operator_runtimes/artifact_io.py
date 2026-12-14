@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+import csv
 from datetime import date, datetime, time
 import hashlib
 import json
@@ -127,9 +128,29 @@ def workspace_path(reference: object, work_dir: Path) -> Path:
         raise ValueError("data source escapes the workspace")
     return resolved
 
-def read_excel_table(*, inputs: dict, parameters: dict, random_seed, work_dir: Path) -> dict:
-    del random_seed
-    path = workspace_path(inputs["source"], work_dir)
+def _csv_rows(path: Path, parameters: dict) -> list:
+    if parameters["sheet"] != 0:
+        raise ValueError("CSV has a single table; sheet must be 0")
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        rows = [[cell if cell != "" else None for cell in row] for row in csv.reader(source, strict=True)]
+    header = parameters["header_row"]
+    if header >= len(rows) or not rows[header]:
+        raise ValueError("CSV header_row has no cells")
+    width = len(rows[header])
+    first, start, last, end = (
+        range_boundaries(parameters["cell_range"]) if parameters["cell_range"] else (1, 1, width, len(rows))
+    )
+    if not (1 <= first <= last <= width and start <= header + 1 <= end <= len(rows)):
+        raise ValueError("CSV cell_range must include the header and lie inside the table")
+    selected = []
+    for index, row in enumerate(rows[header:end], start=header + 1):
+        if row and len(row) != width:
+            raise ValueError(f"CSV row {index} has a different width from the header")
+        selected.append((row or [None] * width)[first - 1:last])
+    return selected
+
+
+def _worksheet_rows(path: Path, parameters: dict) -> list:
     book = load_workbook(path, read_only=True, data_only=False)
     try:
         sheet = parameters["sheet"]
@@ -152,10 +173,16 @@ def read_excel_table(*, inputs: dict, parameters: dict, random_seed, work_dir: P
             raise ValueError("cell_range exceeds worksheet bounds")
         if not start_row <= header <= end_row:
             raise ValueError("header_row must lie inside the selected worksheet region")
-        rows = list(page.iter_rows(min_row=header, max_row=end_row,
-                                  min_col=start_column, max_col=end_column, values_only=True))
+        return list(page.iter_rows(min_row=header, max_row=end_row,
+                                   min_col=start_column, max_col=end_column, values_only=True))
     finally:
         book.close()
+
+
+def read_excel_table(*, inputs: dict, parameters: dict, random_seed, work_dir: Path) -> dict:
+    del random_seed
+    path = workspace_path(inputs["source"], work_dir)
+    rows = _csv_rows(path, parameters) if path.suffix.lower() == ".csv" else _worksheet_rows(path, parameters)
     if not rows:
         raise ValueError("header_row has no cells")
     names = [str(value) if value is not None and str(value).strip() else None for value in rows[0]]

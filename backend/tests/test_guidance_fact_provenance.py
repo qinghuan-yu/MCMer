@@ -413,7 +413,7 @@ def _shared_fact_generation():
         model_families=["mixed_integer_linear_optimization"],
         variables=[{
             "id": "result", "role": "derived", "symbol": "d",
-            "unit": "unit", "shape": [],
+            "unit": "unspecified", "shape": [],
         }],
         operators=[{
             "node_id": "estimate", "operator_id": "data.scalar_constant",

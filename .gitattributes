@@ -1,5 +1,9 @@
 # Preserve the original bytes and SHA-256 of archived test evidence.
 backend/closeout/validation/*.xml -text
+backend/closeout/portfolio_task.txt text eol=lf
+backend/closeout/portfolio_case.json text eol=lf
+backend/closeout/closeout_run_receipts.json text eol=lf
+backend/closeout/validation/environment.json text eol=lf
 backend/tests/fixtures/scipy_milp/question.txt text eol=lf
 backend/tests/fixtures/scipy_milp/case.json text eol=lf
 backend/tests/fixtures/ortools_simple_mip/question.txt text eol=lf
@@ -10,3 +14,10 @@ backend/tests/fixtures/anscombe_linear_fit/r10_actions.json text eol=lf
 backend/tests/fixtures/anscombe_linear_fit/offline_verified_guidance.md -text whitespace=cr-at-eol
 # Keep the verified Markdown download byte-identical to its publication receipt.
 backend/tests/fixtures/ortools_simple_mip/verified_guidance.md -text whitespace=cr-at-eol
+backend/tests/fixtures/public_cases/**/*.json text eol=lf
+backend/tests/fixtures/independent_samples/**/*.json text eol=lf
+backend/tests/fixtures/independent_samples/**/*.txt text eol=lf
+backend/tests/fixtures/independent_samples/**/*.csv text eol=lf
+backend/app/guidance/examples/public_cases/**/*.txt text eol=lf
+backend/app/guidance/examples/public_cases/**/*.csv text eol=lf
+backend/app/guidance/examples/public_cases/**/*.json text eol=lf

@@ -2,9 +2,11 @@
 应用配置管理
 """
 import os
+from decimal import Decimal
 from pathlib import Path
 from typing import Optional
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 from dotenv import load_dotenv
 
@@ -49,7 +51,7 @@ class Settings(BaseSettings):
 
     # --- Service ---
     ENV: str = "DEV"
-    HOST: str = "0.0.0.0"
+    HOST: str = "127.0.0.1"
     PORT: int = 8010
 
     # --- Agent ---
@@ -57,6 +59,11 @@ class Settings(BaseSettings):
     MAX_RETRIES: int = 5
     MAX_MEMORY: int = 12
     LLM_REQUEST_TIMEOUT: int = 120
+    MODEL_MAX_CALLS: int = Field(12, gt=0)
+    MODEL_MAX_TOKENS: int = Field(250000, gt=0)
+    MODEL_MAX_SECONDS: int = Field(720, gt=0)
+    MODEL_MAX_CNY: Decimal = Field(Decimal("2"), gt=0, allow_inf_nan=False)
+    MODEL_RATE_CNY_PER_MILLION: Optional[Decimal] = Field(None, gt=0, allow_inf_nan=False)
     WORKFLOW_MODE: str = "standard"
     CODER_MAX_TOTAL_TOOL_CALLS: int = 8
     CODER_MAX_WALL_SECONDS: int = 180

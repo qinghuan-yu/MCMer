@@ -1,0 +1,182 @@
+"""Pending guided tasks. Every edit targets a specific revision and source set."""
+import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+
+from app.core.llm.budget import BudgetStop
+from app.guidance import sheet_suggestion
+from app.guidance.confirmation import confirm_sheet, local_draft, pending_confirmation, source_digest
+from app.guidance.model_sheet import DraftModel, table_options
+from app.services.source_ingest import guidance_question_text
+from app.services.task_service import task_manager
+
+router = APIRouter(prefix="/tasks/{task_id}/model-sheet")
+
+
+class Revision(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    source_digest: str = Field(pattern="^[a-f0-9]{64}$")
+    version: int = Field(ge=0)
+
+
+class Save(Revision):
+    draft: DraftModel
+
+
+class Consent(Revision):
+    confirm: StrictBool
+
+    @field_validator("confirm")
+    @classmethod
+    def explicit(cls, value):
+        if not value:
+            raise ValueError("请先确认本次操作。")
+        return value
+
+
+class Confirm(Consent, Save):
+    pass
+
+
+def confirmed(task):
+    if not task.get("model_confirmation"):
+        return False
+    try:
+        pending_confirmation(task)
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _current(task_id, revision=None, *, unlock=False):
+    task = task_manager.get_task(task_id)
+    if not task:
+        raise HTTPException(404, "任务不存在。")
+    if task.get("modeling_mode") != "guided" or task["status"] != "pending" or task.get("auto_started"):
+        raise HTTPException(409, "只能编辑尚未启动的确认建模任务。")
+    try:
+        digest = source_digest(task)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(409, "请检查题面和附件是否完整，再打开模型。") from exc
+    if revision:
+        if task.get("suggestion_status") == "running":
+            raise HTTPException(409, "正在生成建议，请稍后再编辑。")
+        if revision.source_digest != digest or revision.version != task.get("sheet_version", 0):
+            raise HTTPException(409, "原件或草稿已改变，请刷新后重新核对。")
+        if bool(task.get("model_confirmation")) != unlock:
+            raise HTTPException(409, "确认状态已改变，请先返回编辑或刷新草稿。")
+    return task, digest
+
+
+def save_review_table(task_id: str, revision: str, target: Path, purpose: str, content: bytes) -> dict:
+    """Accept an explicit addition to a complete, unlocked review, after the upload has finished."""
+    try:
+        token = Revision.model_validate_json(revision)
+    except ValueError as exc:
+        raise HTTPException(400, "缺少有效草稿版本，请重新读取。") from exc
+    task, _ = _current(task_id, token)
+    root = Path(task["work_dir"])
+    if (purpose != "supplementary_data" or target.parent != root / "data"
+            or target.suffix.lower() not in {".csv", ".xlsx"} or "#" in target.name):
+        raise HTTPException(400, "核对页只接收 CSV 或 XLSX 数据表，文件名不能含井号。")
+    expected = list(task.get("expected_uploads", []))
+    intent = {"filename": target.name, "purpose": purpose}
+    if intent not in expected:
+        if any(item["filename"].casefold() == target.name.casefold() for item in expected):
+            raise HTTPException(400, "已有同名附件，请核对文件名和用途。")
+        expected.append(intent)
+    with TemporaryDirectory(dir=root) as temp:
+        staged = Path(temp) / "data" / target.name
+        staged.parent.mkdir()
+        staged.write_bytes(content)
+        if not table_options(Path(temp)):
+            raise HTTPException(400, "未找到可用的数据表。请检查文件、首行列名和观测行数。")
+        target.parent.mkdir(exist_ok=True)
+        staged.replace(target)
+    return {"expected_uploads": expected, "sheet_version": token.version + 1}
+
+
+def _state(task, digest):
+    tables = table_options(Path(task["work_dir"]))
+    ai = task.get("model_suggestion") or {}
+    use_ai = ai.get("source_digest") == digest
+    notes = []
+    local = local_draft(task, tables, notes=notes)
+    proposal = ai["draft"] if use_ai else local
+    saved = task.get("model_draft") or {}
+    draft = saved.get("draft") if saved.get("source_digest") == digest else None
+    decision = task.get("model_confirmation")
+    return {
+        "version": task.get("sheet_version", 0), "source_digest": digest,
+        "question": guidance_question_text(task), "tables": tables, "review_notes": list(dict.fromkeys(notes)),
+        "draft": (decision or {}).get("draft") or draft or task.get("previous_draft") or proposal,
+        "suggestion": proposal, "origin": "ai" if use_ai else "local",
+        "locked": bool(decision), "confirmed": confirmed(task),
+        "ai": sheet_suggestion.preview(task, sheet_suggestion.messages(task, tables)),
+    }
+
+
+def _save(task, digest, **fields):
+    saved = task_manager.update_task_fields(task["task_id"], sheet_version=task.get("sheet_version", 0) + 1, **fields)
+    return _state(saved, digest)
+
+
+@router.get("")
+async def get_sheet(task_id: str):
+    return _state(*_current(task_id))
+
+
+@router.put("")
+async def save_sheet(task_id: str, req: Save):
+    task, digest = _current(task_id, req)
+    return _save(task, digest, model_draft={"source_digest": digest, "draft": req.draft.model_dump()})
+
+
+@router.post("/edit")
+async def edit_sheet(task_id: str, req: Revision):
+    task, digest = _current(task_id, req, unlock=True)
+    return _save(task, digest, model_confirmation=None)
+
+
+@router.post("/confirm")
+async def confirm_model(task_id: str, req: Confirm):
+    task, digest = _current(task_id, req)
+    draft = req.draft.model_dump()
+    try:
+        record = confirm_sheet(task, draft, digest)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _save(task, digest, model_confirmation=record, model_draft={"source_digest": digest, "draft": draft})
+
+
+@router.post("/suggest")
+async def suggest(task_id: str, req: Consent):
+    task, digest = _current(task_id, req)
+    tables = table_options(Path(task["work_dir"]))
+    payload = sheet_suggestion.messages(task, tables)
+    preview = sheet_suggestion.preview(task, payload)
+    if not preview["available"]:
+        raise HTTPException(409, preview["reason"])
+    task_manager.claim_suggestion(task_id, task)
+    worker = asyncio.create_task(sheet_suggestion.request_suggestion(task, payload, task_manager))
+    task_manager.register_workflow_task(task_id, worker)
+    try:
+        proposed = await worker
+        if source_digest(task) != digest:
+            raise ValueError("原件已变更。")
+    except asyncio.CancelledError as exc:
+        task_manager.update_task_fields(task_id, suggestion_status="interrupted", status="cancelled")
+        raise HTTPException(409, "建议已取消，请查看用量记录。") from exc
+    except Exception as exc:
+        code, message = ("SUGGESTION_FAILED", "建议已中断，未自动重试。请核对原件和用量。")
+        if isinstance(exc, BudgetStop):
+            code, message = exc.code, str(exc)
+        task_manager.update_task_fields(task_id, suggestion_status="failed", status="failed",
+                                        error_code=code, error_message=message)
+        raise HTTPException(409, message) from exc
+    if proposed is None:
+        return _save(task, digest, suggestion_status="invalid")
+    return _save(task, digest, suggestion_status="returned", model_suggestion={"source_digest": digest, "draft": proposed})

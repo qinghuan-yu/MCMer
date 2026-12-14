@@ -126,3 +126,10 @@ test('chat and history expose subproblem capability coverage', () => {
   assert.match(appSource, /capability_coverage\?: SubproblemCapabilityPayload\[\]/)
   assert.match(appSource, /capability_coverage: context\?\.capability_coverage/)
 })
+
+test('an overflowing horizontal list of stage filters cannot widen the narrow result grid', () => {
+  const source = readFileSync(new URL('../src/components/ChatView.vue', import.meta.url), 'utf8')
+  assert.match(source, /\.chat-container\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*;/)
+  assert.match(source, /\.agent-overview[^{]*\{[^}]*flex-wrap:\s*wrap\s*;/)
+  assert.doesNotMatch(source, /class="monitor-panel"/)
+})

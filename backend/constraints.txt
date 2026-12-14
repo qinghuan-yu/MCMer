@@ -1,0 +1,32 @@
+# Direct dependencies from the tested Windows install, 2026-12-14.
+# Includes pytest and jsonschema for offline tests. Transitive versions may vary.
+fastapi==0.136.3
+uvicorn==0.48.0
+websockets==16.0
+litellm==1.86.1
+redis==7.4.0
+pydantic==2.13.4
+pydantic-settings==2.14.1
+python-dotenv==1.2.2
+httpx==0.28.1
+numpy==2.4.6
+pandas==3.0.3
+scipy==1.17.1
+matplotlib==3.10.9
+seaborn==0.13.2
+openpyxl==3.1.5
+jupyter-client==8.8.0
+nbformat==5.10.4
+ipykernel==7.2.0
+aiofiles==25.1.0
+python-multipart==0.0.29
+tomli==2.4.1
+icecream==2.2.0
+loguru==0.7.3
+latex2mathml==3.81.0
+pypandoc==1.17
+pypandoc_binary==1.17
+pypdf==6.12.1
+python-docx==1.2.0
+pytest==9.0.3
+jsonschema==4.26.0

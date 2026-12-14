@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, StringConstraints, model_validator
@@ -25,6 +26,40 @@ class OperatorParameters(BaseModel):
 
 class EmptyParameters(OperatorParameters):
     """不接受可调参数。"""
+
+
+PositiveSize = Annotated[Number, Field(gt=0, le=10**9)]
+ChangeCharge = Annotated[Number, Field(ge=0, le=10**9)]
+CuboidDimensions = Annotated[list[PositiveSize], Field(min_length=3, max_length=3)]
+
+
+class CuttingScenario(OperatorParameters):
+    r: PositiveSize = Field(description="水平与垂直切割的单位面积费用之比。")
+    e: ChangeCharge | Annotated[list[ChangeCharge], Field(min_length=2, max_length=2)] = Field(
+        description="相继垂直刀转向费用，单值或闭区间 [下界, 上界]，水平切割不清除方向。")
+
+    @model_validator(mode="after")
+    def ordered_charges(self):
+        if isinstance(self.e, list) and self.e[0] > self.e[1]:
+            raise ValueError("change cost interval must be ordered")
+        return self
+
+
+class CuboidCutParameters(OperatorParameters):
+    """固定底面、内含长方体的六面截断切序优化。参数依次为毛坯及成品的长宽高、左正底偏移、垂直单价和各组 r、e。用一个算子统一计算所有情景的顺序数、动态规划最优费用及全部并列切序、换向费区间、即时贪心比较和零换向费准则。以完整 solution 交付，验证族 cuboid_cutting。"""
+    contract_version: ClassVar[str] = "1.0.0"
+    stock: CuboidDimensions
+    target: CuboidDimensions
+    offsets: CuboidDimensions
+    vertical_unit_cost: PositiveSize
+    scenarios: list[CuttingScenario] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def six_distinct_cuts(self):
+        for stock, target, offset in zip(self.stock, self.target, self.offsets):
+            if Fraction(str(target)) + Fraction(str(offset)) >= Fraction(str(stock)):
+                raise ValueError("all six faces require strictly positive removal thickness")
+        return self
 
 
 class MappingParameters(OperatorParameters):
@@ -64,7 +99,7 @@ class ConstantParameters(OperatorParameters):
 
 
 class ExcelParameters(OperatorParameters):
-    """读取 XLSX/XLSM；header_row 是工作表零基行号，cell_range 是包含表头的 A1 矩形。保留行序、内部空行与文本 NA；日期转 ISO，空单元格转 null。公式保留表达式，不计算。变换顺序：区域、空尾行策略、行数限制、选列、改名、填充、矩阵投影；不生成词特征。"""
+    """读取 XLSX/XLSM 或 UTF-8 CSV（sheet=0，保留原始文本）。header_row 是零基行号，cell_range 是包含表头的 A1 矩形。保留行序、内部空行与文本 NA，日期转 ISO，空单元格转 null。公式保留表达式，不计算。依次处理区域、空尾行、行数限制、选列、改名、填充和矩阵投影。"""
     file_inputs: ClassVar[tuple[str, ...]] = ("source",)
     contract_version: ClassVar[str] = "3.0.0"
     sheet: StrictInt | StrictStr = 0
@@ -157,7 +192,7 @@ class SearchParameters(OperatorParameters):
 
 class BasisRegressionParameters(OperatorParameters):
     """按声明基函数最小二乘。无搜索的满秩 constant+identity 返回含诊断的 fit，其 named_coefficients 字段含 intercept 与 slope。"""
-    contract_version: ClassVar[str] = "2.1.0"
+    contract_version: ClassVar[str] = "2.2.0"
     basis: list[BasisTerm] = Field(min_length=1)
     search: SearchParameters | None = None
     sensitivity_threshold: Number = Field(
@@ -257,6 +292,7 @@ class CompiledLinearModel(OperatorParameters):
 
 class MilpParameters(OperatorParameters):
     """仅由编译器构造的 MILP 参数；模型应声明 indexed_linear_model，不直接调用本算子。"""
+    contract_version: ClassVar[str] = "2.1.0"
     model_config = ConfigDict(json_schema_extra={"oneOf": [
         {"required": ["compiled_model"], "properties": {"compiled_model": {"type": "object"}, "indexed_model_template": {"type": "null"}}},
         {"required": ["indexed_model_template"], "properties": {"indexed_model_template": {"type": "object"}, "compiled_model": {"type": "null"}}},

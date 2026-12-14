@@ -7,7 +7,7 @@ import posixpath
 import re
 import shutil
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import Any
 
@@ -41,6 +41,83 @@ PASTED_QUESTION_PATH = Path("inputs/form/question.txt")
 
 class SourceIngestError(RuntimeError):
     """源材料解析失败。"""
+
+
+def upload_path(root: Path, filename: str, purpose: str) -> Path:
+    name = PureWindowsPath(filename)
+    if (not filename or name.name != filename or name.is_reserved() or any(c in filename for c in ':/\\\0<>|"*?')
+            or filename.endswith((" ", "."))):
+        raise ValueError("文件名无效，请使用不含路径的普通文件名。")
+    folder = {"question_source": "inputs/question", "paper_source": "inputs/paper",
+              "supplementary_data": "data", "data": "data"}.get(purpose)
+    if not folder:
+        raise ValueError("附件用途无效。")
+    return root / folder / filename
+
+
+def pending_inputs(task: dict) -> dict:
+    """Only a fresh receipt can satisfy a declared replacement, even if an old file was copied."""
+    root = Path(task["work_dir"])
+    missing = []
+    for item in task.get("expected_uploads", []):
+        path = upload_path(root, **item)
+        digest = task.get("upload_receipts", {}).get(item["filename"])
+        if digest and path.is_file() and not path.is_symlink():
+            with path.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() == digest:
+                    continue
+        missing.append(item)
+    polish = task.get("task_type") == "polish"
+    primary = task.get("source_paper_file" if polish else "source_question_file") or ""
+    input_error = ""
+    question = ""
+    if polish:
+        from app.artifacts.workspace_archive import guidance_revision, validate_revision_input
+        from app.core.workflow_runtime import _resolve_question
+
+        question = _resolve_question(task)
+        if guidance_revision(task):
+            try:
+                validate_revision_input(root, task)
+            except ValueError as exc:
+                input_error = str(exc)
+    else:
+        try:
+            question = guidance_question_text(task)
+            if primary and not any(item["purpose"] == "question_source" for item in missing):
+                _check_pending_source(task, root, Path(primary))
+        except (SourceIngestError, OSError, ValueError):
+            input_error = "题面原件或来源目录缺失，或与已登记的摘要不符。请核对原件后重新提交。"
+    content = task.get("paper_content") if polish else question
+    needs_source = not str(content or "").strip() or (bool(primary) and not Path(primary).is_file())
+    return {
+        "ready": not missing and not needs_source and not input_error,
+        "input_error": input_error,
+        "primary": Path(primary).name if primary else "",
+        "question": question,
+        "paper_content": task.get("paper_content", "") if polish and not input_error else "",
+        "polishing_requirements": (task.get("polishing_requirements") or task.get("feedback", "")) if polish else "",
+        "files": sorted(p.name for p in (root / "data").glob("*") if p.is_file() and not p.is_symlink()),
+        "missing_uploads": missing,
+        "needs_source": needs_source,
+        "offline_example": task.get("offline_example", ""),
+    }
+
+
+def _check_pending_source(task: dict, root: Path, source: Path) -> None:
+    """The decomposition stage uses both the reviewed text and this catalog."""
+    from app.artifacts.input_catalog import InputCatalog
+
+    raw = (root / "input_catalog.json").read_bytes()
+    digest = task.get("input_catalog_sha256")
+    if digest and hashlib.sha256(raw).hexdigest() != digest:
+        raise SourceIngestError("题面目录摘要不一致。")
+    catalog = InputCatalog.model_validate_json(raw)
+    if source.is_symlink() or source.resolve().relative_to(root.resolve()).as_posix() != catalog.source_file:
+        raise SourceIngestError("题面原件与目录不匹配。")
+    with source.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != catalog.source_sha256:
+            raise SourceIngestError("题面原件摘要不一致。")
 
 
 def _safe_extract_zip(zip_path: str, dest_dir: str) -> None:
@@ -108,9 +185,9 @@ def _read_text_like_file(filepath: str) -> str:
         return _extract_docx_text(filepath)
 
     try:
-        return Path(filepath).read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        return Path(filepath).read_text(encoding="utf-8", errors="ignore")
+        return Path(filepath).read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise SourceIngestError("文件含无效文本，请转成 UTF-8 后重新上传。") from exc
     except Exception as exc:
         raise SourceIngestError(f"文件读取失败: {exc}") from exc
 
@@ -188,31 +265,78 @@ def _score_question_source(path: str, text: str = "") -> int:
     return score
 
 
-def ingest_question_source(saved_path: str, task: dict) -> dict[str, Any]:
-    text = _read_text_like_file(saved_path).strip()
+def validate_question_text(text: str) -> str:
+    text = text.removeprefix("\ufeff").strip()
+    if not text or "\x00" in text or "\ufffd" in text:
+        raise SourceIngestError("题面为空或存在无法读取的字符，请核对原件或重新粘贴。")
+    return text
+
+
+def ingest_question_source(saved_path: str, task: dict, *, staging_root: Path | None = None) -> dict[str, Any]:
+    root = Path(task["work_dir"])
+    source = Path(saved_path)
+    if staging_root is not None:
+        source = staging_root / source.relative_to(root)
+    text = validate_question_text(_read_text_like_file(str(source)))
     updates: dict[str, Any] = {}
     current_source_file = str(task.get("source_question_file") or "").strip()
     previous_text = str(task.get("source_question_text") or "").strip()
     current_score = _score_question_source(current_source_file, previous_text) if current_source_file else -10**9
     new_score = _score_question_source(saved_path, text)
 
-    pasted = Path(task["work_dir"]) / PASTED_QUESTION_PATH
-    if not current_source_file or Path(current_source_file) == pasted or new_score >= current_score:
+    pasted = root / PASTED_QUESTION_PATH
+    if (not current_source_file or Path(current_source_file) in {pasted, Path(saved_path)}
+            or new_score >= current_score):
         build_input_catalog(
-            saved_path,
-            work_dir=task["work_dir"],
+            source,
+            work_dir=staging_root or root,
             extracted_text=text,
         )
         updates.update({
             "source_question_text": text,
             "source_question_file": saved_path,
             "input_catalog_ref": "input_catalog.json",
+            "input_catalog_sha256": hashlib.sha256(((staging_root or root) / "input_catalog.json").read_bytes()).hexdigest(),
         })
         if task.get("pasted_question_sha256") or str(task.get("source_question") or "").strip() == previous_text:
             updates["source_question"] = text
         if not task.get("pasted_question_sha256") and str(task.get("question") or "").strip() == previous_text:
             updates["question"] = text
     return updates
+
+
+def save_question_upload(filepath: str, content: bytes, task: dict) -> dict[str, Any]:
+    """Validate the bytes and build their catalog before replacing either original."""
+    target = Path(filepath)
+    if target.suffix.lower() not in QUESTION_SOURCE_EXTENSIONS:
+        raise SourceIngestError("题面请使用 TXT、MD、DOCX 或可提取文本的 PDF。")
+    root = Path(task["work_dir"])
+    with TemporaryDirectory(dir=root) as temp:
+        staging = Path(temp)
+        source = staging / target.relative_to(root)
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(content)
+        try:
+            updates = ingest_question_source(filepath, task, staging_root=staging)
+        except (SourceIngestError, OSError):
+            raise
+        except Exception as exc:
+            raise SourceIngestError("题面无法解析，请检查文档内容，或粘贴题面文字。") from exc
+        target.parent.mkdir(parents=True, exist_ok=True)
+        backup = staging / "previous"
+        if updates and target.exists():
+            shutil.copyfile(target, backup)
+        source.replace(target)
+        if updates:
+            try:
+                (staging / "input_catalog.json").replace(root / "input_catalog.json")
+            except OSError:
+                if backup.exists():
+                    backup.replace(target)
+                else:
+                    target.unlink()
+                raise
+        return updates
 
 
 def ingest_pasted_question(task: dict) -> dict[str, Any]:
@@ -230,7 +354,12 @@ def ingest_pasted_question(task: dict) -> dict[str, Any]:
         staged = Path(directory) / "question.txt"
         staged.write_bytes(data)
         try:
-            os.link(staged, source)
+            # Windows rename refuses an existing destination and does not
+            # require hard-link privileges. POSIX rename could overwrite it.
+            if os.name == "nt":
+                os.rename(staged, source)
+            else:
+                os.link(staged, source)
         except FileExistsError:
             if source.read_bytes() != data:
                 raise SourceIngestError("已保存的粘贴题面与任务文字不一致。")

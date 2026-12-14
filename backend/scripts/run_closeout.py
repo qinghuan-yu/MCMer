@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from decimal import Decimal
 import hashlib
 import json
 import os
@@ -19,6 +20,22 @@ sys.path.insert(0, str(BACKEND))
 MODEL = "deepseek/deepseek-flash"
 ENDPOINT = "https://api.deepseek.com"
 DEFAULT_CASE = BACKEND / "closeout/portfolio_case.json"
+
+
+from app.core.llm.budget import reserve_tokens, valid_usage as _valid_usage
+
+
+def _peak_cost(usage):
+    # 2026-12-14 官网峰值价，单位为元。缓存细目缺失时按未命中计。
+    if "prompt_tokens" not in usage:
+        return Decimal(8) * usage["total_tokens"] / 1_000_000
+    prompt = usage["prompt_tokens"]
+    hit = usage.get("prompt_cache_hit_tokens")
+    if hit is None:
+        hit = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+    if type(hit) is not int or not 0 <= hit <= prompt:
+        hit = 0
+    return (Decimal("0.04") * hit + 2 * (prompt - hit) + 8 * usage["completion_tokens"]) / 1_000_000
 
 
 def sha(path):
@@ -82,16 +99,39 @@ class BudgetLedger:
         return sum(c["usage"]["total_tokens"] if c.get("usage") else c["reserved_tokens"]
                    for c in self.state["calls"])
 
+    def check_usage(self):
+        for record in self.state["calls"]:
+            if not _valid_usage(record.get("usage")):
+                raise RuntimeError("unknown token usage; stop further calls")
+            if record["usage"]["total_tokens"] > record["reserved_tokens"]:
+                raise RuntimeError("usage exceeds reservation; stop further calls")
+            if record.get("status") != "returned":
+                raise RuntimeError("failed provider call; stop further calls")
+
+    def spend_summary(self):
+        calls = self.state["calls"]
+        known = [c["usage"] for c in calls if _valid_usage(c.get("usage"))]
+        charged = self.charged_tokens()
+        return {
+            "calls_total": len(calls), "known_tokens": sum(u["total_tokens"] for u in known),
+            "unknown_usage_calls": len(calls) - len(known), "charged_tokens": charged,
+            "peak_estimate_cny": (format(sum(map(_peak_cost, known), Decimal(0)), ".8f")
+                                  if len(known) == len(calls) else None),
+            "conservative_cny": format(Decimal(8) * charged / 1_000_000, ".8f"),
+        }
+
     def reserve(self, *, history, max_tokens, agent, tools=None):
+        self.check_usage()
         if len(self.state["calls"]) >= self.limits["max_calls"]:
             raise RuntimeError("total API call budget exhausted")
         if type(max_tokens) is not int or not 0 < max_tokens <= 32768:
             raise ValueError("invalid output token limit")
         # UTF-8 字节数作为文本 token 的保守预留，并包含消息封装余量；不调用网络计数器。
-        model_input = {"messages": history, "tools": tools} if tools else history
-        reserved = len(json.dumps(model_input, ensure_ascii=False).encode("utf-8")) + max_tokens + 1024
+        reserved = reserve_tokens(history, tools, max_tokens)
         if self.charged_tokens() + reserved > self.limits["max_total_tokens"]:
             raise RuntimeError("total token budget cannot reserve this request")
+        if "max_cny" in self.limits and (self.charged_tokens() + reserved) * 8 > self.limits["max_cny"] * 1_000_000:
+            raise RuntimeError("CNY budget cannot reserve this request")
         record = {"number": len(self.state["calls"]) + 1, "agent": agent, "status": "started",
                   "reserved_tokens": reserved, "max_tokens": max_tokens, "usage": None}
         self.state["calls"].append(record)
@@ -99,7 +139,7 @@ class BudgetLedger:
         return record["number"]
 
     def finish(self, number, *, status, usage=None, **details):
-        if usage is not None and (type(usage.get("total_tokens")) is not int or usage["total_tokens"] <= 0):
+        if not _valid_usage(usage):
             usage = None
         self.state["calls"][number - 1].update(status=status, usage=usage, **details)
         self.flush()
@@ -132,6 +172,8 @@ def prepare_run(case_path, root):
     target = root / "inputs/question" / case["task_file"]
     target.parent.mkdir(parents=True)
     shutil.copy2(Path(case_path).parent / case["task_file"], target)
+    if sha(target) != case["task_sha256"]:
+        raise ValueError("copied task SHA mismatch")
     for item in case.get("attachments", []):
         data = root / "data" / item["file"]
         data.parent.mkdir(exist_ok=True)
@@ -147,9 +189,17 @@ def prepare_run(case_path, root):
     return task
 
 
-def validate_request(request):
+def validate_request(request, *, allowed_data=None):
     if request.get("max_attempts") != 1:
         raise ValueError("unrecorded retries are prohibited")
+    if allowed_data is not None:
+        # 请求只来自新建的隔离任务；再检查序列化后的模型与工具反馈，不记录可疑内容。
+        history = json.dumps(request["history"], ensure_ascii=False)
+        data_refs = set(re.findall(r"\bdata/([\w.-]+\.(?:xlsx|csv))\b", history, re.I))
+        if (data_refs - set(allowed_data) or re.search(
+                r"(?:(?<!\w)[A-Za-z]:\\{2,}|/(?:home|Users|root)/|\.local/|runtime_config\.json|tests/fixtures/)",
+                history, re.I)):
+            raise ValueError("request material outside the approved public inputs")
     supplied = request.get("tools")
     if not supplied:
         return
@@ -162,7 +212,7 @@ def validate_request(request):
         raise ValueError("only the registered mathematical workspace tools may be sent during modeling")
 
 
-def build_pipeline(*, ledger=None, root=None, secret="", live=False):
+def build_pipeline(*, ledger=None, root=None, secret="", live=False, allowed_data=None):
     from app.guidance import workflow
     from app.core.llm.llm import LLM
 
@@ -174,7 +224,7 @@ def build_pipeline(*, ledger=None, root=None, secret="", live=False):
                 raise ValueError("provider or credential binding changed")
 
         async def chat(self, **kwargs):
-            validate_request(kwargs)
+            validate_request(kwargs, allowed_data=allowed_data)
             outgoing = {"model": self.model, "endpoint": self.base_url,
                         "temperature": self.temperature, **kwargs}
             if secret in json.dumps(outgoing, ensure_ascii=False):
@@ -190,6 +240,7 @@ def build_pipeline(*, ledger=None, root=None, secret="", live=False):
                 usage = response.usage.model_dump() if response.usage else None
                 ledger.finish(number, status="returned", usage=usage,
                               finish_reason=response.choices[0].finish_reason)
+                ledger.check_usage()
                 if response.model != "deepseek-flash":
                     raise RuntimeError("provider returned an unexpected model")
                 return response
@@ -240,6 +291,7 @@ def math_runtime_snapshot(runtime_dir):
 
 def code_sha(runtime_snapshot):
     files = [*sorted((BACKEND / "app").rglob("*.py")), Path(__file__).resolve(),
+             BACKEND / "scripts/public_trials.py",
              *(BACKEND / "dsh" / name for name in ("math-turn.mjs", "package.json", "package-lock.json"))]
     payload = [(p.relative_to(BACKEND).as_posix(), sha(p)) for p in files]
     payload.append(("installed_math_runtime", runtime_snapshot))
@@ -255,6 +307,9 @@ async def main():
     args = parser.parse_args()
     case = validate_case(args.case)
     suite_root = args.root.resolve()
+    from scripts import public_trials
+    if args.live and public_trials.in_scope(args.case, case.get("case_id"), suite_root):
+        public_trials.preflight(args.case, suite_root)
     suite_root.mkdir(parents=True, exist_ok=True)
     # 拒绝并发写入同一账本。中断留下锁时须核对在途请求，不能另起目录清零。
     lock = suite_root / "run.lock"
@@ -289,7 +344,8 @@ async def main():
         events = []
         try:
             task = prepare_run(args.case, root)
-            pipeline = build_pipeline(ledger=ledger, root=root, secret=secret, live=True)
+            pipeline = build_pipeline(ledger=ledger, root=root, secret=secret, live=True,
+                                      allowed_data={item["file"] for item in case.get("attachments", [])})
             metadata = {"mode": "live", "model": MODEL, "endpoint": ENDPOINT,
                 "case_sha256": sha(args.case), "code_sha256": current_code, "budget": case["budget"],
                 "math_runtime": runtime_snapshot,
@@ -329,11 +385,12 @@ async def main():
                     summary.setdefault("verification_errors", {})[field] = type(error).__name__
                 if not summary[field]:
                     summary["status"] = "failed"
+            try:
+                ledger.check_usage()
+            except RuntimeError as error:
+                summary.update(status="failed", stop_reason=str(error))
             ledger.end_run(status=summary["status"], seconds=summary["seconds"])
-            summary["calls_total"] = len(ledger.state["calls"])
-            summary["known_tokens"] = sum(c["usage"]["total_tokens"] for c in ledger.state["calls"] if c.get("usage"))
-            summary["unknown_usage_calls"] = sum(not c.get("usage") for c in ledger.state["calls"])
-            summary["charged_tokens"] = ledger.charged_tokens()
+            summary.update(ledger.spend_summary())
             save(root / "run_summary.json", summary, secret)
             print(json.dumps({"event": "finished", **summary}, ensure_ascii=True), flush=True)
     finally:

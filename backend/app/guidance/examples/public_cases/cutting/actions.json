@@ -1,0 +1,1399 @@
+[
+  {
+    "agent": "GuidanceDecomposerStructure",
+    "submission": {
+      "schema_version": "1.0",
+      "task_summary": "1997年全国大学生数学建模竞赛B题“截断切割”：在一个位置预定的成品长方体约束下安排六个面的截断切割次序，建立以切割面积费用和垂直方向切换调整费用为构成的最小费用优化模型；回答切割方式计数、模型与求解方法、贪心准则评价、e=0时的简明准则，并用四组参数实例验证，最后一组给出所有最优解与讨论。",
+      "subproblems": [
+        {
+          "id": "subproblem-1",
+          "request_quote": "试为这些部门设计一种安排各面加工次序（称“切割方式”）的方法，使加工费用最少。详细要求如下：1）需考虑的不同切割方式的总数。2）给出上述问题的数学模型和求解方法。3）试对某部门用的如下准则作出评价：每次选择一个加工费用最少的待切割面进行切割。4）对于 e = 0 的情形有无简明的优化准则。5）用以下实例验证你的方法：待加工长方体和成品长方体的长、宽、高分别为 10、14.5、19 和 3、2、4，二者左侧面、正面、底面之间的距离分别为 6、7、9（单位均为厘米）。垂直切割费用为每平方厘米 1 元，r 和 e 的数据有以下 4 组：a. r = 1，e = 0；b. r = 1.5，e = 0；c. r = 8，e = 0；d. r = 1.5；2 <= e <= 15。对最后一组数据应给出所有最优解，并进行讨论。",
+          "title": "截断切割优化模型、准则分析与实例验证",
+          "objective": "在底面固定的条件下，为六面截断切割建立最小加工费用模型，给出求解方法和各项准则分析，并完成四组参数实例的最优方案计算与讨论。",
+          "description": "同一优化模型下需统一处理切割方式计数、数学模型与求解、贪心准则评价、e=0优化准则以及实例参数情景和最优解检验。将六次切割次序作为决策对象，目标费用由各次切割面积费用和垂直切割方向切换调整费用组成。",
+          "brief_description": "建立并求解六面截断切割次序优化问题，逐项回答计数、模型、准则、e=0情形和四组实例。",
+          "goals": [
+            "分析并计算需考虑的不同切割方式总数，说明计数依据和底面固定、对应面平行等条件的影响。",
+            "建立六面截断切割次序优化的数学模型，明确决策变量、目标函数、约束条件和费用构成。",
+            "给出可执行的求解方法，包括枚举、动态规划、分支定界或等价转化等，并说明最优性保证与计算规模。",
+            "评价“每次选择加工费用最少的待切割面”这一贪心准则，分析其是否总能得到全局最优，必要时给出反例或适用条件。",
+            "研究e=0情形是否存在简明优化准则，并给出准则表述及理由或证明思路。",
+            "用题目给出的长宽高、间距和四组r、e数据进行实例计算，给出各组最优切割方式及最优费用。",
+            "对d组r=1.5、2<=e<=15给出所有最优解，并讨论e变化时最优解的结构或切换情况。",
+            "汇总模型、求解、评价和实例结果，形成可直接回答题目五个详细要求的完整报告。",
+            "对最优方案进行费用构成与约束检验，说明各次切割顺序、面积费用和调整费用计算的一致性。",
+            "分析模型对参数r、e变化的敏感性，特别讨论水平与垂直切割费用比例以及方向切换费用的影响。"
+          ],
+          "inputs": [
+            "待加工长方体长、宽、高：10、14.5、19厘米",
+            "成品长方体长、宽、高：3、2、4厘米",
+            "成品与待加工体左侧面、正面、底面之间的距离：6、7、9厘米",
+            "垂直切割单位面积费用为每平方厘米1元",
+            "水平切割单位面积费用为垂直切割单位面积费用的r倍",
+            "垂直切割方向不平行时因调整刀具产生的额外费用e",
+            "四组参数：a. r=1,e=0；b. r=1.5,e=0；c. r=8,e=0；d. r=1.5,2<=e<=15",
+            "底面由工艺要求事先指定，切割过程中与水平工作台接触的底面固定"
+          ],
+          "outputs": [
+            "需考虑的不同切割方式总数及其计数推导",
+            "六面截断切割次序优化模型：决策变量、目标函数、约束和费用表达式",
+            "求解方法及最优性说明",
+            "对“每次选择费用最少待切割面”贪心准则的评价结论与依据",
+            "e=0情形下的简明优化准则及其理由或证明",
+            "实例a：r=1,e=0时的最优切割方式与最优费用",
+            "实例b：r=1.5,e=0时的最优切割方式与最优费用",
+            "实例c：r=8,e=0时的最优切割方式与最优费用",
+            "实例d：r=1.5,2<=e<=15时的所有最优解、对应费用及随e变化的讨论",
+            "最优方案的费用构成、约束检验和结果说明"
+          ],
+          "constraints": [
+            "通常需经过6次截断切割，分别对应成品长方体的六个面",
+            "每次切割沿与成品某个表面对应的平面进行，切割后物体分成两部分",
+            "待加工长方体与成品长方体的对应表面平行",
+            "与水平工作台接触的长方体底面事先指定",
+            "水平切割单位面积费用为垂直切割单位面积费用的r倍",
+            "垂直切割单位面积费用在实例中为每平方厘米1元",
+            "先后两次垂直切割平面不平行时产生额外调整费用e，不论其间是否穿插水平切割",
+            "实例中间距为成品与待加工体左侧面、正面、底面之间的距离6、7、9厘米",
+            "d组参数取r=1.5且2<=e<=15，并要求给出所有最优解"
+          ],
+          "assumptions": [
+            "每次切割均沿成品对应平面的位置进行，切去外侧废料，不改变后续切割面的预定位置",
+            "各次切割面积由当前剩余长方体在对应切割平面上的截面面积确定",
+            "垂直方向分为左右和前后两组平行切割面，方向切换费用按题意的e计一次调整费用",
+            "水平切割与垂直切割的单位面积费用比例固定为r",
+            "底面固定意味着不能通过翻转工件来改变水平切割费用结构",
+            "切割方式由六次切割的先后顺序刻画，且每个面必须且只需切割一次"
+          ],
+          "candidate_directions": [
+            "六面切割顺序的全排列枚举与费用计算",
+            "状态压缩动态规划按已切割面集合求最小累计费用",
+            "分支定界或剪枝搜索利用平行面与对称性减少计算",
+            "将垂直面切换费用建模为排列中的方向变化代价",
+            "贪心准则的反例构造与最坏情形分析",
+            "e=0时将问题转化为仅由切割面积决定的排序或成对切割准则",
+            "对r和e进行敏感性分析及临界值讨论",
+            "用四组实例进行数值验证并穷举确认d组所有最优解"
+          ],
+          "problem_type": "组合优化；排序优化；数学建模与实例验证",
+          "depends_on_subproblem_ids": []
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceDecomposerStructure",
+    "submission": {
+      "schema_version": "1.0",
+      "task_summary": "完成1997年全国大学生数学建模竞赛B题截断切割的统一建模、方案计数、求解方法设计、贪心准则评价、e=0情形优化准则分析，以及给定实例在四组参数下的最优切割方式与全部最优解讨论。",
+      "subproblems": [
+        {
+          "id": "subproblem-1",
+          "request_quote": "试为这些部门设计一种安排各面加工次序（称“切割方式”）的方法，使加工费用最少。",
+          "title": "截断切割最优加工顺序的统一建模、求解与实例验证",
+          "objective": "设计六个切割面的加工次序，使切割面积费用与垂直切割刀具调整额外费用之和最小，并完成方案计数、数学模型、求解方法、贪心准则评价、e=0简明准则及实例验证。",
+          "description": "从位置和尺寸已知的长方体毛坯中加工出位置固定的成品长方体，按水平与垂直切割定义单位面积费用比r，并对先后两次不平行垂直切割收取调整费e。需要统一处理方案总数、优化模型、算法、策略评价、特殊情形准则和四组参数实例，特别给出最后一组参数下所有最优解及讨论。",
+          "brief_description": "截断切割加工顺序的组合优化建模、求解、策略分析与实例验证。",
+          "goals": [
+            "明确六个切割面、水平与垂直切割方向、底面固定条件以及切割顺序的表示方式，定义总加工费用。",
+            "计算并推导需考虑的不同切割方式总数，说明是否计入水平切割穿插及垂直切割方向排列。",
+            "建立以切割顺序为决策变量的组合优化或排序优化数学模型，给出目标函数、切割面积计算、调整费触发规则和全部约束。",
+            "设计求解方法，可采用穷举、动态规划、分支定界、相邻交换或成对比较等，并说明算法正确性和复杂度。",
+            "评价每次选择当前加工费用最少的待切割面进行切割的贪心准则，分析其是否全局最优，给出反例、适用条件或理论依据。",
+            "分析e=0情形是否存在简明优化准则，若能给出则证明其最优性，若不能则说明原因。",
+            "用给定实例验证方法，计算a、b、c、d四组参数下的最优切割方式和最小加工费用，并对d组2<=e<=15给出所有最优解及随e变化的讨论。",
+            "对模型、算法和实例结果进行约束检验、费用分解核验和结论说明，确保每个面恰好切割一次且成品尺寸与位置满足要求。"
+          ],
+          "inputs": [
+            "待加工长方体长、宽、高分别为10、14.5、19厘米。",
+            "成品长方体长、宽、高分别为3、2、4厘米，且与毛坯对应表面平行、位置预定。",
+            "成品与毛坯左侧面、正面、底面之间的距离分别为6、7、9厘米。",
+            "垂直切割单位面积费用为每平方厘米1元，水平切割单位面积费用为垂直切割的r倍。",
+            "先后两次垂直切割平面不平行时需支付刀具调整额外费用e。",
+            "由工艺要求，与水平工作台接触的长方体底面事先指定。",
+            "参数组a：r=1，e=0。",
+            "参数组b：r=1.5，e=0。",
+            "参数组c：r=8，e=0。",
+            "参数组d：r=1.5，2<=e<=15，并要求给出所有最优解并讨论。"
+          ],
+          "outputs": [
+            "不同切割方式的总数及其推导过程。",
+            "截断切割问题的数学模型，包括符号说明、决策变量、目标函数、切割面积表达式、调整费规则和约束条件。",
+            "求解该模型的算法或求解方法，以及必要的复杂度、正确性或枚举/递推依据。",
+            "对每次选择当前加工费用最少待切割面的贪心准则的评价结论，包括反例、适用范围或与全局最优的关系。",
+            "e=0情形下简明优化准则的存在性结论、准则表述及证明或否证。",
+            "实例中a、b、c、d四组参数下的最优切割顺序、最小加工费用和费用分解。",
+            "d组r=1.5且2<=e<=15时的所有最优解，以及最优解和最优费用随e变化的分段、阈值或并列情况讨论。",
+            "约束检验与结果核验，包括每面切割一次、底面固定、成品尺寸和位置满足、费用计算一致性。"
+          ],
+          "constraints": [
+            "切割方式由六个面的加工次序确定，每个面必须且只能切割一次。",
+            "水平切割单位面积费用是垂直切割单位面积费用的r倍。",
+            "先后两次垂直切割平面不平行时需额外支付调整费e，不论其间是否穿插水平切割。",
+            "与水平工作台接触的长方体底面事先指定且固定。",
+            "毛坯和成品对应表面平行，成品尺寸和位置预定。",
+            "切割后的尺寸和位置必须能够形成指定成品长方体。",
+            "实例验证必须覆盖a、b、c、d四组参数，并对d组给出2<=e<=15范围内的全部最优解。"
+          ],
+          "assumptions": [
+            "每次截断切割沿一个与成品或毛坯表面平行的平面进行，切割费用按该次切割平面的截面积计算。",
+            "水平与垂直切割方向相对于固定工作台和指定底面定义。",
+            "垂直切割调整费只在相邻两次垂直切割方向不平行时触发一次，水平切割不改变垂直切割方向是否平行的判定。",
+            "切割顺序不同但最终成品相同，均作为可行切割方式考虑。",
+            "所需数据均来自题面，不引入题面之外的参数取值。"
+          ],
+          "candidate_directions": [
+            "六面切割顺序的全排列枚举与对称性/可行性剪枝。",
+            "按水平切割和垂直切割分层建立组合优化模型。",
+            "动态规划或状态压缩记录已切割面集合与最近垂直切割方向。",
+            "分支定界或下界估计加速最优顺序搜索。",
+            "相邻交换分析、成对比较和排序准则推导。",
+            "对贪心准则构造反例或证明其局部最优性质。",
+            "对e=0情形推导基于切割面积或方向分组的简明优先级准则。",
+            "对d组参数进行e的区间扫描、阈值分析和并列最优解枚举。"
+          ],
+          "problem_type": "组合优化与排序优化",
+          "depends_on_subproblem_ids": []
+        }
+      ],
+      "data_sources": [],
+      "source_requirements": []
+    }
+  },
+  {
+    "agent": "GuidanceDecomposerFacts",
+    "submission": {
+      "locked_facts": [
+        {
+          "fact_id": "F001",
+          "statement": "截断切割定义为将物体沿某个切割平面分成两部分。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "cutting_process.definition",
+          "value": "沿某个切割平面将物体分成两部分",
+          "unit": ""
+        },
+        {
+          "fact_id": "F002",
+          "statement": "从长方体中加工出一个已知尺寸、位置预定的长方体，通常要经过6次截断切割。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "cutting_process.number_of_cuts",
+          "value": 6,
+          "unit": "次"
+        },
+        {
+          "fact_id": "F003",
+          "statement": "待加工毛坯长方体与成品长方体的对应表面平行，且成品尺寸和位置预定。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "geometry.parallel_surfaces_and_predetermined_product",
+          "value": "对应表面平行且成品尺寸、位置预定",
+          "unit": ""
+        },
+        {
+          "fact_id": "F004",
+          "statement": "水平切割单位面积的费用是垂直切割单位面积费用的r倍。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "cost.horizontal_to_vertical_unit_area_ratio",
+          "value": "r",
+          "unit": "1"
+        },
+        {
+          "fact_id": "F005",
+          "statement": "当先后两次垂直切割的平面不平行时，不论其间是否穿插水平切割，因调整刀具需支付额外费用e。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-3"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "cost.vertical_nonparallel_adjustment_fee",
+          "value": "e",
+          "unit": "元"
+        },
+        {
+          "fact_id": "F006",
+          "statement": "由工艺要求，与水平工作台接触的长方体底面是事先指定且固定的。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "constraint.bottom_face_fixed",
+          "value": true,
+          "unit": ""
+        },
+        {
+          "fact_id": "F007",
+          "statement": "实例中待加工长方体的长为10厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.rough_block.length_cm",
+          "value": 10,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F008",
+          "statement": "实例中待加工长方体的宽为14.5厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.rough_block.width_cm",
+          "value": 14.5,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F009",
+          "statement": "实例中待加工长方体的高为19厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.rough_block.height_cm",
+          "value": 19,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F010",
+          "statement": "实例中成品长方体的长为3厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.product.length_cm",
+          "value": 3,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F011",
+          "statement": "实例中成品长方体的宽为2厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.product.width_cm",
+          "value": 2,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F012",
+          "statement": "实例中成品长方体的高为4厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.product.height_cm",
+          "value": 4,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F013",
+          "statement": "实例中成品与毛坯左侧面之间的距离为6厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.distance_left_cm",
+          "value": 6,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F014",
+          "statement": "实例中成品与毛坯正面之间的距离为7厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.distance_front_cm",
+          "value": 7,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F015",
+          "statement": "实例中成品与毛坯底面之间的距离为9厘米。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.distance_bottom_cm",
+          "value": 9,
+          "unit": "cm"
+        },
+        {
+          "fact_id": "F016",
+          "statement": "实例中垂直切割费用为每平方厘米1元。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.vertical_cut.unit_area_cost_yuan_per_cm2",
+          "value": 1,
+          "unit": "元/平方厘米"
+        },
+        {
+          "fact_id": "F017",
+          "statement": "实例参数r和e共有a、b、c、d四组。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9",
+            "inputs/question/question.txt#paragraph-10",
+            "inputs/question/question.txt#paragraph-11",
+            "inputs/question/question.txt#paragraph-12",
+            "inputs/question/question.txt#paragraph-13"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.parameter_group_count",
+          "value": 4,
+          "unit": "组"
+        },
+        {
+          "fact_id": "F018",
+          "statement": "参数组a中r=1。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-10"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_a.r",
+          "value": 1,
+          "unit": "1"
+        },
+        {
+          "fact_id": "F019",
+          "statement": "参数组a中e=0。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-10"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_a.e_yuan",
+          "value": 0,
+          "unit": "元"
+        },
+        {
+          "fact_id": "F020",
+          "statement": "参数组b中r=1.5。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-11"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_b.r",
+          "value": 1.5,
+          "unit": "1"
+        },
+        {
+          "fact_id": "F021",
+          "statement": "参数组b中e=0。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-11"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_b.e_yuan",
+          "value": 0,
+          "unit": "元"
+        },
+        {
+          "fact_id": "F022",
+          "statement": "参数组c中r=8。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-12"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_c.r",
+          "value": 8,
+          "unit": "1"
+        },
+        {
+          "fact_id": "F023",
+          "statement": "参数组c中e=0。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-12"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_c.e_yuan",
+          "value": 0,
+          "unit": "元"
+        },
+        {
+          "fact_id": "F024",
+          "statement": "参数组d中r=1.5。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-13"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_d.r",
+          "value": 1.5,
+          "unit": "1"
+        },
+        {
+          "fact_id": "F025",
+          "statement": "参数组d中调整费e的取值范围为2<=e<=15，端点包含在内。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-13"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_d.e_interval_yuan",
+          "value": "2 <= e <= 15",
+          "unit": "元"
+        },
+        {
+          "fact_id": "F026",
+          "statement": "对参数组d应给出所有最优解并进行讨论。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-14"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_d.require_all_optimal_solutions_and_discussion",
+          "value": true,
+          "unit": ""
+        },
+        {
+          "fact_id": "F027",
+          "statement": "切割方式由各面的加工次序确定，六个切割面各对应一次截断切割。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-2",
+            "inputs/question/question.txt#paragraph-4"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "cutting_method.face_order_rule",
+          "value": "各面加工次序，每个面对应一次切割",
+          "unit": ""
+        },
+        {
+          "fact_id": "F028",
+          "statement": "实例验证需覆盖a、b、c、d四组参数。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-9",
+            "inputs/question/question.txt#paragraph-10",
+            "inputs/question/question.txt#paragraph-11",
+            "inputs/question/question.txt#paragraph-12",
+            "inputs/question/question.txt#paragraph-13"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "instance.validation_required_for_all_groups",
+          "value": true,
+          "unit": ""
+        }
+      ],
+      "uncertainties": [
+        {
+          "uncertainty_id": "U001",
+          "statement": "题面要求计算需考虑的不同切割方式总数，但未明确计数口径：六个面全排列、相对面互换是否视为相同、水平切割穿插位置是否单独区分等。本审计不锁定总方式数。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-4",
+            "inputs/question/question.txt#paragraph-5"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "counting_convention_for_distinct_cutting_methods",
+          "candidate_values": [
+            "6! = 720",
+            "对相对面或水平穿插作对称约简后的数量",
+            "其他计数口径"
+          ],
+          "unit": "种"
+        },
+        {
+          "uncertainty_id": "U002",
+          "statement": "参数组d仅给出2<=e<=15，未说明e是连续实数还是整数；这将影响最优解随e变化的分段讨论方式。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-13"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_d.e_continuity",
+          "candidate_values": [
+            "连续实数区间 [2,15]",
+            "整数集合 {2,3,...,15}"
+          ],
+          "unit": "元"
+        },
+        {
+          "uncertainty_id": "U003",
+          "statement": "题面要求对最后一组给出所有最优解并进行讨论，但未细化是否需对每个e值枚举全部并列最优切割顺序，还是只需给出随e变化的分段最优解集合及讨论。",
+          "source_refs": [
+            "inputs/question/question.txt#paragraph-14"
+          ],
+          "subproblem_ids": [
+            "subproblem-1"
+          ],
+          "semantic_key": "case_d.all_optimal_solutions_scope",
+          "candidate_values": [
+            "对区间内每个e给出全部并列最优顺序",
+            "给出随e变化的分段最优解集合及讨论"
+          ],
+          "unit": ""
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceSourceInterpreter",
+    "submission": {
+      "decisions": [
+        {
+          "uncertainty_id": "U001",
+          "subproblem_ids": [
+            "problem1"
+          ],
+          "status": "specified",
+          "replacement_fact": {
+            "fact_id": "F029",
+            "statement": "题面将切割方式定义为六个面的加工次序；在六次切割情形下，六个面均作为可区分对象，水平切割的穿插由其在六面次序中的位置体现，不同切割方式总数为 6! = 720 种。",
+            "source_refs": [
+              "inputs/question/question.txt#paragraph-2",
+              "inputs/question/question.txt#paragraph-4",
+              "inputs/question/question.txt#paragraph-5"
+            ],
+            "subproblem_ids": [
+              "problem1"
+            ],
+            "semantic_key": "counting_convention_for_distinct_cutting_methods",
+            "value": 720,
+            "unit": "种"
+          },
+          "evidence": [
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-2",
+              "quote": "从一个长方体中加工出一个已知尺寸、位置预定的长方体（这两个长方体的对应表面是平行的），通常要经过 6 次截断切割。"
+            },
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-4",
+              "quote": "试为这些部门设计一种安排各面加工次序（称“切割方式”）的方法，使加工费用最少。（由工艺要求，与水平工作台接触的长方体底面是事先指定的）详细要求如下："
+            },
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-5",
+              "quote": "1）需考虑的不同切割方式的总数。"
+            }
+          ],
+          "rationale": "原文明确把“切割方式”定义为各面加工次序，并说明通常经过 6 次截断切割；内长方体的尺寸和位置预定、底面也事先指定，因此六个面是有位置区别的加工对象。按该定义，切割方式是六个面加工顺序的排列，水平切割只是六面中的两个面，其穿插位置由排列中的位置体现；原文没有规定将相对面互换或水平穿插位置合并为同一方式。故计数口径可确定为 6! = 720 种。"
+        },
+        {
+          "uncertainty_id": "U002",
+          "subproblem_ids": [
+            "problem1"
+          ],
+          "status": "specified",
+          "replacement_fact": {
+            "fact_id": "F030",
+            "statement": "参数组 d 中 e 为连续实参数，取值范围为 2 ≤ e ≤ 15。",
+            "source_refs": [
+              "inputs/question/question.txt#paragraph-13"
+            ],
+            "subproblem_ids": [
+              "problem1"
+            ],
+            "semantic_key": "case_d.e_continuity",
+            "value": "continuous real interval [2,15]",
+            "unit": "元"
+          },
+          "evidence": [
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-13",
+              "quote": "d. r = 1.5；2 <= e <= 15。"
+            }
+          ],
+          "rationale": "原文用闭区间不等式 2 <= e <= 15 给出 e，而未使用整数集合、步长或离散取值表述；在数学记号中该不等式定义连续实参数区间 [2,15]。因此 e 是连续实数参数，而不是整数集合 {2,3,...,15}。"
+        },
+        {
+          "uncertainty_id": "U003",
+          "subproblem_ids": [
+            "problem1"
+          ],
+          "status": "specified",
+          "replacement_fact": {
+            "fact_id": "F031",
+            "statement": "对最后一组数据（d 组：r=1.5，2≤e≤15），需给出整个 e 范围内的所有最优切割方式（包括并列最优顺序），并进行讨论，不得只给单个最优解。",
+            "source_refs": [
+              "inputs/question/question.txt#paragraph-13",
+              "inputs/question/question.txt#paragraph-14"
+            ],
+            "subproblem_ids": [
+              "problem1"
+            ],
+            "semantic_key": "case_d.all_optimal_solutions_scope",
+            "value": "all optimal cutting sequences over 2<=e<=15, including ties, with discussion",
+            "unit": ""
+          },
+          "evidence": [
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-13",
+              "quote": "d. r = 1.5；2 <= e <= 15。"
+            },
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-14",
+              "quote": "对最后一组数据应给出所有最优解，并进行讨论。"
+            }
+          ],
+          "rationale": "原文对最后一组数据明确要求“所有最优解”而非任选一个最优解，并要求“进行讨论”。因此需覆盖 d 组整个 e 参数范围内的最优切割方式，包括并列最优顺序，并讨论其随 e 的变化；原文没有把要求缩小为单个 e 值或单个最优顺序。"
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceSourceAdjudicator",
+    "submission": {
+      "checks": [
+        {
+          "uncertainty_id": "U001",
+          "status": "supported",
+          "evidence": [
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-2",
+              "quote": "从一个长方体中加工出一个已知尺寸、位置预定的长方体（这两个长方体的对应表面是平行的），通常要经过 6 次截断切割。"
+            },
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-4",
+              "quote": "试为这些部门设计一种安排各面加工次序（称“切割方式”）的方法，使加工费用最少。（由工艺要求，与水平工作台接触的长方体底面是事先指定的）详细要求如下："
+            },
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-5",
+              "quote": "1）需考虑的不同切割方式的总数。"
+            }
+          ],
+          "rationale": "原文把“切割方式”定义为各面加工次序，并说明通常经过 6 次截断切割；内长方体尺寸和位置预定、底面事先指定，六个面具有位置区别。因此六次切割对应六个可区分面的次序，不同切割方式总数为 6! = 720 种。"
+        },
+        {
+          "uncertainty_id": "U002",
+          "status": "supported",
+          "evidence": [
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-13",
+              "quote": "d. r = 1.5；2 <= e <= 15。"
+            }
+          ],
+          "rationale": "原文以不等式 2 <= e <= 15 给出 e 的取值范围，未限定为整数集合或给出离散步长；在费用参数的数学语境中，该不等式表示连续实数区间 [2,15]。"
+        },
+        {
+          "uncertainty_id": "U003",
+          "status": "supported",
+          "evidence": [
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-13",
+              "quote": "d. r = 1.5；2 <= e <= 15。"
+            },
+            {
+              "source_ref": "inputs/question/question.txt#paragraph-14",
+              "quote": "对最后一组数据应给出所有最优解，并进行讨论。"
+            }
+          ],
+          "rationale": "原文明确要求对最后一组数据给出所有最优解并进行讨论；最后一组即 d 组，e 范围为 2<=e<=15，因此需覆盖整个 e 范围内的全部最优切割方式，包括并列最优顺序，不能只给单个最优解。"
+        }
+      ]
+    }
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_operators",
+        {
+          "operator_ids": [
+            "optimization.cuboid_cut_sequence",
+            "data.scalar_constant",
+            "artifact.extract_scalar"
+          ]
+        }
+      ],
+      [
+        "inspect_model",
+        {
+          "schema": "architecture"
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "inspect_model",
+        {
+          "schema": "parameters"
+        }
+      ],
+      [
+        "inspect_model",
+        {}
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "parameters": [
+            {
+              "id": "p_stock_length",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F007"
+              },
+              "source_fact_ids": [
+                "F007"
+              ]
+            },
+            {
+              "id": "p_stock_width",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F008"
+              },
+              "source_fact_ids": [
+                "F008"
+              ]
+            },
+            {
+              "id": "p_stock_height",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F009"
+              },
+              "source_fact_ids": [
+                "F009"
+              ]
+            },
+            {
+              "id": "p_target_length",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F010"
+              },
+              "source_fact_ids": [
+                "F010"
+              ]
+            },
+            {
+              "id": "p_target_width",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F011"
+              },
+              "source_fact_ids": [
+                "F011"
+              ]
+            },
+            {
+              "id": "p_target_height",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F012"
+              },
+              "source_fact_ids": [
+                "F012"
+              ]
+            },
+            {
+              "id": "p_offset_left",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F013"
+              },
+              "source_fact_ids": [
+                "F013"
+              ]
+            },
+            {
+              "id": "p_offset_front",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F014"
+              },
+              "source_fact_ids": [
+                "F014"
+              ]
+            },
+            {
+              "id": "p_offset_bottom",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F015"
+              },
+              "source_fact_ids": [
+                "F015"
+              ]
+            },
+            {
+              "id": "p_vertical_unit_cost",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F016"
+              },
+              "source_fact_ids": [
+                "F016"
+              ]
+            },
+            {
+              "id": "p_r_case_a",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F018"
+              },
+              "source_fact_ids": [
+                "F018"
+              ]
+            },
+            {
+              "id": "p_e_case_a",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F019"
+              },
+              "source_fact_ids": [
+                "F019"
+              ]
+            },
+            {
+              "id": "p_r_case_b",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F020"
+              },
+              "source_fact_ids": [
+                "F020"
+              ]
+            },
+            {
+              "id": "p_e_case_b",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F021"
+              },
+              "source_fact_ids": [
+                "F021"
+              ]
+            },
+            {
+              "id": "p_r_case_c",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F022"
+              },
+              "source_fact_ids": [
+                "F022"
+              ]
+            },
+            {
+              "id": "p_e_case_c",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F023"
+              },
+              "source_fact_ids": [
+                "F023"
+              ]
+            },
+            {
+              "id": "p_r_case_d",
+              "source_kind": "static",
+              "binding": {
+                "kind": "fact",
+                "fact_id": "F024"
+              },
+              "source_fact_ids": [
+                "F024"
+              ]
+            }
+          ]
+        }
+      ]
+    ]
+  },
+  {
+    "agent": "GuidanceModeler",
+    "actions": [
+      [
+        "edit_model",
+        {
+          "architecture": {
+            "model_id": "cuboid_cut_sequence_1997B",
+            "subproblems": [
+              {
+                "execution_status": "solvable",
+                "subproblem_id": "problem1",
+                "execution_components": [
+                  "operator_graph"
+                ],
+                "objective": "在底面固定、六个切割面各切一次的约束下选择六面切割次序，使总加工费用 垂直切割截面积之和×垂直单价 + r×水平切割截面积之和×垂直单价 + e×垂直切割不平行换向次数 最小；并给出方式总数、模型与算法、贪心准则评价、e=0 简明准则及 a/b/c/d 四组实例最优解（d 组给出 [2,15] 上全部并列最优解与讨论）。",
+                "variables": [
+                  {
+                    "id": "cuboid_cut_solution",
+                    "role": "derived",
+                    "symbol": "S_cut",
+                    "unit": "unspecified"
+                  }
+                ],
+                "data": [
+                  {
+                    "id": "d_process_rules",
+                    "source_ref": "inputs/question/question.txt#paragraph-2",
+                    "fields": {
+                      "cutting_definition": "沿切割平面把物体分成两部分",
+                      "number_of_cuts": "通常 6 次",
+                      "geometry": "毛坯与成品对应表面平行，成品尺寸与位置预定"
+                    }
+                  },
+                  {
+                    "id": "d_cost_rules",
+                    "source_ref": "inputs/question/question.txt#paragraph-3",
+                    "fields": {
+                      "horizontal_to_vertical_unit_cost_ratio": "r",
+                      "vertical_nonparallel_switch_fee": "e 元，不论其间是否穿插水平切割"
+                    }
+                  },
+                  {
+                    "id": "d_bottom_fixed",
+                    "source_ref": "inputs/question/question.txt#paragraph-4",
+                    "fields": {
+                      "worktable_contact_bottom_face": "事先指定并固定"
+                    }
+                  },
+                  {
+                    "id": "d_counting_convention",
+                    "source_ref": "inputs/question/question.txt#paragraph-5",
+                    "fields": {
+                      "distinct_cutting_methods": "6! = 720 种（六面可区分，水平切割穿插由其次序位置体现）"
+                    }
+                  },
+                  {
+                    "id": "d_instance_geometry",
+                    "source_ref": "inputs/question/question.txt#paragraph-9",
+                    "fields": {
+                      "stock_length": "10 cm",
+                      "stock_width": "14.5 cm",
+                      "stock_height": "19 cm",
+                      "target_length": "3 cm",
+                      "target_width": "2 cm",
+                      "target_height": "4 cm",
+                      "offset_left": "6 cm",
+                      "offset_front": "7 cm",
+                      "offset_bottom": "9 cm",
+                      "vertical_unit_area_cost": "1 元/平方厘米"
+                    }
+                  },
+                  {
+                    "id": "d_case_a",
+                    "source_ref": "inputs/question/question.txt#paragraph-10",
+                    "fields": {
+                      "r": "1",
+                      "e": "0 元"
+                    }
+                  },
+                  {
+                    "id": "d_case_b",
+                    "source_ref": "inputs/question/question.txt#paragraph-11",
+                    "fields": {
+                      "r": "1.5",
+                      "e": "0 元"
+                    }
+                  },
+                  {
+                    "id": "d_case_c",
+                    "source_ref": "inputs/question/question.txt#paragraph-12",
+                    "fields": {
+                      "r": "8",
+                      "e": "0 元"
+                    }
+                  },
+                  {
+                    "id": "d_case_d",
+                    "source_ref": "inputs/question/question.txt#paragraph-13",
+                    "fields": {
+                      "r": "1.5",
+                      "e_interval": "2 <= e <= 15 元，端点含且 e 为连续实参数"
+                    }
+                  },
+                  {
+                    "id": "d_case_d_requirement",
+                    "source_ref": "inputs/question/question.txt#paragraph-14",
+                    "fields": {
+                      "requirement": "给出全部最优解并进行讨论"
+                    }
+                  }
+                ],
+                "operators": [
+                  {
+                    "node_id": "cuboid_cut_opt",
+                    "operator_id": "optimization.cuboid_cut_sequence",
+                    "outputs": [
+                      "cuboid_cut_solution"
+                    ],
+                    "parameters": {
+                      "stock": [
+                        10,
+                        14.5,
+                        19
+                      ],
+                      "target": [
+                        3,
+                        2,
+                        4
+                      ],
+                      "offsets": [
+                        6,
+                        7,
+                        9
+                      ],
+                      "vertical_unit_cost": 1,
+                      "scenarios": [
+                        {
+                          "r": 1,
+                          "e": 0
+                        },
+                        {
+                          "r": 1.5,
+                          "e": 0
+                        },
+                        {
+                          "r": 8,
+                          "e": 0
+                        },
+                        {
+                          "r": 1.5,
+                          "e": [
+                            2,
+                            15
+                          ]
+                        }
+                      ]
+                    },
+                    "source_fact_ids": [
+                      "F001",
+                      "F002",
+                      "F003",
+                      "F004",
+                      "F005",
+                      "F006",
+                      "F007",
+                      "F008",
+                      "F009",
+                      "F010",
+                      "F011",
+                      "F012",
+                      "F013",
+                      "F014",
+                      "F015",
+                      "F016",
+                      "F017",
+                      "F018",
+                      "F019",
+                      "F020",
+                      "F021",
+                      "F022",
+                      "F023",
+                      "F024",
+                      "F025",
+                      "F026",
+                      "F027",
+                      "F028",
+                      "F029",
+                      "F030",
+                      "F031"
+                    ]
+                  }
+                ],
+                "assumptions": [
+                  {
+                    "id": "a1_cut_cost_by_section_area",
+                    "statement": "每一次切割的费用按该次切割平面在当前毛坯上的截面积乘以单位面积单价计，水平切割的单价为垂直切割的 r 倍；因此截面积随已完成的切割而缩小，费用依赖切割次序。",
+                    "basis": "standard_modeling_convention",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-3"
+                    ],
+                    "affected_model_elements": [
+                      "operators/cuboid_cut_opt",
+                      "objective"
+                    ],
+                    "alternative_scenarios": [
+                      "以毛坯初始总截面积一次性计费（与次序无关）作为对照口径"
+                    ],
+                    "sensitivity_checks": [
+                      "比较随次序变化的截面积费用与固定总面积费用之差，确认次序优化的收益来源"
+                    ]
+                  },
+                  {
+                    "id": "a2_switch_fee_only_between_vertical_families",
+                    "statement": "垂直切割按刀面法向分为两个方向族（垂直长轴、垂直宽轴）；仅当垂直切割子序列中相邻两次来自不同方向族时计一次 e，水平切割穿插不重置方向记忆，同族平行切割之间不计费。",
+                    "basis": "standard_modeling_convention",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-3"
+                    ],
+                    "affected_model_elements": [
+                      "operators/cuboid_cut_opt",
+                      "objective"
+                    ],
+                    "alternative_scenarios": [
+                      "把水平切割视为清除方向记忆，换向费可能重复计取"
+                    ],
+                    "sensitivity_checks": [
+                      "在 d 组同一 e 下对两种换向计费口径的最优费用与最优顺序做比较"
+                    ]
+                  },
+                  {
+                    "id": "a3_distinct_methods_face_permutation",
+                    "statement": "六个切割面作为可区分对象，切割方式即为六面全排列，总数 6! = 720；同族两个平行面互换视为不同切割方式，水平切割在次序中的位置体现其穿插。",
+                    "basis": "problem_ambiguity",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-2",
+                      "inputs/question/question.txt#paragraph-5"
+                    ],
+                    "affected_model_elements": [
+                      "final_answers/fa_method_count",
+                      "operators/cuboid_cut_opt"
+                    ],
+                    "alternative_scenarios": [
+                      "不计同族平行面互换，方式总数约化为 720/2^3 = 90 种"
+                    ],
+                    "sensitivity_checks": [
+                      "对 720 与 90 两种计数口径复核最小费用不变、仅并列最优方式个数变化"
+                    ]
+                  },
+                  {
+                    "id": "a4_case_d_continuous_e_piecewise",
+                    "statement": "d 组 e 在闭区间 [2,15] 上连续取值；总费用为 e 的分段线性函数（换向次数 k 决定斜率），故按 k 取值区间分段给出全部最优顺序并在阈值处检查并列。",
+                    "basis": "scenario_choice",
+                    "source_refs": [
+                      "inputs/question/question.txt#paragraph-13",
+                      "inputs/question/question.txt#paragraph-14"
+                    ],
+                    "affected_model_elements": [
+                      "operators/cuboid_cut_opt",
+                      "final_answers/fa_case_d_all_optimal"
+                    ],
+                    "alternative_scenarios": [
+                      "仅在离散网格上取 e 值扫描（可能漏掉阈值处的并列最优）"
+                    ],
+                    "sensitivity_checks": [
+                      "端点 e=2 与 e=15 的最优解比较",
+                      "相邻分段的阈值附近并列最优解完整性检查"
+                    ]
+                  }
+                ],
+                "candidate_models": [
+                  {
+                    "id": "cm_greedy_immediate_cheapest",
+                    "role": "baseline",
+                    "operator_node_ids": [
+                      "cuboid_cut_opt"
+                    ],
+                    "selection_metric": "贪心规则（每步选择当前截面积费用最小的待切割面）得到的总加工费用",
+                    "applicability_boundary": "作为题给经验准则的基线：只在即时面积费用差足以补偿未来换向费与后续截面积变化时才最优；算子的即时贪心比较输出用于判定其是否达到 DP 最优并给出反例顺序。"
+                  },
+                  {
+                    "id": "cm_subset_dp_exact",
+                    "role": "recommended",
+                    "operator_node_ids": [
+                      "cuboid_cut_opt"
+                    ],
+                    "selection_metric": "状态压缩动态规划给出的最小总加工费用（垂直面积费 + r×水平面积费 + e×换向次数）",
+                    "applicability_boundary": "六面固定、偏移与 r 为常数时精确：以已切面集合（含最近垂直方向）为状态，复杂度 O(2^6·6)；对 d 组按换向次数分段给出 [2,15] 上全部并列最优解。"
+                  },
+                  {
+                    "id": "cm_full_permutation_enumeration",
+                    "role": "alternative",
+                    "operator_node_ids": [
+                      "cuboid_cut_opt"
+                    ],
+                    "selection_metric": "720 种六面次序全枚举的最小总加工费用（用于交叉核验 DP 结果）",
+                    "applicability_boundary": "仅适用于 6 面小规模实例：给出顺序数与全枚举最优值，规模增大时阶乘爆炸，不作为通用求解方法。"
+                  }
+                ],
+                "validation": {
+                  "model_families": [
+                    "cuboid_cutting"
+                  ],
+                  "identifiability_checks": [
+                    "六面命名与偏移一一对应：右侧偏移 = 10-6-3 = 1 cm，后面偏移 = 14.5-7-2 = 5.5 cm，顶面偏移 = 19-9-4 = 6 cm，均由给定尺寸唯一确定",
+                    "垂直单价 1 元/平方厘米与 r∈{1,1.5,8,1.5} 四组情景唯一可辨，e 在 a/b/c 为 0、d 为 [2,15] 区间",
+                    "六面次序总数与锁定计数口径一致：6! = 720 种",
+                    "e=0 使换向费项消失，费用仅由随次序变化的截面积决定，准则可独立辨识"
+                  ],
+                  "evidence_checks": [
+                    "每面恰切一次、底面固定：最优顺序构成六面全排列，切割后尺寸与位置复原出 3×2×4 成品",
+                    "费用分解一致：各次切割截面积×单位面积单价（水平乘 r）之和 + e×换向次数 = 算子最优总费用",
+                    "四组情景 a/b/c/d 全部输出；d 组给出 [2,15] 上全部并列最优顺序与分段阈值",
+                    "即时贪心结果与 DP 最优值逐情景比较，量化差距并给出反例顺序",
+                    "e=0 简明准则与算子输出的零换向费准则结论一致",
+                    "顺序数与动态规划最优值经 720 全枚举交叉核验"
+                  ],
+                  "robustness_checks": [
+                    "r 由 1→1.5→8 变化时最优顺序与费用单调变化趋势合理（水平切割被逐步推后）",
+                    "d 组在端点 e=2、e=15 及换向次数阈值附近复核最优解与并列情况",
+                    "换向计费口径（含水平切割是否重置方向）变更下重算最优费用，评估结论稳定性",
+                    "计数口径 720 与 90 两种下最优费用不变、仅并列方式数变化"
+                  ]
+                },
+                "final_answers": [
+                  {
+                    "id": "fa_method_count",
+                    "item": "需考虑的不同切割方式总数（六面各切一次、六面可区分、水平切割穿插计入次序）",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "source_locked",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  },
+                  {
+                    "id": "fa_model_and_algorithm",
+                    "item": "截断切割顺序优化模型与求解方法（状态压缩动态规划 + 720 全枚举校核）在四组情景下的最优费用与最优顺序",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  },
+                  {
+                    "id": "fa_case_a",
+                    "item": "a 组 r=1、e=0：最优切割顺序、最小加工费用与费用分解",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  },
+                  {
+                    "id": "fa_case_b",
+                    "item": "b 组 r=1.5、e=0：最优切割顺序、最小加工费用与费用分解",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  },
+                  {
+                    "id": "fa_case_c",
+                    "item": "c 组 r=8、e=0：最优切割顺序、最小加工费用与费用分解",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  },
+                  {
+                    "id": "fa_case_d_all_optimal",
+                    "item": "d 组 r=1.5、2<=e<=15：全部最优切割顺序、换向费分段阈值与随 e 变化的讨论",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  },
+                  {
+                    "id": "fa_greedy_evaluation",
+                    "item": "对“每次选择当前加工费用最少的待切割面”贪心准则的评价结论：是否全局最优、反例与适用条件",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  },
+                  {
+                    "id": "fa_zero_e_criterion",
+                    "item": "e=0 情形的简明优化准则表述及最优性依据",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  },
+                  {
+                    "id": "fa_validation",
+                    "item": "约束与结果核验：每面恰切一次、底面固定、成品 3×2×4 与偏移 6/7/9 满足、费用分解与最优值一致",
+                    "value_ref": "cuboid_cut_solution",
+                    "status": "evidence_verified",
+                    "evidence_ids": [
+                      "cuboid_cut_opt"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    ]
+  }
+]

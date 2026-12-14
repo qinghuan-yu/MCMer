@@ -23,7 +23,7 @@ def _skip_docx_export(result_payload: dict[str, Any], artifact_basename: str) ->
     if artifact_basename == "guidance":
         return True
     if isinstance(result_payload, dict):
-        return result_payload.get("primary_artifact_type") == "guidance"
+        return bool(result_payload.get("guidance_origin")) or result_payload.get("primary_artifact_type") == "guidance"
     return False
 
 

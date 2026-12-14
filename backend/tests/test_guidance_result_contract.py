@@ -403,7 +403,7 @@ def test_real_attachment_execution_exports_complete_reproducibility_zip(
     repo_root = Path(__file__).parents[2]
     source_attachment = (
         repo_root
-        / "backend/project/work_dir/20260629-guidance-final-answer-95dd18ea"
+        / "backend/tests/fixtures/real_attachments/wuyi_traffic_flow"
         / "data/附件(Attachment).xlsx"
     )
     fixture_path = repo_root / "backend/tests/fixtures/model_ir/wuyi_traffic_flow.json"
@@ -411,34 +411,21 @@ def test_real_attachment_execution_exports_complete_reproducibility_zip(
     (work_dir / "data").mkdir(parents=True)
     copied_attachment = work_dir / "data" / source_attachment.name
     shutil.copy2(source_attachment, copied_attachment)
-    source_sha256 = hashlib.sha256(copied_attachment.read_bytes()).hexdigest()
-    (work_dir / "input_catalog.json").write_text(
-        json.dumps({
-            "schema_version": "1.0",
-            "source_path": f"data/{source_attachment.name}",
-            "source_sha256": source_sha256,
-            "blocks": [],
-        }),
-        encoding="utf-8",
-    )
-    (work_dir / "evidence_profile.json").write_text(
-        json.dumps({
-            "schema_version": "1.0",
-            "input_catalog_ref": "input_catalog.json",
-            "evidence": [{
-                "evidence_id": "uploaded-workbook",
-                "source_ref": f"data/{source_attachment.name}",
-                "sha256": source_sha256,
-            }],
-        }),
-        encoding="utf-8",
-    )
+    from app.artifacts.evidence_profile import build_evidence_profile
+    from app.artifacts.input_catalog import build_input_catalog
+
+    question = work_dir / "question.txt"
+    question.write_text(f"汇总工作簿 {copied_attachment.name} 中的客流观测。", encoding="utf-8")
+    build_input_catalog(question, work_dir=work_dir, extracted_text=question.read_text(encoding="utf-8"))
+    source, = build_evidence_profile(work_dir).evidence
+    assert source.source_file == f"data/{source_attachment.name}"
+    assert source.sha256 == hashlib.sha256(source_attachment.read_bytes()).hexdigest()
     model_ir = ModelIR.model_validate_json(fixture_path.read_text(encoding="utf-8"))
     serialized_ir = model_ir.model_dump_json(indent=2)
     (work_dir / "model_ir.json").write_text(serialized_ir, encoding="utf-8")
     (work_dir / "approved_model_ir.json").write_text(serialized_ir, encoding="utf-8")
     (work_dir / "problem_spec.json").write_text(
-        '{"locked_facts":[],"uncertainties":[]}',
+        '{"task_summary":"Aggregate traffic observations.","locked_facts":[],"uncertainties":[]}',
         encoding="utf-8",
     )
     (work_dir / "model_review.json").write_text(

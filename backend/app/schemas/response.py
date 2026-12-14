@@ -237,6 +237,9 @@ class PaperContent(BaseModel):
     latest_paper: Optional[str] = None
     latest_guidance: Optional[str] = None
     paper_version: int = 0
+    guidance_origin: dict | None = None
+    revision_sha256: str = ""
+    wording_options: dict[str, list[str]] = {}
     status: str = "unknown"
     created_at: str = ""
     audit_status: str = ""
