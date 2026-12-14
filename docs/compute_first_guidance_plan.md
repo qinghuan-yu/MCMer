@@ -16,9 +16,9 @@
 
 ### 路线 B 发布核对
 
-- [ ] B6 按用户要求提交推送并提供数据依据。计算版本固定为 `e092a773861166e7d7adc43e964b6bbf5ca8b6ac`，不调模型。完整纳入 OR-Library 的 mknap1 七个实例，前 3 个按公开目标和穷举检查，另 4 个按容量限制核对未发布。R 的 faithful 和 rock 分别按 waiting 对 eruptions、peri 对 area 做带截距描述性拟合。另复查既有 60 组固定合成对照和四份网页工作区。新旧结果分别报告。核对 Git 字节、干净检出和主分支远端。
+- [x] B6 已把工作台和复算证据推送到 [main 的发布提交 b469f98](https://github.com/qinghuan-yu/MCMer/commit/b469f981e063813257d003132b44cd0b0c0bd5a8)。GitHub 返回的提交号与本地一致，下载源码包的 475 个文件逐一核对 Git 对象，11 个工作区 ZIP 均完整。下载副本在本机重新通过下述 79 项检查及两份旧题 CLI 复算。复查 5 份新报告的数值，三个整数目标与公开值一致，两组回归系数与 NumPy 独立最小二乘解的最大绝对差小于 2.1 × 10⁻¹²。远端没有执行 GitHub Actions。
 
-CURRENT　B6 已核对本机数据和构建，待对照远端 main 提交与实际下载内容。
+CURRENT　无活动步骤。路线 B 本机交付和远端发布复核已完成。原真实模型验收结果、未验收事项及关闭的预算保留。
 
 **发布验证**　工作台提交 [e092a77](https://github.com/qinghuan-yu/MCMer/commit/e092a773861166e7d7adc43e964b6bbf5ca8b6ac) 的求解和发布逻辑在取数期间保持不变。数据与测试提交 [8290b90](https://github.com/qinghuan-yu/MCMer/commit/8290b903c6a5cfb5dfa7c5adcee7915439f87ff3)。本轮未调用真实模型，原预算不变。
 
