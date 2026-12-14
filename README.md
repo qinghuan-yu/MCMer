@@ -4,7 +4,7 @@ MCMer 默认先在本机整理题面，等你核对模型后再计算。可以�
 
 **第一次使用**　启动后点 **试算整数规划 → 确认并计算**。首次结果是 23。再点 **调整条件重算**，把第二条约束改成 `x <= 2`，重新确认后应得到 22。可点 **查看上一版** 回到原结果。
 
-**核验范围**　你负责判断题意和条件是否一致。程序检查的是已确认模型、实际使用的数据与发布的答案。即使计算通过，也请核实是否漏掉了原题的要求。当前支持小型非负整数线性规划和带截距的一元线性回归。可选 AI 建议、旧版自动建模和文档润色使用在线服务。实测记录及未验收项目见[交付计划](docs/compute_first_guidance_plan.md)。
+**核验范围**　你负责判断题意和条件是否一致。程序检查的是已确认模型、实际使用的数据与发布的答案。即使计算通过，也请核实是否漏掉了原题的要求。当前支持小型非负整数线性规划和带截距的一元线性回归。可选 AI 建议、旧版自动建模和文档润色使用在线服务。可查阅[公开数据与复算](#公开数据与复算)和[未验收范围](docs/compute_first_guidance_plan.md)。
 
 ## 启动工作台
 
@@ -194,6 +194,32 @@ Pop-Location
 如果求解器给出了候选值，先看 `result_registry.json` 的 `verified_results` 是否登记该答案，再核对报告中的数值。阻断任务也会出具审计回执，`publication_status` 表明该报告公布的是已验证答案还是阻断原因。
 
 要复查“两种方法比较过吗”，可在 `verification_report.json` 中查看 `model_adequate.numerical_validation.baseline_comparisons`。每条实际比较记录给出指标、基线值、模型值及其结果引用。只有候选名称、缺少针对该候选的比较证据时，记录为 `not_assessed`。
+
+## 公开数据与复算
+
+在[固定版本 e092a77](https://github.com/qinghuan-yu/MCMer/commit/e092a773861166e7d7adc43e964b6bbf5ca8b6ac)上，9 个公开数据任务中有 **5 个完整交付，4 个超限未交付**。脚本通过工作台接口上传[题面和数据](backend/tests/fixtures/guided_benchmarks/inputs)，直接确认本地草稿，检查页面取数接口、Markdown 和下载包。未把参考答案送入任务，也没有调用在线模型。以下成绩只代表明确写出数学条件或列角色的样例。
+
+| 数据 | 工作台结果 | 核对依据 |
+|---|---|---|
+| [OR-Library mknap1](https://people.brunel.ac.uk/~mastjjb/jeb/orlib/mknapinfo.html) 第 1 至 3 题 | 目标依次为 3800、8706.1、4015，均为唯一最优 | 与[原题库公布值](https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files/mknap1.txt)一致。另按原始矩阵独立枚举，分别有 28、644、22,158 个可行解 |
+| 同一题库第 4 至 7 题 | 确认阶段拒绝，未发布答案 | 前两题超过候选点上限，后两题超过编辑容量。保留全部 7 题的记录 |
+| [R faithful](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/faithful.html) 的 272 对观测 | `waiting ≈ 33.47439702 + 10.72964140 × eruptions` | 用原始观测的成对差分按分数复算截距、斜率和残差平方和 |
+| [R rock](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/rock.html) 的 48 对观测 | `peri ≈ −471.43579290 + 0.43875439 × area` | 同法复算。两组拟合只描述所选列，不评价预测能力 |
+
+[数据来源和完整分数](backend/tests/fixtures/guided_benchmarks/sources.json) · [逐题回执和 ZIP 摘要](backend/tests/fixtures/guided_benchmarks/receipts.json) · [原始下载包](backend/tests/fixtures/guided_benchmarks/workspaces) · [核验测试](backend/tests/test_guided_benchmarks.py)
+
+另将第一批[三道旧题](backend/tests/fixtures/guided_benchmarks/previous/attempts.json)用原件走一次确认建模，与上表分开记录。[NIST Norris](backend/tests/fixtures/guided_benchmarks/previous/norris.zip) 直接确认后，两个系数均与认证值相符。[Milk Pails](backend/tests/fixtures/guided_benchmarks/previous/pails.zip) 的初稿为空，测试时补写非负整数目标 `最大化 26s + 783m` 及约束 `26s + 783m <= 882` 后，得到 `s = 3、m = 1` 和 861。《截断切割》仍没有可确认的模型或报告。前两个包可用下文的 `scripts.check_public_case` 分别按 `norris`、`pails` 核对。这次未调用在线模型，原实测 0/3 的记录保留。
+
+在装好依赖的仓库根目录执行以下命令。79 项检查包含来源与摘要 1 项、上述 9 个任务、[60 组固定合成对照](backend/tests/fixtures/guided_benchmarks/controls.json)以及 9 份下载包复算。复算包中有 5 份来自本轮、4 份来自此前浏览器试算。合成对照含 36 个整数规划和 24 组回归，全部通过。各项存在重复，不用于估计陌生题目的正确率。
+
+```powershell
+$env:LITELLM_LOCAL_MODEL_COST_MAP = 'True'
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+Push-Location backend
+..\.venv\Scripts\python.exe -B -X utf8 -m pytest -q -p no:cacheprovider tests/test_guided_benchmarks.py
+Pop-Location
+```
 
 ## 离线复现
 

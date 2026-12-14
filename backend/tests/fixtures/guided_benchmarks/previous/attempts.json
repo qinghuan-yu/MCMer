@@ -1,0 +1,87 @@
+{
+  "scope": "Separate retrospective on the three prior public inputs. Guided API only, no calls to paid models and no historical action replay. The original automatic run remains 0/3.",
+  "tested_commit": "e092a773861166e7d7adc43e964b6bbf5ca8b6ac",
+  "transport": "FastAPI TestClient, HTTP and WebSocket. Generated with Python 3.11.9 and independently checked with scripts.check_public_case under Python 3.12.14.",
+  "manual_change": "For pails only, the tester entered a linear model after the unedited local proposal could not be confirmed. The two nonnegative integer counts s and m correspond to the 26-unit and 783-unit pours, total capacity 882.",
+  "attempts": [
+    {
+      "sample": "norris",
+      "id": "20261214-230157-56e76901",
+      "initial_local_draft": {
+        "kind": "regression",
+        "filename": "Norris.csv",
+        "sheet": "",
+        "x": "x",
+        "y": "y"
+      },
+      "local_confirm_status": 200,
+      "status": "completed",
+      "sha256": "b7f99986a73a9e6695b2228f48a7b64cbb1dec1ff045db44b1767c9db06cb58f",
+      "files_checked": 26,
+      "independent": {
+        "pairs": 36,
+        "exact": {
+          "intercept": "-5002755103/19070968600",
+          "slope": "1911133837/1907096860"
+        },
+        "published": {
+          "intercept": -0.26232307377402947,
+          "slope": 1.0021168180204545
+        },
+        "residual_standard_deviation": 0.8847963961443726,
+        "r_squared": 0.9999937458837117
+      }
+    },
+    {
+      "sample": "pails",
+      "id": "20261214-230158-287a6061",
+      "initial_local_draft": {
+        "kind": "integer",
+        "variables": [],
+        "sense": "",
+        "objective": "",
+        "constraints": []
+      },
+      "local_confirm_status": 400,
+      "local_note": "请填写不重复的变量名，使用字母、下划线和数字，不能以数字开头。",
+      "manual_draft": {
+        "kind": "integer",
+        "variables": [
+          "s",
+          "m"
+        ],
+        "sense": "maximize",
+        "objective": "26s + 783m",
+        "constraints": [
+          "26s + 783m <= 882"
+        ]
+      },
+      "manual_confirm_status": 200,
+      "status": "completed",
+      "sha256": "36cd61130ce2ec37f49780b8e376f3f5c4bf1affe047389be7a538afdde08f91",
+      "files_checked": 25,
+      "independent": {
+        "small": 3,
+        "medium": 1,
+        "optimum": 861,
+        "feasible": 38,
+        "unused_capacity": 21
+      }
+    },
+    {
+      "sample": "cutting",
+      "id": "20261214-230159-d66c7533",
+      "initial_local_draft": {
+        "kind": "integer",
+        "variables": [],
+        "sense": "",
+        "objective": "",
+        "constraints": []
+      },
+      "local_confirm_status": 400,
+      "local_note": "请填写不重复的变量名，使用字母、下划线和数字，不能以数字开头。",
+      "status": "pending",
+      "no_zip": true
+    }
+  ]
+}
