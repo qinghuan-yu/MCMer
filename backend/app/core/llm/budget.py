@@ -192,6 +192,14 @@ class TaskBudget:
         self.calls = task.get("model_calls", [])
         self.deadline = time.monotonic() + self.summary.get("max_seconds", settings.MODEL_MAX_SECONDS)
         self.stop: BudgetStop | None = None
+        self._task_timer: asyncio.Timeout | None = None
+
+    def _interruption_code(self) -> str:
+        # asyncio can fire a timer up to one clock tick early. The task timer's own
+        # expiry distinguishes this from a shorter stage timeout or a provider error.
+        if (self._task_timer and self._task_timer.expired()) or time.monotonic() >= self.deadline:
+            return "MODEL_TIME_LIMIT"
+        return "MODEL_USAGE_UNKNOWN"
 
     def _halt(self, code: str):
         if not self.stop:
@@ -272,11 +280,10 @@ class TaskBudget:
             # going. Keep the stop signal independent of that exception, while
             # still propagating an explicit user cancellation to the workflow.
             if self.stop is None:
-                self.stop = BudgetStop("MODEL_TIME_LIMIT" if time.monotonic() >= self.deadline
-                                       else "MODEL_USAGE_UNKNOWN")
+                self.stop = BudgetStop(self._interruption_code())
             raise
         except Exception:
-            self._halt("MODEL_TIME_LIMIT" if time.monotonic() >= self.deadline else "MODEL_USAGE_UNKNOWN")
+            self._halt(self._interruption_code())
         finally:
             if row["status"] == "started":
                 row["status"] = "unknown"
@@ -290,6 +297,7 @@ class TaskBudget:
                 token = ACTIVE_BUDGET.set(self)
                 try:
                     async with asyncio.timeout(self.deadline - time.monotonic()) as timeout:
+                        self._task_timer = timeout
                         event = await anext(stream)
                 except StopAsyncIteration:
                     if self.stop:
@@ -300,6 +308,7 @@ class TaskBudget:
                         self._halt("MODEL_TIME_LIMIT")
                     raise
                 finally:
+                    self._task_timer = None
                     ACTIVE_BUDGET.reset(token)
                 if self.stop:
                     raise self.stop

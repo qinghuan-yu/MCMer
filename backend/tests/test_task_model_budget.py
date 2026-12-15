@@ -232,6 +232,31 @@ def test_task_deadline_cancels_inflight_request_and_preserves_unknown_usage(clie
     assert read_task(task)["model_budget"]["unknown_usage_calls"] == 1
 
 
+def test_expired_task_timer_wins_over_an_early_clock_read_without_releasing_usage(client, account, monkeypatch):
+    """The event loop may run a scheduled timer up to one clock resolution early."""
+    from app.core.llm import budget
+
+    probe(monkeypatch, count=2)
+    monkeypatch.setattr(settings, "MODEL_MAX_SECONDS", 1)
+
+    async def pending(**kwargs):
+        account.append(kwargs["timeout"])
+        deadline = budget.ACTIVE_BUDGET.get().deadline
+        # Keep the real asyncio timer. Only the accounting code reads one tick before its deadline.
+        monotonic = budget.time.monotonic
+        monkeypatch.setattr(budget, "time", SimpleNamespace(monotonic=lambda: min(deadline - 0.01, monotonic())))
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(llm, "acompletion", pending)
+    task = create(client)
+    result = run_task(client, task["task_id"])
+    ledger = read_task(task)
+    assert len(account) == 1 and 0 < account[0] <= 1
+    assert ledger["model_budget"]["unknown_usage_calls"] == 1
+    assert ledger["model_budget"]["charged_tokens"] == ledger["model_calls"][0]["reserved_tokens"]
+    assert result["data"]["error_code"] == "MODEL_TIME_LIMIT"
+
+
 def test_a_stage_timeout_cannot_be_swallowed_as_a_success_with_unsettled_usage(client, account, monkeypatch):
     async def waiting(**kwargs):
         account.append(kwargs["model"])
