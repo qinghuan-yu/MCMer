@@ -4,6 +4,7 @@ import re
 import tomllib
 
 from dotenv import dotenv_values
+import yaml
 
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -44,7 +45,12 @@ def test_local_launchers_publish_only_on_loopback():
     launcher = (ROOT / "start-dev.cmd").read_text(encoding="utf-8")
     assert re.findall(r"--host (\S+)", launcher) == ["127.0.0.1", "127.0.0.1"]
     assert dotenv_values(BACKEND / ".env.example", interpolate=False)["HOST"] == "127.0.0.1"
-    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    assert re.findall(r'(?m)^\s*- "([\d.:]+)"\s*$', compose) == [
-        "127.0.0.1:8000:8000", "127.0.0.1:5173:5173",
-    ]
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    assert {name for name, config in services.items() if config.get("ports")} == {"frontend", "backend"}
+    for service, port in (("backend", 8000), ("frontend", 5173)):
+        # Desktop ports can already be in use. Only the host port may change.
+        assert services[service]["ports"] == [{
+            "host_ip": "127.0.0.1", "published": "${MCMER_" + service.upper() + "_PORT:-" + str(port) + "}",
+            "target": port,
+        }]
+    assert services["frontend"]["environment"]["VITE_BACKEND_URL"] == "http://backend:8000"

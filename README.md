@@ -12,14 +12,25 @@ MCMer 默认先在本机整理题面，等你核对模型后再计算。可以�
 
 ### Docker Compose
 
-本轮已核对 Compose 配置。本机未启动 Docker 引擎，容器内运行待验证。使用此方式须先启动 Docker 引擎。在 PowerShell 中运行以下命令。
+已在 Windows 主机的 Docker Desktop Linux 引擎中构建并运行前端、后端和 Redis。先启动 Docker 引擎，然后在 PowerShell 运行。
 
 ```powershell
 if (!(Test-Path backend/.env.dev)) { Copy-Item backend/.env.example backend/.env.dev }
-docker compose up -d --build
+docker compose up -d --build --wait
 ```
 
 镜像包含 Python、Node.js 和锁定版本的 DeepSeek Harness 组件。Compose 同时启动前端、后端和 Redis。进入 [工作台首页](http://127.0.0.1:5173)，后端健康状态可在 [健康检查](http://127.0.0.1:8000/health) 查看。用 `docker compose down` 停止服务。
+
+如果已有程序占用上述端口，请在同一个 PowerShell 窗口指定空闲端口并重新启动。只更改本机端口，容器仍通过内部地址互连。
+
+```powershell
+$env:MCMER_BACKEND_PORT = '18753'
+$env:MCMER_FRONTEND_PORT = '18754'
+docker compose up -d --build --wait
+docker compose ps
+```
+
+此时访问 [工作台](http://127.0.0.1:18754) 和 [后端健康检查](http://127.0.0.1:18753/health)。变量只在当前窗口有效。若希望跨窗口使用相同端口，可把这两项写入自己的环境文件，并在每条 Compose 命令中使用 `docker compose --env-file 文件名`。请勿将含密钥的文件提交到仓库。
 
 ### Windows 本地运行
 
@@ -210,7 +221,7 @@ Pop-Location
 | 要核对什么 | 工作区文件 |
 | --- | --- |
 | 题面和数据原件 | `inputs/`、`data/`。确认建模的原始题面目录保存在 `inputs/confirmed/original_catalog.json` |
-| 人工确认了什么 | `inputs/confirmed/decision.json` 保存建议和确认稿，`conditions.txt` 是计算采用的条件。此时 `input_catalog.json` 对应确认条件 |
+| 人工确认了什么 | `inputs/confirmed/decision.json` 保存原文对照、人工决定、建议和确认稿，`conditions.txt` 是计算采用的条件。此时 `input_catalog.json` 对应确认条件 |
 | 哪些条件和数据进入了建模 | `input_catalog.json`、`evidence_profile.json`、`problem_spec.json` |
 | 模型用了哪些变量、假设、目标和约束，审核通过了哪些子题 | `model_ir.json`、`model_review.json`、`approved_model_ir.json` |
 | 哪些计算真正执行，数值对应哪个结果 | `execution_manifest.json`、`result_registry.json`，以及运行时生成的 `notebook.ipynb` |
@@ -221,6 +232,28 @@ Pop-Location
 要复查“两种方法比较过吗”，可在 `verification_report.json` 中查看 `model_adequate.numerical_validation.baseline_comparisons`。每条实际比较记录给出指标、基线值、模型值及其结果引用。只有候选名称、缺少针对该候选的比较证据时，记录为 `not_assessed`。
 
 ## 公开数据与复算
+
+### 原文核对与容器实测
+
+在[应用版本 bcc8392](https://github.com/qinghuan-yu/MCMer/commit/bcc8392e0ddc3a68fc14fa09eeb727448811f573)上，通过前端代理提交 HTTP 请求和 WebSocket 任务，分别下载报告和 ZIP。实测使用此后加入的本机端口配置。以下六项是有针对性的功能验证，不是独立用户试用或陌生题正确率统计。未调用在线模型。
+
+| 输入 | 处理过程 | 核对结果 |
+|---|---|---|
+| [原始整数题](backend/tests/fixtures/guided_benchmarks/reviewed/baseline.zip) | 本地草稿直接确认 | 12 个可行点，唯一最优值 23 |
+| [写明总和上限](backend/tests/fixtures/guided_benchmarks/reviewed/total.zip) | 识别 `x + y <= 4` 后直接确认 | 11 个可行点，唯一最优值 22 |
+| [隐含库存限制](backend/tests/fixtures/guided_benchmarks/reviewed/stock-retest.zip) | 初稿、遗漏判断和过期判断均被拦截，手填约束并关联两条原文 | 同样得到 22，结果包中保留两条人工判断 |
+| [车辆数据](backend/tests/fixtures/guided_benchmarks/reviewed/cars.zip) | 贴题面并上传 50 行 cars.csv，直接确认 | 斜率 `26937/6850`，截距 `-301042/17125` |
+| 车辆题另加“只保留前十条记录” | 直接确认返回 400 | 待核对，未发布结果 |
+| 1997 年国赛 B《截断切割》 | 直接确认返回 400，提示多问与次序优化的限制 | 待核对，未发布结果 |
+
+四个 ZIP 共 101 份材料，另在 Windows Python 3.11 和 3.12 环境按包外摘要复算。重验时先从[六项回执](backend/tests/fixtures/guided_benchmarks/reviewed/receipts.json)取得 `archive_sha256`。也可以在 `backend` 目录运行以下命令，检查上述包及两次拒绝记录。
+
+```powershell
+$env:LITELLM_LOCAL_MODEL_COST_MAP = 'True'
+..\.venv\Scripts\python.exe -B -X utf8 -m pytest -q -p no:cacheprovider tests/test_sheet_conditions.py -k portable
+```
+
+### 早期公开数据对照
 
 在[固定版本 e092a77](https://github.com/qinghuan-yu/MCMer/commit/e092a773861166e7d7adc43e964b6bbf5ca8b6ac)上，9 个公开数据任务中有 **5 个完整交付，4 个超限未交付**。脚本通过工作台接口上传[题面和数据](backend/tests/fixtures/guided_benchmarks/inputs)，直接确认本地草稿，检查页面取数接口、Markdown 和下载包。未把参考答案送入任务，也没有调用在线模型。以下成绩只代表明确写出数学条件或列角色的样例。
 
@@ -233,7 +266,7 @@ Pop-Location
 
 [数据来源和完整分数](backend/tests/fixtures/guided_benchmarks/sources.json) · [逐题回执和 ZIP 摘要](backend/tests/fixtures/guided_benchmarks/receipts.json) · [原始下载包](backend/tests/fixtures/guided_benchmarks/workspaces) · [核验测试](backend/tests/test_guided_benchmarks.py)
 
-另将第一批[三道旧题](backend/tests/fixtures/guided_benchmarks/previous/attempts.json)用原件走一次确认建模，与上表分开记录。[NIST Norris](backend/tests/fixtures/guided_benchmarks/previous/norris.zip) 直接确认后，两个系数均与认证值相符。[Milk Pails](backend/tests/fixtures/guided_benchmarks/previous/pails.zip) 的初稿为空，测试时补写非负整数目标 `最大化 26s + 783m` 及约束 `26s + 783m <= 882` 后，得到 `s = 3、m = 1` 和 861。《截断切割》仍没有可确认的模型或报告。前两个包可用下文的 `scripts.check_public_case` 分别按 `norris`、`pails` 核对。这次未调用在线模型，原实测 0/3 的记录保留。
+另将第一批[三道旧题](backend/tests/fixtures/guided_benchmarks/previous/attempts.json)用原件走一次确认建模，与上表分开记录。[NIST Norris](backend/tests/fixtures/guided_benchmarks/previous/norris.zip) 直接确认后，两个系数均与认证值相符。[Milk Pails](backend/tests/fixtures/guided_benchmarks/previous/pails.zip) 的初稿为空，测试时补写非负整数目标 `最大化 26s + 783m` 及约束 `26s + 783m <= 882` 后，得到 `s = 3、m = 1` 和 861。当前版本还要逐段核对原文，再次手填复算仍为 861。《截断切割》仍没有可确认的模型或报告。前两个包可用下文的 `scripts.check_public_case` 分别按 `norris`、`pails` 核对。这次未调用在线模型，原实测 0/3 的记录保留。
 
 在装好依赖的仓库根目录执行以下命令。79 项检查包含来源与摘要 1 项、上述 9 个任务、[60 组固定合成对照](backend/tests/fixtures/guided_benchmarks/controls.json)以及 9 份下载包复算。复算包中有 5 份来自本轮、4 份来自此前浏览器试算。合成对照含 36 个整数规划和 24 组回归，全部通过。各项存在重复，不用于估计陌生题目的正确率。
 

@@ -1,5 +1,7 @@
 """The submitted model alone cannot tell us which source conditions were missed."""
 import json
+from hashlib import sha256
+from itertools import product
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -331,3 +333,58 @@ def test_explicitly_interpreted_manual_public_example_is_still_editable_and_veri
     path.write_bytes(response.content)
     receipt = verify_workspace(path, expected_sha256=response.headers["X-Workspace-SHA256"])
     assert receipt["passed"] and receipt["calculations"][0]["objective"] == "861" and not account
+
+
+REVIEWED = Path(__file__).parent / "fixtures/guided_benchmarks/reviewed"
+
+
+@pytest.mark.parametrize("name", ["baseline", "total", "stock-retest", "cars"])
+def test_portable_review_evidence_and_independent_answers(name):
+    """Recheck Linux downloads against the actual source and a calculation independent of ModelIR."""
+    record = json.loads((REVIEWED / "receipts.json").read_bytes())["cases"][name]
+    path = REVIEWED / (name + ".zip")
+    receipt = verify_workspace(path, expected_sha256=record["archive_sha256"])
+    assert receipt["passed"] and receipt["external_digest_checked"] and record["calls"] == 0
+    assert receipt["files_checked"] == record["files_checked"]
+    assert record["task_id"] == receipt["task_id"] and record["status"] == "completed"
+    with ZipFile(path) as z:
+        assert sha256(z.read("guidance.md")).hexdigest() == record["md_sha256"] == receipt["guidance_sha256"]
+        assert json.loads(z.read("workspace_runtime.json")) == record["runtime"]
+        decision = json.loads(z.read("inputs/confirmed/decision.json"))
+        assert decision["version"] == "2" and decision["proposal_origin"] == record["origin"] == "local"
+        assert decision["edited"] is record["edited"] is (name == "stock-retest")
+        assert len(decision["review"]["items"]) == record["review_count"]
+        assert len(decision["resolutions"]) == record["manual_count"] == (2 if name == "stock-retest" else 0)
+        original = z.read("inputs/form/question.txt")
+        assert original.decode().strip() == decision["question"]
+        proof, = receipt["calculations"]
+        if name == "cars":
+            samples = Path(__file__).parent / "fixtures/independent_samples/cars"
+            assert z.read("data/cars.csv") == (samples / "cars.csv").read_bytes()
+            assert original == (samples / "question.txt").read_bytes()
+            assert decision["question"] == (samples / "question.txt").read_text(encoding="utf8").strip()
+            assert proof["observations"] == 50
+            assert proof["coefficients"] == {"intercept": "-301042/17125", "slope": "26937/6850"}
+            assert proof["normal_equations"]["sse"] == "194429048/17125"
+            return
+    suffix = {"baseline": "", "total": "\n" + TOTAL, "stock-retest": "\n" + STOCK}[name]
+    assert decision["question"] == INTEGER + suffix
+    feasible = [(x + 10*y, x, y) for x, y in product(range(4), range(3))
+                if 2*x + 14*y <= 35 and (not suffix or x+y <= 4)]
+    optimum, x, y = max(feasible)
+    assert proof["decisions"] == {"x": x, "y": y}
+    assert int(proof["objective"]) == record["independent_optimum"] == optimum
+    assert proof["feasible_count"] == record["independent_feasible"] == len(feasible)
+    assert proof["optimal_count"] == sum(value == optimum for value, _, _ in feasible) == 1
+
+
+def test_portable_refusals_are_not_counted_as_delivered_answers():
+    data = (REVIEWED / "receipts.json").read_bytes()
+    assert sha256(data).hexdigest() == "7dd326a7e170723c274cb582053cd40847af7d8122d0162db64ddf863ec314c0"
+    cases = json.loads(data)["cases"]
+    assert {p.stem for p in REVIEWED.glob("*.zip")} == {"baseline", "total", "stock-retest", "cars"}
+    assert {name for name, case in cases.items() if case["status"] == "pending"} == {"cutting", "filter"}
+    for name in ("cutting", "filter"):
+        case = cases[name]
+        assert case["confirmation"] == 400 and not case["published"] and case["calls"] == 0
+        assert case["reason"] and "archive_sha256" not in case and "answer" not in case

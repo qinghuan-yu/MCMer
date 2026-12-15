@@ -1,0 +1,115 @@
+{
+  "scope": "Guided local calculations via Docker Compose, HTTP through Vite and WebSocket. Synthetic inputs and the public R cars exercise. Known cases, no live model calls or independent user trials.",
+  "application_commit": "bcc8392e0ddc3a68fc14fa09eeb727448811f573",
+  "date": "2026-12-15",
+  "environment": "Linux containers on one Windows machine. Redis, backend and frontend healthy. Local ports 18753/18754. Windows archive checkout with CRLF for some source files.",
+  "procedure": "Posted text directly. For cars, also uploaded cars.csv. For cutting, used the existing public question. For filter, appended 只保留前十条记录。 to the cars exercise. A rejected task had no downloadable report (404) or workspace (409).",
+  "stock_review": "First confirmation rejected (400). Missing a decision or changing the row after linking was also rejected. The test operator linked the variable definitions and the newly entered stock bound, then confirmed the revised draft on the same task.",
+  "verification": "Downloaded each workspace and report separately, matched their bytes and external hashes. Rechecked archives on Windows Python 3.11.9 and 3.12.14. See tests/test_sheet_conditions.py for the independent reference checks.",
+  "cases": {
+    "baseline": {
+      "task_id": "20261215-162608-aed4bad9",
+      "status": "completed",
+      "archive_sha256": "37a09278dbc3e02cc71d5a708b2c6e1603985f54c663d49bb5284612730ae6ee",
+      "md_sha256": "daae030c96f72c50861b0c7b2b24508dcdb8c57cdc4db3d89b2402fad271fedc",
+      "answer": "x = 3，y = 2，目标值 = 23",
+      "calls": 0,
+      "origin": "local",
+      "edited": false,
+      "review_count": 4,
+      "manual_count": 0,
+      "runtime": {
+        "python": "3.11.18",
+        "numpy": "2.4.6",
+        "scipy": "1.17.1",
+        "openpyxl": "3.1.5",
+        "pandas": "3.0.3",
+        "pydantic": "2.13.4"
+      },
+      "independent_feasible": 12,
+      "independent_optimum": 23,
+      "files_checked": 25
+    },
+    "total": {
+      "task_id": "20261215-162612-47e9a37a",
+      "status": "completed",
+      "archive_sha256": "b5270a0202ace834fc0ce6d2f1cdd8725c631c37d862d52ae913c1059c01fc7a",
+      "md_sha256": "cc393cbe75d796e1e4b942027a026458ec1342bfd3263080b5a8f0ca929f86ce",
+      "answer": "x = 2，y = 2，目标值 = 22",
+      "calls": 0,
+      "origin": "local",
+      "edited": false,
+      "review_count": 5,
+      "manual_count": 0,
+      "runtime": {
+        "python": "3.11.18",
+        "numpy": "2.4.6",
+        "scipy": "1.17.1",
+        "openpyxl": "3.1.5",
+        "pandas": "3.0.3",
+        "pydantic": "2.13.4"
+      },
+      "independent_feasible": 11,
+      "independent_optimum": 22,
+      "files_checked": 25
+    },
+    "stock-retest": {
+      "task_id": "20261215-162616-bd6937a2",
+      "status": "completed",
+      "archive_sha256": "3efa11ce14d126fe5cc1398cd90f544524ceb17c2e91e3d005fc7cc0e99249a4",
+      "md_sha256": "098e8ae45971c58d6d1f0b3f2ece72acc7e9c9ac1c56a013742f36a8f28869fd",
+      "answer": "x = 2，y = 2，目标值 = 22",
+      "calls": 0,
+      "origin": "local",
+      "edited": true,
+      "review_count": 6,
+      "manual_count": 2,
+      "runtime": {
+        "python": "3.11.18",
+        "numpy": "2.4.6",
+        "scipy": "1.17.1",
+        "openpyxl": "3.1.5",
+        "pandas": "3.0.3",
+        "pydantic": "2.13.4"
+      },
+      "independent_feasible": 11,
+      "independent_optimum": 22,
+      "files_checked": 25
+    },
+    "cutting": {
+      "status": "pending",
+      "confirmation": 400,
+      "reason": "这是一道涉及次序选择的多问题目。此处只能计算单个有界非负整数线性模型，无法同时评价策略、证明准则和讨论多个情形。请选定一个具体情形，另建可独立核对的子问题。",
+      "published": false,
+      "calls": 0
+    },
+    "filter": {
+      "status": "pending",
+      "confirmation": 400,
+      "reason": "还有 1 条原文需要核对。请补入并关联对应内容，或逐条说明本次不纳入的原因。",
+      "published": false,
+      "calls": 0
+    },
+    "cars": {
+      "task_id": "20261215-162621-3919b925",
+      "status": "completed",
+      "archive_sha256": "160c2faa35c9c8d0221e1860f99dc48d3828734f98ba5ed39e3063a974c387dd",
+      "md_sha256": "7c57a9765dd2f7c4324f7306142c887adcb027550d332b849a5c4b89a160e00c",
+      "answer": "ŷ = -17.5790948905 + 3.9324087591 × x",
+      "calls": 0,
+      "origin": "local",
+      "edited": false,
+      "review_count": 5,
+      "manual_count": 0,
+      "runtime": {
+        "python": "3.11.18",
+        "numpy": "2.4.6",
+        "scipy": "1.17.1",
+        "openpyxl": "3.1.5",
+        "pandas": "3.0.3",
+        "pydantic": "2.13.4"
+      },
+      "files_checked": 26
+    }
+  }
+}
