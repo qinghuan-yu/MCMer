@@ -104,9 +104,9 @@ class ReportOrigin:
     @classmethod
     def load(cls, root: Path) -> ReportOrigin:
         note = read_example(root).get("example_note", "")
-        from app.guidance.confirmation import DECISION, Confirmation
+        from app.guidance.confirmation import CONFIRMATION, DECISION
         if (root / DECISION).is_file():
-            note = Confirmation.model_validate_json((root / DECISION).read_bytes()).note
+            note = CONFIRMATION.validate_json((root / DECISION).read_bytes()).note
         path = root / "source_preflight.json"
         if not path.is_file():
             return cls(note, {})

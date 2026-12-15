@@ -29,11 +29,11 @@ def input_task(root, name):
     return task
 
 
-def confirm(task, changes=None):
+def confirm(task, changes=None, *, resolutions=None):
     from app.guidance.confirmation import confirm_sheet, source_digest
 
     draft = suggest_draft(task["question"], table_options(Path(task["work_dir"])))
-    task["model_confirmation"] = confirm_sheet(task, {**draft, **(changes or {})}, source_digest(task))
+    task["model_confirmation"] = confirm_sheet(task, {**draft, **(changes or {})}, source_digest(task), resolutions)
     return task
 
 
@@ -69,7 +69,21 @@ def test_confirmed_selection_is_the_exact_solved_and_recalculated_model(tmp_path
     root = tmp_path / "solve"
     task = input_task(root, name)
     initial_catalog = (root / "input_catalog.json").read_bytes()
-    confirm(task, changes)
+    resolutions = []
+    if changes.get("sense") == "minimize":
+        from app.guidance.confirmation import source_digest
+        from app.guidance.sheet_review import Exclude, compare_sheet
+
+        # This scenario deliberately replaces both original constraints, not just a numeric bound.
+        with pytest.raises(ValueError, match="2 条原文需要核对"):
+            confirm(task, changes)
+        draft = {**suggest_draft(task["question"], []), **changes}
+        _, _, review = compare_sheet(task["question"], [], source_digest(task), draft)
+        replaced = [c for c in review.items if c.status == "pending"]
+        assert [c.expected for c in replaced] == ["x + 7y <= 17.5", "x <= 3.5"]
+        resolutions = [Exclude(key=review.key, id=c.id, action="exclude", reason="改为固定总量与最低产量的成本方案")
+                       for c in replaced]
+    confirm(task, changes, resolutions=resolutions)
     assert not (root / "model_ir.json").exists()
     result = run(task, monkeypatch)
     assert result["status"] == "completed", result

@@ -225,7 +225,7 @@ def delivery_summary(task: dict) -> dict:
     if task.get("pasted_question_sha256"):
         result["question"] = guidance_question_text(task)
     if task.get("modeling_mode") == "guided":
-        from app.guidance.confirmation import load_confirmation
+        from app.guidance.confirmation import ReviewedConfirmation, load_confirmation
         record, _ = load_confirmation(root)
         if record.task_id != task["task_id"] or record.model_dump() != task.get("model_confirmation"):
             raise ValueError("确认条件与当前任务不一致。")
@@ -233,6 +233,9 @@ def delivery_summary(task: dict) -> dict:
             "draft": record.draft.model_dump(), "suggestion": record.proposal.model_dump(),
             "origin": record.proposal_origin, "edited": record.edited, "note": record.note,
         }
+        if isinstance(record, ReviewedConfirmation):
+            result["confirmation"].update(review=record.review.model_dump(),
+                                          resolutions=[choice.model_dump() for choice in record.resolutions])
     audit = json.loads((root / "guidance_audit_report.json").read_bytes())
     registry = json.loads((root / "result_registry.json").read_bytes())
     if (task["status"] in {"completed", "partial"} and audit.get("status") in {"PASS", "PARTIAL"}

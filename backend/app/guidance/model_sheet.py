@@ -19,7 +19,7 @@ from app.guidance.model_validation.integer_proof import EmptyBox, EnumerationLim
 from app.guidance.model_validation.regression import MAX_OBSERVATIONS, MAX_SOURCE_COLUMNS, check_line_scope, original_line_pairs
 from app.guidance.provenance import SourceConfirmationRequired
 from app.guidance.model_validation.source_linear import (
-    _BOUND, _DOMAIN, _LOWER, _NAME, _OBJECTIVE, _RESTRICTION, _SEPARATOR, _UPPER, _linear,
+    _BOUND, _DOMAIN, _LOWER, _NAME, _OBJECTIVE, _SEPARATOR, _UPPER, _linear,
 )
 
 
@@ -213,51 +213,150 @@ def _line_hint(question: str, tables: list[dict]) -> dict:
             "y": role(r"因变量|响应变量|response|(?<!in)dependent variable")}
 
 
-def suggest_draft(question: str, tables: list[dict], *, notes: list[str] | None = None) -> dict:
+@dataclass(frozen=True)
+class SourceClause:
+    source: str
+    field: str
+    expected: str = ""
+
+
+def _sentences(question: str):
+    # Keep the original spelling and punctuation inside a sentence (including filenames and decimals).
+    return (part.strip() for part in re.split(r"[。；;\r\n]|\.(?=\s|$)", question) if part.strip())
+
+
+_TOTAL = re.compile(rf"({_NAME})\s*(?:和|与|及|、)\s*({_NAME})\s*的?(?:总和|合计|之和)")
+_HEADING = re.compile(r"(?:[一二三四五六七八九十\d]+变量)?整数(?:线性)?规划|(?:约束(?:条件)?|目标函数)\s*:?")
+_REQUEST = re.compile(
+    rf"(?:请)?求(?:一个|一组)?最优解(?:,\s*报告\s*{_NAME}(?:\s*[、,]\s*{_NAME})*"
+    r"\s*(?:和|及)(?:对应的)?目标值)?|请复算"
+)
+
+
+def _integer_parts(raw: str):
+    text = _normalize(raw)
+    if _HEADING.fullmatch(text) or _REQUEST.fullmatch(text):
+        return
+    domain = _DOMAIN.fullmatch(re.sub(r"^(?:决策)?变量\s*", "", text))
+    if domain:
+        yield SourceClause(raw, "variables", "、".join(re.split(rf"\s*{_SEPARATOR}\s*", domain["names"], flags=re.I)))
+        return
+    # Split only at a completed right-hand side, never on the 和 in 总和 or a list of names.
+    parts = re.split(r"(?<=\d)\s*(?:和|且|以及|\band\b)\s*"
+                     r"|[,，]\s*(?=(?:最大化|最小化|目标|约束|maximize|minimize|subject to"
+                     r"|[+\-A-Za-z_\d][+\-−×\w. *]*[<>≤≥=]))", raw, flags=re.I | re.ASCII)
+    if len(parts) > 1:
+        for part in parts:
+            if part.strip():
+                yield from _integer_parts(part.strip())
+        return
+    normalized = _LOWER.sub(">=", _UPPER.sub("<=", text))
+    if match := _OBJECTIVE.fullmatch(normalized):
+        verb, expression, other, degree = match.groups()
+        verb = "最大化" if (verb or degree).lower() in {"最大化", "maximize", "max", "大"} else "最小化"
+        yield SourceClause(raw, "objective", verb + " " + (expression or other).strip())
+    elif match := _BOUND.fullmatch(normalized):
+        left, sign, rhs = match.groups()
+        left = left.strip()
+        if total := _TOTAL.fullmatch(left):
+            left = f"{total[1]} + {total[2]}"
+        yield SourceClause(raw, "constraint", f"{left} {sign} {rhs}")
+    else:
+        yield SourceClause(raw, "unknown")
+
+
+def _line_parts(question, draft, tables, notes):
+    table = next((t for t in tables if (t["filename"], t["sheet"]) == (draft["filename"], draft["sheet"])), {})
+    # The grammar is deliberately closed. Additional instructions, including unrecognized
+    # row restrictions, stay visible even when the file and both columns were found.
+    for index, raw in enumerate(_sentences(question)):
+        if index == 0 and re.match(re.escape(raw) + r"\r?\n\s*\r?\n", question.strip()) and re.fullmatch(
+                r"(?:[\u4e00-\u9fff]{2,9}与[\u4e00-\u9fff]{2,9}|[A-Za-z ]+数据集\s*[\u4e00-\u9fff]{2,16})", raw):
+            continue
+        try:
+            check_line_scope(raw)
+        except SourceConfirmationRequired as exc:
+            notes.append(str(exc))
+            yield SourceClause(raw, "scope")
+            continue
+        for part in re.split("[,，]", raw):
+            part = part.strip()
+            if not part:
+                continue
+            text = _normalize(part)
+            if re.fullmatch(r"第一行(?:是|为)列名|单位为[\u4e00-\u9fff]{1,10}|(?:只|仅|结果用于)描述这组(?:观测|数据)"
+                            r"|(?:至少保留|保留至少)[一二三四五六七八九十\d]+位小数|不要剔除异常记录"
+                            rf"|(?:以一份结果)?给出截距\s*(?:{_NAME})?\s*和斜率\s*(?:{_NAME})?\s*(?:的估计值|的数值)?", text):
+                continue
+            if match := re.fullmatch(r"(?:第[一二\d]+列\s*)?(\S+?)\s*(?:是|为|作为)\s*(自变量|因变量|响应变量)", text):
+                yield SourceClause(part, "x" if match[2] == "自变量" else "y", match[1])
+            elif match := re.fullmatch(r"附件\s*(\S+\.(?:csv|xlsx))(?:\s*的工作表\s*(\S+?))?"
+                                       r"\s*(?:含|包含|记录了(?:\s*[A-Za-z]+\s*第[一二三四]组的)?)\s*(\d+)\s*对观测", text, re.I):
+                if not table or (match[1] == draft["filename"] and (not match[2] or match[2] == draft["sheet"])
+                                 and match[3] == str(table.get("count"))):
+                    yield SourceClause(part, "table", " / ".join(filter(None, (match[1], match[2] or draft["sheet"]))))
+                else:
+                    yield SourceClause(part, "unknown")
+            elif match := re.fullmatch(
+                    r"(?:请)?(?:使用全部观测|用这组观测)?(?:在原单位下)?(?:按|用)?"
+                    r"(?:普通最小二乘法?)?拟合(?:带截距的)?(?:一元线性回归)?(?:一条)?直线"
+                    rf"(?:\s*({_NAME})\s*=\s*{_NAME}\s*\+\s*{_NAME}\s*\*\s*({_NAME})(?:\s*\+\s*e)?)?"
+                    r"|回归|(?:请)?使用全部观测", text):
+                if match[1] and table and (match[1], match[2]) != (draft["y"], draft["x"]):
+                    yield SourceClause(part, "unknown")
+                else:
+                    yield SourceClause(part, "fit", "全部观测 · 带截距直线")
+            else:
+                yield SourceClause(part, "unknown")
+
+
+def suggest_draft(question: str, tables: list[dict], *, notes: list[str] | None = None,
+                  clauses: list[SourceClause] | None = None) -> dict:
     """Extract complete explicit expressions only. A suggestion is never a confirmed interpretation."""
     text = _normalize(question)
     if notes is None:
         notes = []
+    if clauses is None:
+        clauses = []
     if re.search(r"拟合|回归|最小二乘|\b(?:regression|least squares|fit)\b", question, re.I) or (
             tables and not re.search("最大化|最小化|maximize|minimize", text, re.I)):
-        try:
-            check_line_scope(question)
-        except SourceConfirmationRequired as exc:
-            notes.append(str(exc))
-        return _line_hint(question, tables)
-    variables, objectives, constraints = [], [], []
+        line = _line_hint(question, tables)
+        clauses.extend(_line_parts(question, line, tables, notes))
+        notes.extend(c.source for c in clauses if c.field == "unknown")
+        return line
+    variables = []
     for match in _DOMAIN.finditer(text):
         variables.extend(re.split(rf"\s*{_SEPARATOR}\s*", match["names"], flags=re.I))
     variables = list(dict.fromkeys(variables))
-    for clause in re.split(r"[。;,\n]|\.(?!\d)|和|且|以及|\band\b", text, flags=re.I):
-        clause = _LOWER.sub(">=", _UPPER.sub("<=", clause.strip()))
-        if match := _OBJECTIVE.fullmatch(clause):
-            verb, expression, other, degree = match.groups()
-            sense = "maximize" if (verb or degree).lower() in {"最大化", "maximize", "max", "大"} else "minimize"
-            objectives.append((sense, (expression or other).strip()))
-        elif match := _BOUND.fullmatch(clause):
-            expression, sign, rhs = match.groups()
-            constraints.append((expression.strip(), sign, rhs))
-        elif _RESTRICTION.search(_DOMAIN.sub("", clause)):
-            notes.append(clause)
-    sense, goal = _single(objectives) or ("", "")
+    parts = [part for raw in _sentences(question) for part in _integer_parts(raw)]
+    objectives = [c.expected for c in parts if c.field == "objective"]
+    constraints = [c.expected for c in parts if c.field == "constraint"]
+    direction, _, goal = _single(objectives).partition(" ")
+    sense = {"最大化": "maximize", "最小化": "minimize"}.get(direction, "")
     if not variables and goal:
         variables = list(dict.fromkeys(re.findall(_NAME, goal)))
     # Check the full proposal before parsing numbers. Never trim a list of constraints to fit the editor.
     try:
         draft = IntegerDraft(kind="integer", variables=variables, sense=sense, objective=goal,
-                             constraints=[f"{left} {sign} {rhs}" for left, sign, rhs in constraints])
+                             constraints=constraints)
     except ValueError:
         notes.append("题面超出编辑容量，未截取部分条件。最多 30 个变量、50 条约束，每个式子最多 600 字。")
+        clauses.append(SourceClause(question, "scope"))
         return {"kind": "integer", "variables": [], "sense": "", "objective": "", "constraints": []}
     if not goal or not _linear(goal, variables):
         if objectives:
             notes.append("请核对目标函数，当前只支持一个线性目标。")
         draft.sense, draft.objective = "", ""
-    proposed, draft.constraints = draft.constraints, []
-    for row, (left, _, _) in zip(proposed, constraints, strict=True):
-        if _linear(left, variables):
-            draft.constraints.append(row)
-        else:
-            notes.append(row)
+    draft.constraints = []
+    for item in parts:
+        if item.field == "constraint":
+            if _linear(item.expected.rsplit(" ", 2)[0], variables):
+                draft.constraints.append(item.expected)
+            else:
+                item = SourceClause(item.source, "unknown")
+        if item.field == "objective" and not draft.objective:
+            item = SourceClause(item.source, "unknown")
+        if item.field == "unknown":
+            notes.append(_normalize(item.source))
+        clauses.append(item)
     return draft.model_dump()

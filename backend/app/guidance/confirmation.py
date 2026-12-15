@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from app.artifacts.input_catalog import InputCatalog, build_input_catalog
 from app.guidance.model_sheet import (
-    DRAFT, DraftModel, IntegerDraft, IntegerSheet, LineSheet, _normalize, review_draft, suggest_draft, table_options,
+    DRAFT, DraftModel, IntegerDraft, IntegerSheet, LineSheet, _normalize, review_draft, table_options,
 )
 from app.guidance.recovery import canonical_digest, file_snapshots
-from app.services.source_ingest import guidance_question_text, pending_inputs
+from app.guidance.sheet_review import Resolution, Review, compare_sheet, validate_choices
+from app.services.source_ingest import (
+    PASTED_QUESTION_PATH, _read_text_like_file, guidance_question_text, pending_inputs, validate_question_text,
+)
 
 DECISION = "inputs/confirmed/decision.json"
 CONDITIONS = "inputs/confirmed/conditions.txt"
@@ -41,6 +44,36 @@ class Confirmation(BaseModel):
         action = "用户调整后确认" if self.edited else "用户直接确认"
         return (f"用户确认模型 · {source}，{action}。本地按确认条件计算与复核。"
                 "原题和确认条件分别保留，结果只适用于确认条件，未证明两者等价。")
+
+
+class ReviewedConfirmation(Confirmation):
+    version: Literal["2"] = "2"
+    question: str
+    review: Review
+    resolutions: list[Resolution]
+
+    @property
+    def note(self):
+        linked = sum(c.action == "link" for c in self.resolutions)
+        omitted = len(self.resolutions) - linked
+        adjusted = sum(c.status == "adjusted" for c in self.review.items)
+        parts = [text for n, text in (
+            (linked, f"人工关联 {linked} 条"),
+            (omitted, f"未纳入 {omitted} 条"),
+            (adjusted, f"已调整 {adjusted} 条"),
+        ) if n]
+        return super().note + (("原文核对结果为" + "、".join(parts) + "。详见确认记录。") if parts else "")
+
+    def check_review(self, root: Path, digest: str):
+        local, _, current = compare_sheet(self.question, table_options(root), digest, self.draft.model_dump(),
+                                          ai=self.proposal_origin == "ai")
+        if self.review != current or (self.proposal_origin == "local" and self.proposal.model_dump() != local):
+            raise ValueError("确认模型的原文核对记录不一致，请重新核对。")
+        validate_choices(current, self.resolutions, complete=True)
+
+
+# Already published v1 packages must retain their exact JSON, model IDs and report wording.
+CONFIRMATION = TypeAdapter(Annotated[Confirmation | ReviewedConfirmation, Field(discriminator="version")])
 
 
 def _originals(root: Path):
@@ -78,11 +111,7 @@ def source_digest(task: dict) -> str:
     return _review_digest(task, _snapshot(task))
 
 
-def local_draft(task, tables, *, notes=None):
-    return suggest_draft(guidance_question_text(task), tables, notes=notes)
-
-
-def confirm_sheet(task: dict, draft: dict, expected_source: str) -> dict:
+def confirm_sheet(task: dict, draft: dict, expected_source: str, resolutions: list[Resolution] | None = None) -> dict:
     snapshot = _snapshot(task)
     if _review_digest(task, snapshot) != expected_source:
         raise ValueError("原件已改变，请刷新草稿后重新确认。")
@@ -90,10 +119,14 @@ def confirm_sheet(task: dict, draft: dict, expected_source: str) -> dict:
     review_draft(root, draft)
     proposal = task.get("model_suggestion") or {}
     ai = proposal.get("source_digest") == expected_source
-    suggested = proposal["draft"] if ai else local_draft(task, table_options(root))
-    record = Confirmation(
+    question = guidance_question_text(task)
+    local, _, review = compare_sheet(question, table_options(root), expected_source, draft, ai=ai)
+    validate_choices(review, resolutions or [], complete=True)
+    suggested = proposal["draft"] if ai else local
+    record = ReviewedConfirmation(
         **snapshot, proposal=DRAFT.validate_python(suggested), proposal_origin="ai" if ai else "local",
         draft=DRAFT.validate_python(draft), edited=draft != suggested,
+        question=question, review=review, resolutions=resolutions or [],
     )
     return record.model_dump(mode="json")
 
@@ -101,13 +134,16 @@ def confirm_sheet(task: dict, draft: dict, expected_source: str) -> dict:
 def pending_confirmation(task: dict) -> Confirmation:
     if not task.get("model_confirmation"):
         raise ValueError("请先核对并确认模型。")
-    record = Confirmation.model_validate(task["model_confirmation"])
+    record = ReviewedConfirmation.model_validate(task["model_confirmation"])
     snapshot = _snapshot(task)
     saved = task.get("model_draft")
+    digest = _review_digest(task, snapshot)
     if (any(getattr(record, k) != v for k, v in snapshot.items()) or record.edited != (record.draft != record.proposal)
-            or (saved is not None and saved != {"source_digest": _review_digest(task, snapshot),
-                                                 "draft": record.draft.model_dump()})):
+            or record.question != guidance_question_text(task)
+            or (saved is not None and saved != {"source_digest": digest, "draft": record.draft.model_dump(),
+                                                 "resolutions": [c.model_dump() for c in record.resolutions]})):
         raise ValueError("模型确认已失效，请重新核对原件及条件。")
+    record.check_review(Path(task["work_dir"]), digest)
     return record
 
 
@@ -145,7 +181,7 @@ def prepare_confirmed_task(task: dict):
 
 
 def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineSheet]:
-    record = Confirmation.model_validate_json((root / DECISION).read_bytes())
+    record = CONFIRMATION.validate_json((root / DECISION).read_bytes())
     raw = (root / CATALOG_COPY).read_bytes()
     original = InputCatalog.model_validate_json(raw)
     if (hashlib.sha256(raw).hexdigest() != record.original_catalog_sha256
@@ -160,4 +196,15 @@ def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineShee
             or (root / CONDITIONS).read_bytes() != text.encode()
             or [b.text for b in current.blocks] != text.splitlines()):
         raise ValueError("确认模型与计算所用的条件不一致。")
+    if isinstance(record, ReviewedConfirmation):
+        primary = validate_question_text(_read_text_like_file(str(root / original.source_file)))
+        source = dict(work_dir=str(root), source_question=primary,
+                      pasted_question_sha256=record.source_files.get(PASTED_QUESTION_PATH.as_posix()))
+        original_text = guidance_question_text(source)
+        if record.question != original_text and not record.question.startswith(
+                original_text + "\n\n用户补充要求（题面事实以来源目录中的原件为准）：\n"):
+            raise ValueError("确认模型核对的原文与原件不一致。")
+        digest = canonical_digest(dict(task_id=record.task_id, source_files=record.source_files,
+                                       original_catalog_sha256=record.original_catalog_sha256, question=record.question))
+        record.check_review(root, digest)
     return record, sheet

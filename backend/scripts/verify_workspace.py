@@ -100,12 +100,12 @@ def _unpack(z: ZipFile, root: Path) -> WorkspaceArchiveManifest:
 
 def original_input_paths(root: Path, manifest: WorkspaceArchiveManifest) -> set[str]:
     """Separate the three verified decision artifacts from the user's original file inventory."""
-    from app.guidance.confirmation import CATALOG_COPY, CONDITIONS, DECISION, Confirmation
+    from app.guidance.confirmation import CATALOG_COPY, CONDITIONS, CONFIRMATION, DECISION
 
     files = set(manifest.artifact_groups.original_inputs)
     if DECISION not in files:
         return files
-    decision = Confirmation.model_validate(_read(root / DECISION))
+    decision = CONFIRMATION.validate_python(_read(root / DECISION))
     originals = set(decision.source_files)
     generated = {CATALOG_COPY, CONDITIONS, DECISION}
     if originals & generated or files != originals | generated:

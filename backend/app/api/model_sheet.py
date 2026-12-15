@@ -8,8 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from app.core.llm.budget import BudgetStop
 from app.guidance import sheet_suggestion
-from app.guidance.confirmation import confirm_sheet, local_draft, pending_confirmation, source_digest
+from app.guidance.confirmation import confirm_sheet, pending_confirmation, source_digest
 from app.guidance.model_sheet import DraftModel, table_options
+from app.guidance.sheet_review import Resolution, compare_sheet, validate_choices
 from app.services.source_ingest import guidance_question_text
 from app.services.task_service import task_manager
 
@@ -24,6 +25,10 @@ class Revision(BaseModel):
 
 class Save(Revision):
     draft: DraftModel
+    resolutions: list[Resolution] = Field(default_factory=list)
+
+    def saved(self):
+        return self.model_dump(exclude={"version", "confirm"})
 
 
 class Consent(Revision):
@@ -103,16 +108,18 @@ def _state(task, digest):
     tables = table_options(Path(task["work_dir"]))
     ai = task.get("model_suggestion") or {}
     use_ai = ai.get("source_digest") == digest
-    notes = []
-    local = local_draft(task, tables, notes=notes)
-    proposal = ai["draft"] if use_ai else local
     saved = task.get("model_draft") or {}
-    draft = saved.get("draft") if saved.get("source_digest") == digest else None
+    if saved.get("source_digest") != digest:
+        saved = {}
     decision = task.get("model_confirmation")
+    draft = (decision or saved).get("draft") or task.get("previous_draft") or (ai["draft"] if use_ai else None)
+    question = guidance_question_text(task)
+    local, notes, review = compare_sheet(question, tables, digest, draft, ai=use_ai)
+    proposal = ai["draft"] if use_ai else local
     return {
         "version": task.get("sheet_version", 0), "source_digest": digest,
-        "question": guidance_question_text(task), "tables": tables, "review_notes": list(dict.fromkeys(notes)),
-        "draft": (decision or {}).get("draft") or draft or task.get("previous_draft") or proposal,
+        "question": question, "tables": tables, "review_notes": notes, "review": review,
+        "resolutions": (decision or saved).get("resolutions", []), "draft": draft or proposal,
         "suggestion": proposal, "origin": "ai" if use_ai else "local",
         "locked": bool(decision), "confirmed": confirmed(task),
         "ai": sheet_suggestion.preview(task, sheet_suggestion.messages(task, tables)),
@@ -129,10 +136,28 @@ async def get_sheet(task_id: str):
     return _state(*_current(task_id))
 
 
+def _preview(task, digest, draft):
+    ai = (task.get("model_suggestion") or {}).get("source_digest") == digest
+    return compare_sheet(guidance_question_text(task), table_options(Path(task["work_dir"])),
+                         digest, draft.model_dump(), ai=ai)[2]
+
+
+@router.post("/review")
+async def review_sheet(task_id: str, req: Save):
+    task, digest = _current(task_id, req)
+    return _preview(task, digest, req.draft)
+
+
 @router.put("")
 async def save_sheet(task_id: str, req: Save):
     task, digest = _current(task_id, req)
-    return _save(task, digest, model_draft={"source_digest": digest, "draft": req.draft.model_dump()})
+    if req.resolutions:
+        review = _preview(task, digest, req.draft)
+        try:
+            validate_choices(review, req.resolutions, complete=False)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    return _save(task, digest, model_draft=req.saved())
 
 
 @router.post("/edit")
@@ -146,10 +171,10 @@ async def confirm_model(task_id: str, req: Confirm):
     task, digest = _current(task_id, req)
     draft = req.draft.model_dump()
     try:
-        record = confirm_sheet(task, draft, digest)
+        record = confirm_sheet(task, draft, digest, req.resolutions)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return _save(task, digest, model_confirmation=record, model_draft={"source_digest": digest, "draft": draft})
+    return _save(task, digest, model_confirmation=record, model_draft=req.saved())
 
 
 @router.post("/suggest")
