@@ -55,6 +55,15 @@ test('partial task status takes precedence over passing executed layers', () => 
 })
 
 
+test('only a fully passing guided calculation can claim verification of the confirmed model', () => {
+  const layers = { execution_verified: 'passed', evidence_supported: 'passed', model_adequate: 'passed' }
+  assert.equal(guidanceResultTitle(layers, 'completed', true), '确认模型已通过核验')
+  assert.equal(guidanceResultTitle(layers, 'completed'), '三层验证通过')
+  assert.equal(guidanceResultTitle(layers, 'partial', true), '部分子题已完成')
+  assert.equal(guidanceResultTitle(layers, 'blocked', true), '任务已阻断')
+  assert.equal(guidanceResultTitle(undefined, 'completed', true), '执行正确性待验证')
+})
+
 test('chat result card renders every verification layer instead of a completion badge', () => {
   const source = readFileSync(new URL('../src/components/ChatView.vue', import.meta.url), 'utf8')
 
@@ -63,7 +72,7 @@ test('chat result card renders every verification layer instead of a completion 
   assert.match(source, /layer\.label/)
   assert.match(source, /layer\.statusLabel/)
   assert.doesNotMatch(source, /方案完成/)
-  assert.match(source, /guidanceResultTitle\(props\.result\?\.verification_layers,\s*props\.result\?\.status\)/)
+  assert.match(source, /guidanceResultTitle\(props\.result\?\.verification_layers,\s*props\.result\?\.status,\s*props\.guided\)/)
 })
 
 

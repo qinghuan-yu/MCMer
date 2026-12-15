@@ -242,14 +242,24 @@ def _integer_parts(raw: str):
         yield SourceClause(raw, "variables", "、".join(re.split(rf"\s*{_SEPARATOR}\s*", domain["names"], flags=re.I)))
         return
     # Split only at a completed right-hand side, never on the 和 in 总和 or a list of names.
-    parts = re.split(r"(?<=\d)\s*(?:和|且|以及|\band\b)\s*"
-                     r"|[,，]\s*(?=(?:最大化|最小化|目标|约束|maximize|minimize|subject to"
+    parts = re.split(r"[,，]\s*(?=(?:最大化|最小化|目标|约束|maximize|minimize|subject to"
                      r"|[+\-A-Za-z_\d][+\-−×\w. *]*[<>≤≥=]))", raw, flags=re.I | re.ASCII)
     if len(parts) > 1:
         for part in parts:
             if part.strip():
                 yield from _integer_parts(part.strip())
         return
+    start = 0
+    for separator in re.finditer(r"(?<=\d)\s*(?:和|且|以及|\band\b)\s*", raw, re.I):
+        prefix = raw[start:separator.start()].strip()
+        if _BOUND.fullmatch(_LOWER.sub(">=", _UPPER.sub("<=", _normalize(prefix)))):
+            yield from _integer_parts(prefix)
+            start = separator.end()
+    if start:
+        raw = raw[start:].strip()
+        if not raw:
+            return
+        text = _normalize(raw)
     normalized = _LOWER.sub(">=", _UPPER.sub("<=", text))
     if match := _OBJECTIVE.fullmatch(normalized):
         verb, expression, other, degree = match.groups()
@@ -329,6 +339,10 @@ def suggest_draft(question: str, tables: list[dict], *, notes: list[str] | None 
         variables.extend(re.split(rf"\s*{_SEPARATOR}\s*", match["names"], flags=re.I))
     variables = list(dict.fromkeys(variables))
     parts = [part for raw in _sentences(question) for part in _integer_parts(raw)]
+    if parts and all(part.field == "unknown" for part in parts) and re.search(r"\r?\n[ \t]*\r?\n", question):
+        # A wrapped prose paragraph is one review unit. Do not split a single instruction
+        # at every printed line break, or merge across paragraphs or extracted equations.
+        parts = [SourceClause(p.strip(), "unknown") for p in re.split(r"(?:\r?\n[ \t]*){2,}", question) if p.strip()]
     objectives = [c.expected for c in parts if c.field == "objective"]
     constraints = [c.expected for c in parts if c.field == "constraint"]
     direction, _, goal = _single(objectives).partition(" ")

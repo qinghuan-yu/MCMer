@@ -54,15 +54,17 @@ class ReviewedConfirmation(Confirmation):
 
     @property
     def note(self):
-        linked = sum(c.action == "link" for c in self.resolutions)
-        omitted = len(self.resolutions) - linked
-        adjusted = sum(c.status == "adjusted" for c in self.review.items)
-        parts = [text for n, text in (
-            (linked, f"人工关联 {linked} 条"),
-            (omitted, f"未纳入 {omitted} 条"),
-            (adjusted, f"已调整 {adjusted} 条"),
-        ) if n]
-        return super().note + (("原文核对结果为" + "、".join(parts) + "。详见确认记录。") if parts else "")
+        # Counts and free-text decisions belong to the review, not the numerical results registry.
+        notes = []
+        if any(c.action == "exclude" for c in self.resolutions):
+            notes.append("部分原文未纳入计算，不能据此回答完整原题。")
+        if any(c.action == "link" for c in self.resolutions):
+            notes.append("部分条件由用户人工关联。")
+        if any(c.status == "adjusted" for c in self.review.items):
+            notes.append("用户已调整原条件。")
+        if notes:
+            notes.append("逐条依据见工作区 inputs/confirmed/decision.json。")
+        return super().note + "".join(notes)
 
     def check_review(self, root: Path, digest: str):
         local, _, current = compare_sheet(self.question, table_options(root), digest, self.draft.model_dump(),
@@ -116,11 +118,13 @@ def confirm_sheet(task: dict, draft: dict, expected_source: str, resolutions: li
     if _review_digest(task, snapshot) != expected_source:
         raise ValueError("原件已改变，请刷新草稿后重新确认。")
     root = Path(task["work_dir"])
-    review_draft(root, draft)
     proposal = task.get("model_suggestion") or {}
     ai = proposal.get("source_digest") == expected_source
     question = guidance_question_text(task)
     local, _, review = compare_sheet(question, table_options(root), expected_source, draft, ai=ai)
+    if review.hint and not (draft.get("objective") or draft.get("filename")):
+        raise ValueError(review.hint)
+    review_draft(root, draft)
     validate_choices(review, resolutions or [], complete=True)
     suggested = proposal["draft"] if ai else local
     record = ReviewedConfirmation(

@@ -160,6 +160,7 @@
               :status="taskStatus"
               :sync-note="isRunning ? syncNote : ''"
               :delivery-invalid="deliveryInvalid || replayInvalid"
+              :guided="guidedTask"
               :key="currentTaskId"
               :task-type="currentTaskType"
               :is-revision="isRevision"

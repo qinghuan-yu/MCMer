@@ -29,6 +29,27 @@ def test_explicit_total_is_part_of_the_suggested_problem(client, account):
     assert not account
 
 
+def test_numbered_variable_names_do_not_split_a_total_at_the_word_and(client, account):
+    tid = create(client, "x1 和 x2 为非负整数。最大化 x1 + 2x2。x1 和 x2 的总和至多为 6。")
+    state = sheet(client, tid)
+    assert state["draft"]["constraints"] == ["x1 + x2 <= 6"]
+    assert not pending(state["review"]) and confirm(client, tid, state).status_code == 200
+    assert not account
+
+
+def test_a_half_finished_review_is_savable_but_does_not_grant_confirmation(client, account):
+    tid = create(client, INTEGER + "\n每批需要更多原料。")
+    state = sheet(client, tid)
+    item, = pending(state["review"])
+    incomplete = [{**exclude(state["review"], item), "reason": ""}]
+    saved = client.put(sheet_url(tid), json={**token(state), "draft": state["draft"], "resolutions": incomplete})
+    assert saved.status_code == 200
+    restored = sheet(client, tid)
+    assert restored["resolutions"] == incomplete
+    assert confirm(client, tid, restored, resolutions=incomplete).status_code == 400
+    assert not account
+
+
 def test_implicit_stock_cannot_publish_a_verified_answer_for_the_wrong_question(client, account):
     tid = create(client, INTEGER + "\n" + STOCK)
     state = sheet(client, tid)
@@ -246,3 +267,67 @@ def test_review_is_rederived_from_the_source_on_replay_even_when_math_has_not_ch
     with pytest.raises(ValueError, match="核对"):
         load_confirmation(root)
     assert not account
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("cutting", ("多问", "次序", "单个", "线性")),
+    ("pails", ("非负整数", "目标", "约束", "手动")),
+])
+def test_empty_public_drafts_explain_scope_instead_of_a_variable_syntax_error(client, account, name, expected):
+    original = Path(__file__).parents[1] / "app/guidance/examples/public_cases" / name / "question.txt"
+    tid = create(client, original.read_text(encoding="utf8"))
+    state = sheet(client, tid)
+    hint = state["review"]["hint"]
+    assert all(term in hint for term in expected), hint
+    result = confirm(client, tid, state)
+    assert result.status_code == 400 and hint in result.text and "变量名" not in result.text
+    assert not sheet(client, tid)["confirmed"] and not account
+
+
+@pytest.mark.parametrize("question,phrase", [
+    ("最大化 x*y。x、y 为非负整数。x+y ≤ 5。", "线性目标"),
+    ("x 是非负整数。最大化 x。最小化 x。x <= 3。", "一个线性目标"),
+    ("拟合直线，只用前五行。", "全部"),
+    ("最大化 x。x ≤ 3。" * 51, "编辑容量"),
+])
+def test_support_hint_precedes_generic_field_errors(client, account, question, phrase):
+    tid = create(client, question)
+    state = sheet(client, tid)
+    assert phrase in state["review"]["hint"]
+    assert phrase in confirm(client, tid, state).text and not account
+
+
+def test_explicitly_interpreted_manual_public_example_is_still_editable_and_verifiable(client, account, tmp_path):
+    root = Path(__file__).parents[1] / "app/guidance/examples/public_cases/pails"
+    tid = create(client, "", expect_files=True)
+    response = client.post(url(tid) + "/upload", data={"purpose": "question_source"},
+                           files={"file": ("question.txt", (root / "question.txt").read_bytes())})
+    assert response.status_code == 200
+    state = sheet(client, tid)
+    state["draft"] = dict(kind="integer", variables=["s", "m"], sense="maximize", objective="26s + 783m",
+                          constraints=["26s + 783m <= 882"])
+    review = preview(client, tid, state)
+    assert not review["hint"] and 3 <= len(pending(review)) <= 12
+    assert confirm(client, tid, state).status_code == 400
+    choices = []
+    for item in pending(review):
+        words = item["source"]
+        if "overflow" in words or "26 783 882" in words:
+            label = "约束"
+        elif "maximum" in words:
+            label = "目标"
+        elif "pails of integer sizes" in words or "operations" in words:
+            label = "变量"
+        else:
+            choices.append(dict(key=review["key"], id=item["id"], action="exclude", reason="题号、文件名或输入输出格式"))
+            continue
+        choices.append(link(review, item, next(t for t in item["allowed"] if t.startswith(label))))
+    assert confirm(client, tid, state, resolutions=choices).status_code == 200
+    assert run_task(client, tid)["data"]["status"] == "completed"
+    delivery = client.get(url(tid) + "/delivery").json()
+    assert "目标值 = 861" in delivery["answers"][0]
+    response = client.get(url(tid) + "/workspace.zip")
+    path = tmp_path / "manual-pails.zip"
+    path.write_bytes(response.content)
+    receipt = verify_workspace(path, expected_sha256=response.headers["X-Workspace-SHA256"])
+    assert receipt["passed"] and receipt["calculations"][0]["objective"] == "861" and not account

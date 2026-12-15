@@ -26,6 +26,8 @@
             {{ delivery.confirmation.draft.objective }} · 非负整数</span>
         </div>
         <p class="scope">{{ delivery.confirmation.note }}</p>
+        <SourceChecks v-if="delivery.confirmation.review" :review="delivery.confirmation.review"
+          :resolutions="delivery.confirmation.resolutions ?? []" read-only />
         <div class="recalculate">
           <button type="button" :disabled="loading" @click="emit('remodel', taskId, '')">调整条件重算</button>
           <a v-if="delivery.parent_task_id" :href="'#task/' + encodeURIComponent(delivery.parent_task_id)">查看上一版</a>
@@ -95,6 +97,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import DraftSummary from './DraftSummary.vue'
+import SourceChecks from './SourceChecks.vue'
 import type { ModelConfirmation } from '../modelSheet'
 
 interface Delivery {

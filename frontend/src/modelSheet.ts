@@ -16,6 +16,27 @@ export interface LineDraft {
 
 export type Draft = IntegerDraft | LineDraft
 
+export interface SourceCheck {
+  id: number
+  source: string
+  field: string
+  expected: string
+  current: string
+  status: 'matched' | 'adjusted' | 'pending'
+  allowed: string[]
+}
+
+export interface SourceReview {
+  key: string
+  items: SourceCheck[]
+  targets: string[]
+  hint: string
+}
+
+export type Resolution = { id: number; key: string } & (
+  { action: 'link'; target: string } | { action: 'exclude'; reason: string }
+)
+
 export interface TableSample {
   filename: string
   sheet: string
@@ -29,6 +50,8 @@ export interface SheetState {
   version: number
   question: string
   review_notes: string[]
+  review: SourceReview
+  resolutions: Resolution[]
   tables: TableSample[]
   draft: Draft
   locked: boolean
@@ -52,4 +75,6 @@ export interface ModelConfirmation {
   origin: 'local' | 'ai'
   edited: boolean
   note: string
+  review?: SourceReview
+  resolutions?: Resolution[]
 }

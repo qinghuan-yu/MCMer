@@ -29,6 +29,7 @@ class Review(ReviewData):
     key: str
     items: list[Check]
     targets: list[str]
+    hint: str
 
 
 class Selection(ReviewData):
@@ -56,7 +57,7 @@ def validate_choices(review: Review, choices: list[Resolution], *, complete: boo
         if not item or choice.key != review.key:
             raise ValueError("原件、模型或核对项已改变，请重新核对。")
         if choice.action == "exclude":
-            if not choice.reason.strip():
+            if complete and not choice.reason.strip():
                 raise ValueError("请写明这条原文不纳入本次计算的理由。")
         elif choice.target not in item.allowed:
             raise ValueError("请关联本次草稿中对应的内容，或说明不纳入的理由。")
@@ -110,6 +111,23 @@ def _row_matches(clauses: list[SourceClause], draft: dict):
     return matches, remaining
 
 
+def _support_hint(question, draft, notes):
+    if draft["kind"] == "regression":
+        return next((note for note in notes if "无法用全部原始观测" in note), "")
+    if not draft["objective"]:
+        if notes and "编辑容量" in notes[0]:
+            return notes[0] + "请单独提交能完整表达的子问题。"
+        if re.search(r"次序|排序|排列|顺序", question) and len(re.findall(r"(?m)^\s*\d+[）).、]", question)) >= 2:
+            return ("这是一道涉及次序选择的多问题目。此处只能计算单个有界非负整数线性模型，"
+                    "无法同时评价策略、证明准则和讨论多个情形。请选定一个具体情形，另建可独立核对的子问题。")
+        if any("一个线性目标" in note for note in notes):
+            return "这里只能计算一个线性目标。请分开提交不同目标，并检查是否有变量相乘或乘方。"
+        if not draft["variables"] and not draft["constraints"]:
+            return ("未找到能直接计算的式子。若能用非负整数表示数量，请手动填写变量、一个线性目标和限定范围的约束，"
+                    "再将原文与式子逐条对应。若是数据拟合，请改选一元回归并上传数据表。")
+    return ""
+
+
 def compare_sheet(question: str, tables: list[dict], digest: str, draft: dict | None = None, *, ai=False):
     notes, clauses = [], []
     local = suggest_draft(question, tables, notes=notes, clauses=clauses)
@@ -146,4 +164,5 @@ def compare_sheet(question: str, tables: list[dict], digest: str, draft: dict | 
         items.append(Check(id=i + 1, source=clause.source, field=clause.field, expected=expected, current=current,
                            status=status, allowed=allowed))
     key = canonical_digest({"source_digest": digest, "draft": draft})
-    return local, list(dict.fromkeys(notes)), Review(key=key, items=items, targets=targets)
+    return local, list(dict.fromkeys(notes)), Review(key=key, items=items, targets=targets,
+                                                    hint=_support_hint(question, draft, notes))

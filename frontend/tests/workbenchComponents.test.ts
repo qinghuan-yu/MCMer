@@ -265,6 +265,7 @@ function workbench(hash = '', options: {
   pending?: Record<string, any>; failUpload?: boolean; budget?: Record<string, any>; failed?: boolean
   revision?: string; withdrawn?: boolean
   sheet?: any; badDraft?: boolean; guidedResult?: any
+  preview?: (draft: any) => Promise<Response>
 } = {}) {
   const requests: { url: string, body: any }[] = []
   const sockets: any[] = []
@@ -274,6 +275,7 @@ function workbench(hash = '', options: {
     location: { protocol: 'http:', host: 'localhost', pathname: '/', search: '', hash },
     history: { replaceState() {} },
     setInterval() { timers.add(1); return 1 }, clearInterval(id: number) { timers.delete(id) },
+    setTimeout(fn: () => void) { if (options.preview) queueMicrotask(fn); return 1 }, clearTimeout() {},
     confirm() { return true },
     document: {
       createElement() { return { download: '', click() { downloads.push(this.download) } } },
@@ -296,6 +298,7 @@ function workbench(hash = '', options: {
       if (body.version !== state.version || body.source_digest !== state.source_digest) {
         return Response.json({ detail: '请重新核对' }, { status: 409 })
       }
+      if (path.endsWith('/review')) return options.preview!(body.draft)
       if (path.endsWith('/confirm') && options.badDraft) {
         return Response.json({ detail: '目标函数需要线性表达式' }, { status: 400 })
       }
@@ -303,6 +306,7 @@ function workbench(hash = '', options: {
       options.sheet = {
         ...state, version: state.version + 1, confirmed, locked: confirmed,
         draft: body.draft || state.draft,
+        resolutions: body.resolutions ?? state.resolutions,
         ...(path.endsWith('/suggest') ? {
           origin: 'ai', suggestion: { ...state.draft, objective: '4x + y' },
           ai: { ...state.ai, status: 'returned', available: false },
@@ -396,7 +400,7 @@ function workbench(hash = '', options: {
     }
     if (/^\/api\/(tasks|history)\/(original|child)$/.test(path)) {
       return Response.json({ task_id: path.split('/').pop(), status: options.failed ? 'failed' : options.running ? 'running' : 'completed',
-        task_type: 'guidance', model_budget: options.budget,
+        task_type: 'guidance', modeling_mode: options.guidedResult ? 'guided' : 'automatic', model_budget: options.budget,
         primary_artifact_type: 'guidance', markdown_path: 'guidance.md', work_dir: 'demo' })
     }
     throw new Error('unexpected request ' + path)
@@ -1192,4 +1196,122 @@ test('unparsed requirements appear beside the model before a decision without bl
   assert.equal(page.sockets.length, 0)
   assert.ok(page.nodes('input').some(n => n.props['aria-label'] === '约束 3' && !n.props.disabled))
   page.app.unmount()
+})
+
+const stockRow = '约束 3 · x + y <= 4'
+const stockDraft = { ...modelDraft, constraints: [...modelDraft.constraints, 'x + y <= 4'] }
+const stockCheck = {
+  id: 3, source: '每件耗原料一份，库存只剩四份', field: 'unknown', expected: '', current: '',
+  status: 'pending', allowed: [stockRow],
+}
+const reviewed = {
+  key: 'd'.repeat(64), targets: [stockRow], hint: '',
+  items: [{ id: 1, source: '最大化 x + 10y', field: 'objective', expected: '最大化 x + 10y',
+    current: '最大化 x + 10y', status: 'matched', allowed: [] }, stockCheck],
+}
+
+function stockOptions() {
+  const options = guided(stockDraft)
+  options.sheet.review = reviewed
+  options.sheet.resolutions = []
+  return options
+}
+
+test('a missing clause needs a specific link before save, restore and confirmation', async () => {
+  const options = stockOptions()
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(page.nodes('details').some(n => !n.props.open && page.text(n).includes('最大化 x + 10y')))
+  assert.match(page.text(), /库存只剩四份/)
+  const calculate = () => page.nodes('button').find(n => page.text(n).includes('确认并计算'))!
+  assert.ok(calculate().props.disabled && !page.sockets.length)
+  const select = page.nodes('select').find(n => n.props['aria-label'] === '原文 3 的处理方式')!
+  assert.ok(select && page.text(select).includes(stockRow))
+  select.props.onChange({ target: { value: stockRow } })
+  await nextTick()
+  assert.ok(!calculate().props.disabled)
+  await page.click('保存草稿')
+  const resolutions = [{ key: reviewed.key, id: 3, action: 'link', target: stockRow }]
+  assert.deepEqual(page.requests[0].body.resolutions, resolutions)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+  const next = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  await next.click('确认并计算')
+  assert.deepEqual(next.requests[0].body.resolutions, resolutions)
+  assert.equal(next.sockets.length, 1)
+  next.app.unmount()
+})
+
+test('excluding a requirement needs a non-blank reason which is kept out of the model', async () => {
+  const options = stockOptions()
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  const select = page.nodes('select').find(n => n.props['aria-label'] === '原文 3 的处理方式')!
+  select.props.onChange({ target: { value: 'exclude' } })
+  await nextTick()
+  const reason = page.nodes('input').find(n => n.props['aria-label'] === '原文 3 不纳入的理由')!
+  reason.props.onInput({ target: { value: '    ' } })
+  await nextTick()
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))!.props.disabled)
+  reason.props.onInput({ target: { value: '试算补货后的情形' } })
+  await nextTick()
+  await page.click('确认并计算')
+  assert.deepEqual(page.requests[0].body.resolutions, [{ key: reviewed.key, id: 3, action: 'exclude', reason: '试算补货后的情形' }])
+  assert.deepEqual(page.requests[0].body.draft, stockDraft)
+  page.app.unmount()
+})
+
+test('edits invalidate links and a late preview cannot unlock a different draft', async () => {
+  let first!: (value: Response) => void
+  const previous = new Promise<Response>(resolve => { first = resolve })
+  const options = stockOptions()
+  options.sheet.resolutions = [{ key: reviewed.key, id: 3, action: 'link', target: stockRow }]
+  options.preview = async (draft: any) => draft.constraints[2].endsWith('5') ? previous : Response.json({
+    ...reviewed, key: 'f'.repeat(64), items: [{ ...stockCheck, allowed: ['约束 3 · x + y <= 6'] }],
+  })
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  const change = page.nodes('input').find(n => n.props['aria-label'] === '约束 3')!.props['onUpdate:modelValue']
+  change('x + y <= 5')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))!.props.disabled)
+  change('x + y <= 6')
+  await new Promise(resolve => setImmediate(resolve))
+  first(Response.json({ ...reviewed, items: [] }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(page.requests.length === 2 && page.requests.every(entry => entry.url.endsWith('/review')))
+  assert.match(page.text(), /约束 3 · x \+ y <= 6/)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))!.props.disabled)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('the scope message precedes empty fields, and a published exclusion stays visible', async () => {
+  const options = guided({ ...modelDraft, variables: [], objective: '', constraints: [] })
+  const hint = '多问次序优化不能用单个模型完整回答'
+  options.sheet.review = { ...reviewed, hint, items: [] }
+  const page = workbench('#task/original', options)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(page.text().includes(hint) && page.text().indexOf(hint) < page.text().indexOf('决策变量'))
+  page.app.unmount()
+  const result = workbench('#task/original', { messages: [{
+    type: 'result', data: { task_id: 'original', status: 'completed', task_type: 'guidance', audit_status: 'PASS',
+      verification_layers: { execution_verified: 'passed', evidence_supported: 'passed', model_adequate: 'passed' } },
+  }], guidedResult: {
+    question: '原始题面', answers: ['目标值 = 23'], missing: [],
+    confirmation: { origin: 'local', edited: false, note: '结果只适用于确认条件', draft: modelDraft,
+      suggestion: modelDraft, review: reviewed, resolutions: [
+        { id: 3, key: reviewed.key, action: 'exclude', reason: '假设另有补货' },
+      ] },
+  } })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(result.text(), /未纳入/)
+  assert.match(result.text(), /库存只剩四份/)
+  assert.match(result.text(), /假设另有补货/)
+  assert.match(result.text(), /确认模型已通过核验/)
+  assert.doesNotMatch(result.text(), /三层验证通过/)
+  assert.ok(result.text().indexOf('目标值 = 23') < result.text().indexOf('假设另有补货'))
+  assert.ok(!result.nodes('select').some(n => n.props['aria-label'] === '原文 3 的处理方式'))
+  result.app.unmount()
 })

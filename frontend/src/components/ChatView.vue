@@ -187,6 +187,7 @@ const props = defineProps<{
   result: Record<string, any> | null
   status?: string
   deliveryInvalid?: boolean
+  guided?: boolean
   syncNote?: string
   taskType: TaskType
   isRevision?: boolean
@@ -265,7 +266,7 @@ const resultTitle = computed(() => {
   if (taskStatus.value === 'blocked' || auditStatus.value === 'BLOCK') return '任务已阻断'
   if (props.guidanceOrigin && taskStatus.value === 'completed') return '文字修订完成'
   if (props.taskType === 'polish') return taskStatus.value === 'completed' ? '润色完成' : '润色状态待确认'
-  return guidanceResultTitle(props.result?.verification_layers, props.result?.status)
+  return guidanceResultTitle(props.result?.verification_layers, props.result?.status, props.guided)
 })
 const showDocxLink = computed(() => Boolean(props.taskType === 'polish' && props.result?.docx_path && props.result?.primary_artifact_type !== 'guidance'))
 

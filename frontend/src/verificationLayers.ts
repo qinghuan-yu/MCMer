@@ -74,6 +74,7 @@ export function normalizeVerificationLayers(
 export function guidanceResultTitle(
   payload?: VerificationLayerPayload | null,
   taskStatus?: string | null,
+  guided = false,
 ): string {
   if (taskStatus === 'partial') return '部分子题已完成'
   if (taskStatus === 'blocked') return '任务已阻断'
@@ -90,7 +91,7 @@ export function guidanceResultTitle(
   if (adequacy.status !== 'passed') {
     return adequacy.tone === 'negative' ? '模型充分性未通过' : '模型充分性待验证'
   }
-  return '三层验证通过'
+  return guided ? '确认模型已通过核验' : '三层验证通过'
 }
 
 function coverageReason(reason: unknown): string {

@@ -16,6 +16,7 @@
           <button :aria-pressed="draft.kind === 'regression'" :disabled="disabled" @click="selectKind('regression')">一元回归</button>
         </div>
         <div class="body">
+          <aside v-if="comparison?.hint" class="unresolved" role="note">{{ comparison.hint }}</aside>
           <template v-if="draft.kind === 'integer'">
             <div class="group">
               <label for="variables">决策变量 <small>均为非负整数，用逗号分隔</small></label>
@@ -97,7 +98,13 @@
               <input type="file" accept=".csv,.xlsx" :disabled="disabled" @change="addTable" aria-label="添加数据表" />
             </label>
           </div>
-          <aside v-if="state.review_notes?.length" class="unresolved" role="note">
+          <p v-if="checking" class="required" role="status">正在重新核对原文…</p>
+          <p v-else-if="previewError" role="alert">
+            {{ previewError }} <button v-if="!stale" class="link" :disabled="busy" @click="scheduleReview">重新核对</button>
+          </p>
+          <SourceChecks v-else-if="comparison?.items.length" :review="comparison" :resolutions="resolutions"
+            :integer="draft.kind === 'integer'" :read-only="state.locked" :disabled="disabled" @update="resolutions = $event" />
+          <aside v-else-if="!comparison && state.review_notes?.length" class="unresolved" role="note">
             <h2>本地规则未能核对以下要求</h2>
             <ul tabindex="0"><li v-for="note in state.review_notes" :key="note">{{ note }}</li></ul>
             <p>请对照原题检查。没有写进模型的条件不会参与计算。</p>
@@ -136,6 +143,7 @@
     </template>
     <p v-if="error || pendingError" role="alert">{{ error || pendingError }}</p>
     <p v-else-if="requiredInput && !disabled" class="required" role="status">{{ requiredInput }}</p>
+    <p v-else-if="missing && !disabled && !checking" class="required" role="status">还有 {{ missing }} 条原文需要核对。</p>
     <div class="actions">
       <button class="link" @click="$emit('back')" :disabled="busy">返回项目</button>
       <button v-if="!state || stale" @click="load" class="secondary" :disabled="busy">重新读取</button>
@@ -152,9 +160,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import type { Draft, SheetState, TableSample } from '../modelSheet'
+import type { Draft, Resolution, SheetState, SourceReview, TableSample } from '../modelSheet'
 import DraftSummary from './DraftSummary.vue'
 import ModelBudgetPanel, { type ModelBudget } from './ModelBudgetPanel.vue'
+import SourceChecks from './SourceChecks.vue'
 
 const props = defineProps<{ taskId: string; pendingError: string; budget: ModelBudget | null }>()
 const emit = defineEmits<{
@@ -167,6 +176,13 @@ const emit = defineEmits<{
 const url = '/api/tasks/' + encodeURIComponent(props.taskId)
 const state = ref<SheetState>()
 const draft = ref<Draft>()
+const comparison = ref<SourceReview>()
+const resolutions = ref<Resolution[]>([])
+const checking = ref(false)
+const previewError = ref('')
+const missing = computed(() => comparison.value?.items.filter(item => item.status === 'pending' &&
+  !resolutions.value.some(r => r.id === item.id && r.key === comparison.value?.key &&
+    (r.action === 'link' ? item.allowed.includes(r.target) : !!r.reason.trim()))).length ?? 0)
 const names = ref('')
 const error = ref('')
 const stale = ref(false)
@@ -174,7 +190,8 @@ const operation = ref('')
 const busy = computed(() => !!operation.value || state.value?.ai.status === 'running')
 const disabled = computed(() => busy.value || !!state.value?.locked || stale.value)
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(state.value?.suggestion))
-const dirty = computed(() => !!state.value && JSON.stringify(draft.value) !== JSON.stringify(state.value.draft))
+const edited = computed(() => !!state.value && JSON.stringify(draft.value) !== JSON.stringify(state.value.draft))
+const dirty = computed(() => edited.value || JSON.stringify(resolutions.value) !== JSON.stringify(state.value?.resolutions ?? []))
 const savedLabel = computed(() => {
   if (operation.value) return operation.value === 'suggest' ? '正在请求建议' : '正在处理…'
   if (state.value?.confirmed) return '已确认，尚未启动'
@@ -205,7 +222,8 @@ const requiredInput = computed(() => {
   if (item.constraints.some(row => !row.trim())) return '请填写或删除空白约束。'
   return ''
 })
-const canStart = computed(() => state.value?.locked ? state.value.confirmed : !!draft.value && !requiredInput.value)
+const canStart = computed(() => state.value?.locked ? state.value.confirmed :
+  !!draft.value && !requiredInput.value && !checking.value && !previewError.value && !missing.value && !stale.value)
 
 function resetDraft(value: Draft) {
   draft.value = JSON.parse(JSON.stringify(value))
@@ -250,8 +268,60 @@ function adopt() {
 
 let active = true
 let poll: number | undefined
+let timer: number | undefined
+let generation = 0
+function cancelPreview() {
+  generation++
+  if (timer !== undefined) window.clearTimeout(timer)
+  timer = undefined
+  checking.value = false
+  previewError.value = ''
+}
+function scheduleReview() {
+  cancelPreview()
+  const previous = state.value
+  if (!previous?.review || previous.locked || !active) return
+  if (!edited.value) {
+    comparison.value = previous.review
+    resolutions.value = previous.resolutions ?? []
+    return
+  }
+  resolutions.value = []
+  comparison.value = undefined
+  checking.value = true
+  const current = generation
+  const body = JSON.stringify({ source_digest: previous.source_digest, version: previous.version, draft: draft.value })
+  timer = window.setTimeout(async () => {
+    if (current !== generation) return
+    try {
+      const response = await fetch(url + '/model-sheet/review', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+      })
+      const data = await response.json()
+      if (current !== generation) return
+      if (!response.ok) {
+        stale.value = response.status === 409
+        throw new Error(typeof data.detail === 'string' ? data.detail : '请检查字段长度和数量。')
+      }
+      comparison.value = data
+    } catch (err) {
+      if (current === generation) previewError.value = err instanceof Error ? err.message : '核对未完成。'
+    } finally {
+      if (current === generation) checking.value = false
+    }
+  }, 240)
+}
+watch(() => JSON.stringify(draft.value), () => {
+  if (state.value?.review && !state.value.locked) {
+    error.value = ''
+    scheduleReview()
+  }
+})
 function review(payload: SheetState) {
+  cancelPreview()
   state.value = payload
+  comparison.value = payload.review
+  resolutions.value = payload.resolutions ?? []
   resetDraft(payload.draft)
   stale.value = false
   if (payload.ai.status === 'running' && active) {
@@ -268,6 +338,7 @@ async function call(action: '' | 'save' | 'edit' | 'confirm' | 'suggest') {
     const body = action && previous ? {
       source_digest: previous.source_digest, version: previous.version,
       ...(['confirm', 'save'].includes(action) ? { draft: draft.value } : {}),
+      ...(['confirm', 'save'].includes(action) && resolutions.value.length ? { resolutions: resolutions.value } : {}),
       ...(['confirm', 'suggest'].includes(action) ? { confirm: true } : {}),
     } : undefined
     const suffix = !action || action === 'save' ? '' : '/' + action
@@ -357,6 +428,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   active = false
+  cancelPreview()
   if (poll !== undefined) window.clearTimeout(poll)
   window.removeEventListener('beforeunload', guard)
 })
