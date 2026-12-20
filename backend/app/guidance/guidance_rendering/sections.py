@@ -387,6 +387,11 @@ def _registered_subproblem_modeling_lines(
                     lines.append(header)
                     if params:
                         lines.append(params)
+                    if operator["operator_id"] == "graph.shortest_path_max_flow" and operator["node_id"] in executed_nodes:
+                        lines.extend([
+                            "- 求解步骤为按原方向读取非负边权，使用 Dijkstra 算法更新最短距离，从终点沿前驱回溯路径。",
+                            "- 用 Bellman-Ford 逐边松弛复算距离，并把路径上各段的权重相加核对。节点编号从零开始。",
+                        ])
                 for candidate in subproblem.get("candidate_models", []):
                     if candidate.get("role") == "recommended":
                         lines.append(f"- 模型拟定的适用边界：{_cell(candidate['applicability_boundary'])}")

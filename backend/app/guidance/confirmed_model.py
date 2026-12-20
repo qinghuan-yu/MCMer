@@ -7,12 +7,15 @@ from app.guidance.indexed_linear import expand_indexed_linear_model
 from app.guidance.math_workspace import MathWorkspace
 from app.guidance.model_review_contracts import ModelIRReview
 from app.guidance.model_sheet import IntegerSheet, LineSheet
+from app.guidance.route_model import RouteSheet
 
 SID = "confirmed"
 BASE = "/execution_components/0/"
 
 
 def _facts(sheet):
+    if isinstance(sheet, RouteSheet):
+        return sheet.facts
     if isinstance(sheet, LineSheet):
         return [("sample", sheet.count), ("roles", "自变量与响应变量"), ("fit_method", "带截距直线")]
     return [("domain", "非负整数"), ("goal", sheet.sense),
@@ -24,7 +27,8 @@ def _problem(sheet, input_catalog):
     facts = [{"fact_id": name, "semantic_key": name, "value": value, "unit": "",
               "statement": block["text"], "source_refs": [block["source_ref"]], "subproblem_ids": [SID]}
              for (name, value), block in zip(_facts(sheet), blocks)]
-    objective = "求带截距直线的截距和斜率" if isinstance(sheet, LineSheet) else "求最优整数决策与目标值"
+    objective = {LineSheet: "求带截距直线的截距和斜率", IntegerSheet: "求最优整数决策与目标值",
+                 RouteSheet: "求指定起终点的最小累计权重及一条对应有向路径"}[type(sheet)]
     return ProblemSpec.model_validate({
         "task_summary": "按用户确认条件" + objective,
         "subproblems": [{"id": SID, "objective": objective, "depends_on_subproblem_ids": [],
@@ -69,9 +73,10 @@ def _line_operators(sheet: LineSheet):
 
 def _edit(sheet, spec, model_id):
     line = isinstance(sheet, LineSheet)
+    graph = not isinstance(sheet, IntegerSheet)
     part = {
         "subproblem_id": SID, "execution_status": "solvable", "objective": spec.subproblems[0].objective,
-        "execution_components": ["operator_graph" if line else "indexed_linear_model"],
+        "execution_components": ["operator_graph" if graph else "indexed_linear_model"],
         "assumptions": [],
         "candidate_models": [
             {"id": role, "role": role, "selection_metric": "rmse" if line else "objective_value",
@@ -91,13 +96,29 @@ def _edit(sheet, spec, model_id):
         }],
     }
     edit = {"architecture": {"model_id": model_id, "subproblems": [part]}}
-    if line:
+    if graph:
         part.update(
             variables=[{"id": "table", "role": "observed", "symbol": "D", "unit": "unspecified",
                         "shape": ["row", "column", "table"]}],
-            data=[{"id": "observations", "source_ref": sheet.source, "fields": {"x": sheet.x, "y": sheet.y}}],
-            operators=_line_operators(sheet),
+            operators=sheet.operators() if isinstance(sheet, RouteSheet) else _line_operators(sheet),
         )
+    if isinstance(sheet, RouteSheet):
+        part.update(
+            data=[{"id": "roads", "source_ref": sheet.source,
+                   "fields": {k: getattr(sheet.draft, k) for k in ("tail", "head", "weight", "capacity")}}],
+            candidate_models=[
+                {"id": role, "role": role, "selection_metric": "distance",
+                 "applicability_boundary": scope, "operator_node_ids": ["read", "route"]}
+                for role, scope in [("baseline", "按最少边数选路，仅用于对照。"),
+                                    ("recommended", "非负权重静态有向路网，不计流量对耗时的影响。")]],
+            validation={"model_families": ["graph"], "identifiability_checks": ["connectivity_certificate"],
+                        "evidence_checks": ["shortest_path_certificate", "flow_certificate"],
+                        "robustness_checks": ["min_cut_certificate"]},
+            final_answers=[{"id": "journey", "item": "最短路径及累计权重", "value_ref": "network_result",
+                            "status": "chosen_under_prior", "evidence_ids": ["route"]}],
+        )
+    elif line:
+        part["data"] = [{"id": "observations", "source_ref": sheet.source, "fields": {"x": sheet.x, "y": sheet.y}}]
     else:
         edit.update(_integer_edit(sheet, spec.locked_facts, part))
     return edit
@@ -112,6 +133,8 @@ def check_equivalence(record, sheet, model_ir):
         raise ValueError("确认模型不能附加其他子问或假设。")
     component, = sub.execution_components
     answer, = sub.final_answers
+    if isinstance(sheet, RouteSheet):
+        return sheet.check_model(component, answer)
     if isinstance(sheet, IntegerSheet):
         if component.kind != "indexed_linear" or answer.value_ref != "solution":
             raise ValueError("未提交确认的整数规划。")
@@ -166,10 +189,14 @@ class ConfirmedModel:
         if record != self.record or problem_spec.locked_facts != _problem(sheet, input_catalog).locked_facts:
             raise ValueError("审核所用的确认记录或事实发生变化。")
         refs = check_equivalence(record, sheet, model_ir)
+        rationale = {
+            IntegerSheet: "已按确认条件核对展开后的各行系数、边界、整数域和目标。",
+            LineSheet: "已按确认条件核对原始列、所选范围和带截距直线的计算图。",
+            RouteSheet: "已核对原表全部有向边、起终点、权重列及计算图。",
+        }[type(sheet)]
         checks = [
             {"requirement_id": name, "status": "passed", "model_paths": [BASE + path],
-             "rationale": ("已按确认条件核对展开后的各行系数、边界、整数域和目标。"
-                           if isinstance(sheet, IntegerSheet) else "已按确认条件核对原始列、所选范围和带截距直线的计算图。")}
+             "rationale": rationale}
             for name, path in refs.items()
         ]
         return ModelIRReview.model_validate({

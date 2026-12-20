@@ -139,6 +139,16 @@ class ModelValidatorRegistry:
                 "greedy_comparison": passed_check("extremal greedy tie choices and costs independently verified"),
                 "zero_charge_rule": passed_check("sorted zero-changeover order verified by enumeration"),
             })
+        elif node.operator_id == "graph.shortest_path_max_flow":
+            if model.model_id.startswith("confirmed_"):
+                from app.guidance.confirmation import load_confirmation
+                from app.guidance.route_model import RouteSheet
+
+                record, sheet = load_confirmation(root)
+                if record.model_id != model.model_id or not isinstance(sheet, RouteSheet):
+                    raise ValueError("路网确认版本不匹配。")
+                sheet.verify(value)
+            assessment = self.assess(family="graph", candidate_roles=roles, evidence=[value])
         elif regression.is_descriptive_line(node):
             regression.check_line_fit(root=root, nodes=nodes, node=node, fit=value)
             regression.check_line_answers(root=root, model=model, nodes=nodes, node=node)
@@ -162,6 +172,8 @@ class ModelValidatorRegistry:
 
 
 def solution_family(node) -> str | None:
+    if node.operator_id == "graph.shortest_path_max_flow":
+        return "graph"
     if node.operator_id == "optimization.cuboid_cut_sequence":
         return "cuboid_cutting"
     if node.operator_id == "optimization.milp":
@@ -175,6 +187,9 @@ def validate_output_identity(node, value, *, projected=False):
     """Specialized answer rendering requires the complete, verified output of its own solver."""
     if not isinstance(value, dict):
         return
+    if isinstance(value.get("shortest_path"), dict) and "edges" in value:
+        if projected or node.operator_id != "graph.shortest_path_max_flow":
+            raise ValueError("a shortest path must come directly from the graph solver")
     if value.get("kind") == "cuboid_cut_sequence":
         if projected or node.operator_id != "optimization.cuboid_cut_sequence":
             raise ValueError("a cuboid cutting result must come directly from the cuboid solver")

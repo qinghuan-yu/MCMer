@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.guidance.model_sheet import SourceClause, _normalize, suggest_draft
 from app.guidance.model_validation.source_linear import _BOUND, _NAME
 from app.guidance.recovery import canonical_digest
+from app.guidance.route_model import route_summary
 
 
 class ReviewData(BaseModel):
@@ -79,6 +80,8 @@ def _integer_strict_bound(source: str):
 
 
 def _field_values(draft: dict):
+    if draft["kind"] == "route":
+        return {"route": route_summary(draft)}
     if draft["kind"] == "regression":
         return {"x": draft["x"], "y": draft["y"], "fit": "全部观测 · 带截距直线",
                 "table": " / ".join(filter(None, (draft["filename"], draft["sheet"])))}
@@ -112,6 +115,8 @@ def _row_matches(clauses: list[SourceClause], draft: dict):
 
 
 def _support_hint(question, draft, notes):
+    if draft["kind"] == "route":
+        return ""
     if draft["kind"] == "regression":
         return next((note for note in notes if "无法用全部原始观测" in note), "")
     if not draft["objective"]:

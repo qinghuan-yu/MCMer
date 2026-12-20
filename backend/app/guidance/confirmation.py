@@ -12,6 +12,7 @@ from app.guidance.model_sheet import (
     DRAFT, DraftModel, IntegerDraft, IntegerSheet, LineSheet, _normalize, review_draft, table_options,
 )
 from app.guidance.recovery import canonical_digest, file_snapshots
+from app.guidance.route_model import RouteSheet
 from app.guidance.sheet_review import Resolution, Review, compare_sheet, validate_choices
 from app.services.source_ingest import (
     PASTED_QUESTION_PATH, _read_text_like_file, guidance_question_text, pending_inputs, validate_question_text,
@@ -151,7 +152,9 @@ def pending_confirmation(task: dict) -> Confirmation:
     return record
 
 
-def conditions(record: Confirmation, sheet: IntegerSheet | LineSheet) -> str:
+def conditions(record: Confirmation, sheet: IntegerSheet | LineSheet | RouteSheet) -> str:
+    if isinstance(sheet, RouteSheet):
+        return sheet.conditions
     draft = record.draft
     if isinstance(draft, IntegerDraft):
         direction = "最大化" if draft.sense == "maximize" else "最小化"
@@ -184,7 +187,7 @@ def prepare_confirmed_task(task: dict):
             "source_question_file": str(root / CONDITIONS), "pasted_question_sha256": ""}
 
 
-def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineSheet]:
+def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineSheet | RouteSheet]:
     record = CONFIRMATION.validate_json((root / DECISION).read_bytes())
     raw = (root / CATALOG_COPY).read_bytes()
     original = InputCatalog.model_validate_json(raw)

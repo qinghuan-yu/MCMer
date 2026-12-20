@@ -56,7 +56,10 @@ def registered_answer_rows(result_registry):
         if isinstance(value, dict) and value.get("kind") == "cuboid_cut_sequence":
             lines.extend(cutting_rows(result))
             continue
-        if isinstance(value, dict) and "objective_value" in value and isinstance(value.get("decision_values"), dict):
+        if isinstance(value, dict) and isinstance(value.get("shortest_path"), dict) and "edges" in value:
+            path = value["shortest_path"]
+            fields = {"路径节点编号": path["path"], "累计权重": path["distance"]}
+        elif isinstance(value, dict) and "objective_value" in value and isinstance(value.get("decision_values"), dict):
             fields = {"objective_value": value["objective_value"], **value["decision_values"]}
         elif isinstance(value, dict) and isinstance(value.get("named_coefficients"), dict) and value["named_coefficients"]:
             fields = value["named_coefficients"]

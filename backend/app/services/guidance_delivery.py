@@ -226,7 +226,7 @@ def delivery_summary(task: dict) -> dict:
         result["question"] = guidance_question_text(task)
     if task.get("modeling_mode") == "guided":
         from app.guidance.confirmation import ReviewedConfirmation, load_confirmation
-        record, _ = load_confirmation(root)
+        record, sheet = load_confirmation(root)
         if record.task_id != task["task_id"] or record.model_dump() != task.get("model_confirmation"):
             raise ValueError("确认条件与当前任务不一致。")
         result["confirmation"] = {
@@ -245,6 +245,13 @@ def delivery_summary(task: dict) -> dict:
         if "confirmation" in result:
             lines = (line.removeprefix("confirmed · ") for line in lines)
         result["answers"] = list(dict.fromkeys(lines))
+        if "confirmation" in result and record.draft.kind == "route":
+            row, = registry["verified_results"]
+            route = sheet.verify(row["value"])
+            result["route"] = route
+            result["answers"] = [
+                f"{' → '.join(route['path'])}，{route['weight']}合计 {_number(route['total'])} {route['unit']}"
+            ]
     blocked = registry.get("blocked_results", [])
     if blocked:
         spec = json.loads((root / "problem_spec.json").read_bytes())

@@ -244,6 +244,16 @@ def _calculations(root, model, registry):
             details = {"order_count": values[0]["order_count"], "scenario_count": len(scenarios),
                        "minimum_at_start": [s["minimum_at_start"] for s in scenarios],
                        "ties": [t for s in scenarios for t in s["ties"]]}
+        elif node.operator_id == "graph.shortest_path_max_flow":
+            from app.guidance.confirmation import load_confirmation
+            from app.guidance.route_model import RouteSheet
+
+            record, sheet = load_confirmation(root)
+            if record.model_id != model.model_id or not isinstance(sheet, RouteSheet):
+                raise ValueError("no approved route data for graph output")
+            route = sheet.verify(values[0])
+            details = {"path": route["path"], "distance": route["total"], "unit": route["unit"],
+                       "edge_rows": [leg["row"] for leg in route["legs"]]}
         elif is_descriptive_line(node):
             fit = values[0]
             reference = check_line_fit(root=root, nodes=plan.graph.nodes, node=node, fit=fit)

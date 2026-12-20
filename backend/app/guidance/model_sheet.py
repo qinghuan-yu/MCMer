@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from app.guidance.model_validation.integer_proof import EmptyBox, EnumerationLimit, integer_domain_size
 from app.guidance.model_validation.regression import MAX_OBSERVATIONS, MAX_SOURCE_COLUMNS, check_line_scope, original_line_pairs
 from app.guidance.provenance import SourceConfirmationRequired
+from app.guidance.route_model import RouteDraft, RouteSheet, review_route, route_hint, route_summary
 from app.guidance.model_validation.source_linear import (
     _BOUND, _DOMAIN, _LOWER, _NAME, _OBJECTIVE, _SEPARATOR, _UPPER, _linear,
 )
@@ -43,7 +44,7 @@ class LineDraft(Draft):
     y: str = Field(max_length=100)
 
 
-DraftModel = Annotated[IntegerDraft | LineDraft, Field(discriminator="kind")]
+DraftModel = Annotated[IntegerDraft | LineDraft | RouteDraft, Field(discriminator="kind")]
 DRAFT = TypeAdapter(DraftModel)
 
 
@@ -173,7 +174,7 @@ def table_options(root: Path) -> list[dict]:
     return tables
 
 
-def review_draft(root: Path, raw: dict) -> IntegerSheet | LineSheet:
+def review_draft(root: Path, raw: dict) -> IntegerSheet | LineSheet | RouteSheet:
     draft = DRAFT.validate_python(raw)
     if isinstance(draft, IntegerDraft):
         return _integer(draft)
@@ -181,6 +182,8 @@ def review_draft(root: Path, raw: dict) -> IntegerSheet | LineSheet:
                   if (draft.filename, draft.sheet) == (t["filename"], t["sheet"])), None)
     if not table:
         raise ValueError("请从已上传的 CSV 或 XLSX 中选择可读取的表，第一行为列名，包含 2 至 1,000 对观测。")
+    if isinstance(draft, RouteDraft):
+        return review_route(root, draft, table)
     if draft.x == draft.y or not {draft.x, draft.y} <= set(table["columns"]):
         raise ValueError("请选择两个不同的原始列，列名不能重复。")
     if any(re.search(r'[\r\n"“”|\x60]', v) for v in (draft.filename, draft.sheet, draft.x, draft.y)):
@@ -328,6 +331,14 @@ def suggest_draft(question: str, tables: list[dict], *, notes: list[str] | None 
         notes = []
     if clauses is None:
         clauses = []
+    if re.search(r"最短路|最快路|最短的路径|最短的路线|有向路网|shortest path", question, re.I):
+        draft = route_hint(question, tables)
+        clauses.append(SourceClause(question, "route", route_summary(draft)))
+        for sentence in _sentences(question):
+            if re.search(r"经过|途经|绕开|避开|必须|禁止|不超过|限行|封闭|中转|限制|双向|无向|最大流|最多|至少|不得|avoid|via|must", sentence, re.I):
+                clauses.append(SourceClause(sentence, "unknown"))
+                notes.append("当前只计算静态有向最短路，附加要求需另行核对。")
+        return draft
     if re.search(r"拟合|回归|最小二乘|\b(?:regression|least squares|fit)\b", question, re.I) or (
             tables and not re.search("最大化|最小化|maximize|minimize", text, re.I)):
         line = _line_hint(question, tables)
