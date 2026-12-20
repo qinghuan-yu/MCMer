@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.api import model_sheet
+from app.api import model_sheet, result_review
 from app.api.ws import REPLAY_ERROR, cancel_and_notify, replay_issues, replay_messages, workflow_failure
 from app.services.task_service import task_manager
 from app.services.config_manager import config_manager
@@ -53,6 +53,7 @@ from app.utils.log_util import logger
 
 router = APIRouter()
 router.include_router(model_sheet.router)
+router.include_router(result_review.router)
 
 
 class UploadIntent(BaseModel):
@@ -239,6 +240,8 @@ async def remodel_task(task_id: str, req: RemodelRequest):
     }:
         raise HTTPException(status_code=409, detail="请等待建模任务结束后再补件。")
     _require_settled_usage(parent)
+    if parent.get("model_plan") and parent["status"] == "completed":
+        raise HTTPException(409, "请从结果复核中退回方案，保留本次复核决定。")
     if parent.get("offline_example") in RECEIPTS:
         raise HTTPException(status_code=400, detail="公开题回放固定原件。如需改题，请新建建模任务。")
     if parent.get("offline_example") and req.question.strip():

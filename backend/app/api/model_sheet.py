@@ -125,6 +125,7 @@ def _state(task, digest):
         "version": task.get("sheet_version", 0), "source_digest": digest,
         "question": question, "tables": tables, "review_notes": notes, "review": review,
         "plan": current_plan(task, digest, draft or proposal, question),
+        "return_feedback": task.get("return_feedback", ""),
         "resolutions": (decision or saved).get("resolutions", []), "draft": draft or proposal,
         "suggestion": proposal, "origin": "ai" if use_ai else "local",
         "locked": bool(decision), "confirmed": confirmed(task),

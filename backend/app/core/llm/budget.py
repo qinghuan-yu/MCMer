@@ -167,7 +167,8 @@ def reconcile_usage(task: dict, number: int, total_tokens: int) -> dict:
     """Keep the immutable request, including the absence of a provider receipt."""
     summary = task.get("model_budget") or {}
     pending = summary.get("unsettled")
-    if (task.get("status") not in {"failed", "cancelled"} or not pending
+    interrupted = task.get("status") == "completed" and task.get("explanation_status") == "interrupted"
+    if (not (task.get("status") in {"failed", "cancelled"} or interrupted) or not pending
             or pending["number"] != number or summary.get("reconciliation")):
         raise ValueError("只能对已中止任务中尚未核对的请求补记一次。")
     receipt = {"source": "user", "number": number, "total_tokens": total_tokens,
@@ -222,7 +223,8 @@ class TaskBudget:
         if self.stop:
             raise self.stop
         policy = self.summary
-        if self.task.get("modeling_mode") == "guided" and self.task.get("suggestion_status") != "running":
+        if (self.task.get("modeling_mode") == "guided" and self.task.get("suggestion_status") != "running"
+                and self.task.get("explanation_status") != "running"):
             self._halt("MODEL_USAGE_UNSUPPORTED")
         if not policy or self.task.get("offline_example"):
             self._halt("MODEL_CONFIG_CHANGED")

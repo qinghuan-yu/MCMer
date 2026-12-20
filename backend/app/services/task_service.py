@@ -36,7 +36,10 @@ def _history_actions(task: dict, can_stop: bool) -> dict:
     return {
         "offline_example": task.get("offline_example", ""),
         "modeling_mode": task.get("modeling_mode", "automatic"),
-        "needs_reconciliation": unsettled and task.get("status") in {"failed", "cancelled"},
+        "needs_reconciliation": unsettled and (task.get("status") in {"failed", "cancelled"}
+                                               or task.get("explanation_status") == "interrupted"),
+        "review_status": (task.get("result_decision") or {}).get("status", "pending")
+        if task.get("model_plan") and task.get("status") == "completed" else "",
         "can_stop": can_stop,
         "can_delete": not (can_stop or unsettled),
     }
@@ -272,6 +275,15 @@ class TaskManager:
         task.update(changes)
         self._active_tasks[task_id] = task
 
+    def claim_explanation(self, task_id: str, task: dict) -> None:
+        """Own the external request while preserving the terminal mathematics and its evidence."""
+        if (task.get("status") != "completed" or task.get("result_decision")
+                or task.get("explanation_status") == "running"):
+            raise ValueError("该结果当前不能再生成解读。")
+        self._save_task_info(task_id, {**task, "explanation_status": "running"})
+        task["explanation_status"] = "running"
+        self._active_tasks[task_id] = task
+
     def claim_start(self, task_id: str, task: dict) -> None:
         """Claim a pending task before scheduling the workflow on the service event loop."""
         if task.get("status") != TaskStatus.PENDING.value or task.get("auto_started"):
@@ -298,6 +310,9 @@ class TaskManager:
         status = str(task.get("status", "")).strip().lower()
         if task_id in self._active_tasks:
             return task
+        if status == "completed" and task.get("explanation_status") == "running":
+            task["explanation_status"] = "interrupted"
+            self._save_task_info(task_id, task)
         if status not in {TaskStatus.RUNNING.value, TaskStatus.PENDING.value}:
             return task
         if task.get("suggestion_status") == "running":

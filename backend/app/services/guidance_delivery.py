@@ -44,7 +44,8 @@ def preview_example(data: bytes) -> dict:
         book.close()
 
 
-def remodel(manager, parent: dict, replacement: str, *, expected_uploads: list[dict] | None = None) -> dict:
+def remodel(manager, parent: dict, replacement: str, *, expected_uploads: list[dict] | None = None,
+            feedback: str = "") -> dict:
     """Copy inputs, never prior model/solver state. Each child has its own source catalog."""
     old = Path(parent["work_dir"]).resolve()
     original = parent.get("source_question_file")
@@ -62,6 +63,7 @@ def remodel(manager, parent: dict, replacement: str, *, expected_uploads: list[d
         revision_number=int(parent.get("revision_number", 0)) + 1,
         expected_uploads=expected_uploads, offline_example=parent.get("offline_example", ""),
         **({"modeling_mode": "guided"} if parent.get("modeling_mode") == "guided" else {}),
+        **({"review_requests": parent["review_requests"]} if parent.get("review_requests") else {}),
     )
     task = manager.get_task(tid)
     new = Path(task["work_dir"])
@@ -84,6 +86,9 @@ def remodel(manager, parent: dict, replacement: str, *, expected_uploads: list[d
             shutil.copyfile(item, new / "data" / item.name)
     if parent.get("model_confirmation") and not replacement and not expected_uploads:
         updates["previous_draft"] = parent["model_confirmation"]["draft"]
+    if feedback:
+        updates.update(return_feedback=feedback, model_budget=parent["model_budget"],
+                       model_calls=parent.get("model_calls", []))
     return manager.update_task_fields(tid, **updates)
 
 
@@ -225,7 +230,7 @@ def delivery_summary(task: dict) -> dict:
     if task.get("pasted_question_sha256"):
         result["question"] = guidance_question_text(task)
     if task.get("modeling_mode") == "guided":
-        from app.guidance.confirmation import ReviewedConfirmation, load_confirmation
+        from app.guidance.confirmation import PlannedConfirmation, ReviewedConfirmation, load_confirmation
         record, sheet = load_confirmation(root)
         if record.task_id != task["task_id"] or record.model_dump() != task.get("model_confirmation"):
             raise ValueError("确认条件与当前任务不一致。")
@@ -233,6 +238,10 @@ def delivery_summary(task: dict) -> dict:
             "draft": record.draft.model_dump(), "suggestion": record.proposal.model_dump(),
             "origin": record.proposal_origin, "edited": record.edited, "note": record.note,
         }
+        if isinstance(record, PlannedConfirmation):
+            result["plan"] = record.plan.model_dump()
+            if result["plan"] != task.get("model_plan"):
+                raise ValueError("已核对的方案版本发生改变。")
         if isinstance(record, ReviewedConfirmation):
             result["confirmation"].update(review=record.review.model_dump(),
                                           resolutions=[choice.model_dump() for choice in record.resolutions])
@@ -252,6 +261,10 @@ def delivery_summary(task: dict) -> dict:
             result["answers"] = [
                 f"{' → '.join(route['path'])}，{route['weight']}合计 {_number(route['total'])} {route['unit']}"
             ]
+        if "plan" in result and task["status"] == "completed" and result["answers"]:
+            from app.guidance.result_review import review_result
+            entry, = registry["verified_results"]
+            result["result_review"] = review_result(task, result, sheet, entry["value"], audit)
     blocked = registry.get("blocked_results", [])
     if blocked:
         spec = json.loads((root / "problem_spec.json").read_bytes())
