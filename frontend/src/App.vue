@@ -20,58 +20,56 @@
       <Transition name="view-fade" mode="out-in">
         <section :key="currentView" class="view-stage">
           <section v-if="currentView === 'new'" class="new-task" data-layout-anchor="new-panel">
-            <h1>{{ isGuidedEntry ? '要解决什么问题？' : selectedTaskType === 'polish' ? '文档润色' : '自动建模' }}</h1>
-            <p class="intro" v-if="isGuidedEntry">输入题目，核对模型后在本机计算。支持小型整数规划和一元线性回归。</p>
-            <p class="intro" v-else>提交后先核对材料和费用，确认启动后才发送给模型服务商。</p>
-            <TaskInput :key="selectedTaskType" :mode="selectedTaskType" :guided="isGuidedEntry"
-              @submit="handleSubmit" :loading="busy" />
-
-            <template v-if="isGuidedEntry">
-              <section class="examples" aria-label="可编辑例题">
-                <h2>从例题开始</h2>
-                <div class="quick-examples">
-                  <button :disabled="busy" @click="tryExample('integer')">
-                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M4 3v17h17M5 7l8 2 6 9M8 16h3v-3h4v-3" />
-                      <circle cx="15" cy="10" r="1.5" />
-                    </svg>
-                    <span><strong>试算整数规划</strong><small>改一条约束，比较最优解</small></span>
-                    <span class="arrow" aria-hidden="true">→</span>
-                  </button>
-                  <button :disabled="busy" @click="tryExample('regression')">
-                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M4 3v17h17M7 16 21 5" />
-                      <circle cx="9" cy="10" r="1" /><circle cx="16" cy="13" r="1" /><circle cx="16" cy="5" r="1" />
-                    </svg>
-                    <span><strong>试算一元回归</strong><small>从 11 对观测拟合一条直线</small></span>
-                    <span class="arrow" aria-hidden="true">→</span>
-                  </button>
-                </div>
-              </section>
-              <details class="other-tools">
-                <summary>其他工具与离线示例</summary>
-                <div class="tool-modes">
-                  <button :disabled="busy" @click="chooseEntry('automatic')">自动建模</button>
-                  <button :disabled="busy" @click="chooseEntry('polish')">文档润色</button>
-                  <small>使用在线模型，启动后按服务商计费。</small>
-                </div>
-                <div class="replay-heading">
-                  <button :aria-pressed="!publicCases" @click="publicCases = false">入门练习</button>
-                  <button :aria-pressed="publicCases" @click="publicCases = true">公开真题</button>
-                </div>
-                <p v-if="publicCases">三题原实测均阻断。前两题离线回放原模型动作，国赛题由脚本补全建模和模拟审核。</p>
-                <p v-else>固定原件与建模步骤，在本机复算。不会提交输入框中的内容。</p>
-                <div class="replays">
-                  <button v-for="example in publicCases ? publicExamples : examples" :key="example.id"
-                    :disabled="busy" @click="runExample(example.id)">
-                    <strong>{{ example.title }}</strong>
-                    <small>{{ example.description }}</small>
-                  </button>
-                </div>
-                <a v-if="!publicCases" href="/api/examples/observations.xlsx" download>下载示例工作簿 observations.xlsx</a>
-              </details>
-            </template>
-            <button v-else class="back-entry" :disabled="busy" @click="chooseEntry('guided')">← 返回确认建模</button>
+            <h1>要解决什么问题？</h1>
+            <p class="intro">先审核方案，再在本机计算。请 AI 拟方案或解读结果时，确认发送后才计费。</p>
+            <TaskInput @submit="handleSubmit" :loading="busy" />
+            <section class="examples" aria-label="可编辑例题">
+              <h2>试一个本地示例</h2>
+              <div class="quick-examples">
+                <button :disabled="busy" @click="tryExample('route')">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M5 11 10 5m4 0 5 6m0 3-5 5m-4 0-5-5" />
+                    <circle cx="4" cy="12.5" r="2" /><circle cx="12" cy="4" r="2" />
+                    <circle cx="20" cy="12.5" r="2" /><circle cx="12" cy="20" r="2" />
+                  </svg>
+                  <span><strong>试算最短路</strong><small>比较最快和最短的路线</small></span>
+                  <span class="arrow" aria-hidden="true">→</span>
+                </button>
+                <button :disabled="busy" @click="tryExample('integer')">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M4 3v17h17M5 7l8 2 6 9M8 16h3v-3h4v-3" />
+                    <circle cx="15" cy="10" r="1.5" />
+                  </svg>
+                  <span><strong>试算整数规划</strong><small>调整约束，比较最优解</small></span>
+                  <span class="arrow" aria-hidden="true">→</span>
+                </button>
+                <button :disabled="busy" @click="tryExample('regression')">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M4 3v17h17M7 16 21 5" />
+                    <circle cx="9" cy="10" r="1" /><circle cx="16" cy="13" r="1" /><circle cx="16" cy="5" r="1" />
+                  </svg>
+                  <span><strong>试算一元回归</strong><small>用 11 对观测拟合直线</small></span>
+                  <span class="arrow" aria-hidden="true">→</span>
+                </button>
+              </div>
+            </section>
+            <details class="other-tools">
+              <summary>离线示例与真题回放</summary>
+              <div class="replay-heading">
+                <button :aria-pressed="!publicCases" @click="publicCases = false">入门练习</button>
+                <button :aria-pressed="publicCases" @click="publicCases = true">公开真题</button>
+              </div>
+              <p v-if="publicCases">三题原实测均阻断。前两题离线回放原模型动作，国赛题由脚本补全建模和模拟审核。</p>
+              <p v-else>固定原件与建模步骤，在本机复算。不会提交输入框中的内容。</p>
+              <div class="replays">
+                <button v-for="example in publicCases ? publicExamples : examples" :key="example.id"
+                  :disabled="busy" @click="runExample(example.id)">
+                  <strong>{{ example.title }}</strong>
+                  <small>{{ example.description }}</small>
+                </button>
+              </div>
+              <a v-if="!publicCases" href="/api/examples/observations.xlsx" download>下载示例工作簿 observations.xlsx</a>
+            </details>
           </section>
 
           <section v-else-if="currentView === 'history'" class="content-area history-content-area" data-layout-anchor="history-content">
@@ -80,7 +78,6 @@
               @remodel="handleRemodel"
               @open-project="handleOpenProject"
               @view-paper="handleViewPaper"
-              @revise="handleStartRevise"
               @new-task="switchView('new')"
             />
           </section>
@@ -88,11 +85,7 @@
           <section v-else-if="currentView === 'paper'" class="content-area" data-layout-anchor="paper-content">
             <PaperView
               :task-id="selectedTaskId"
-              :edit="editPaper"
-              :submitting="submitting"
               @back="switchView('history')"
-              @revise="handleStartRevise"
-              @new-task="switchView('new')"
             />
           </section>
 
@@ -178,7 +171,8 @@
               <template #guidance-actions>
                 <button v-if="replayInvalid" type="button" @click="openExistingTask(currentTaskId)">重新读取</button>
                 <TaskDelivery v-else :task-id="currentTaskId" :status="taskStatus" :loading="submitting || !!modelBudget?.unsettled"
-                  @invalidated="deliveryInvalid = $event" @remodel="handleRemodel" />
+                  @invalidated="deliveryInvalid = $event" @remodel="handleRemodel"
+                  @open="openExistingTask" @budget="updateBudget" />
               </template>
             </ChatView>
           </section>
@@ -210,7 +204,6 @@ import type {
 } from './verificationLayers'
 
 type TaskType = 'guidance' | 'writing' | 'polish'
-type TaskMode = 'writing' | 'polish'
 
 interface RuntimeMessage {
   type: string
@@ -321,12 +314,7 @@ interface TaskResultPayload {
 }
 
 interface TaskDraftPayload {
-  taskType: TaskType
-  workflowMode: WorkflowMode
   question: string
-  sourceQuestion: string
-  paperContent: string
-  polishingRequirements: string
   files: File[]
   primarySource: string
 }
@@ -373,10 +361,8 @@ const statusText = computed(() => {
 const taskResult = ref<TaskResultPayload | null>(null)
 const replayInvalid = computed(() => taskResult.value?.error_code === 'publication_invalid')
 const selectedTaskId = ref('')
-const editPaper = ref(false)
 const runtimeSourceView = ref<'new' | 'history'>('new')
 const isStoppingTask = ref(false)
-const selectedTaskType = ref<TaskMode>('writing')
 const currentTaskType = ref<TaskType>('writing')
 
 let activeSocket: WebSocket | null = null
@@ -401,32 +387,29 @@ const examples = [
   { id: 'regression', title: '回放一元回归', description: '读取工作簿的 11 对观测，拟合带截距的直线。' },
   { id: 'missing', title: '补件演练', description: '从缺少工作簿开始，补充数据并对照两版结果。' },
 ] as const
-const isGuidedEntry = ref(true)
 const guidedTask = ref(false)
 const sheetChanged = ref(false)
 const loadingExample = ref(false)
 const busy = computed(() => submitting.value || isRunning.value || loadingExample.value)
 
-function chooseEntry(entry: 'automatic' | 'polish' | 'guided') {
-  selectedTaskType.value = entry === 'polish' ? 'polish' : 'writing'
-  isGuidedEntry.value = entry === 'guided'
-}
-
-async function tryExample(kind: 'integer' | 'regression') {
+async function tryExample(kind: 'integer' | 'regression' | 'route') {
   if (busy.value) return
   loadingExample.value = true
   try {
     const files: File[] = []
     let question = '变量 x 和 y 均为非负整数。最大化 x + 10y。\n须同时满足 x + 7y ≤ 17.5 和 x ≤ 3.5。\n求一组最优解和对应目标值。'
-    if (kind === 'regression') {
+    if (kind === 'route') {
+      const edges = '起点,终点,时间,距离,容量\nA,B,2,4,10\nB,D,2,4,10\nA,C,4,1,10\nC,D,2,2,10\n'
+      files.push(new File([edges], 'roads.csv', { type: 'text/csv' }))
+      question = '在有向路网中，从 A 到 D 找出总时间最短的路径，时间单位为分钟。'
+    } else if (kind === 'regression') {
       const response = await fetch('/api/examples/observations.xlsx')
       if (!response.ok) throw new Error('示例工作簿暂时无法读取。')
       files.push(new File([await response.blob()], 'observations.xlsx'))
       question = '附件 observations.xlsx 的工作表 observations 含有 11 对观测。x1 是自变量，y1 是响应变量。\n请用全部观测做带截距的一元线性回归，报告截距和斜率。'
     }
     if (currentView.value === 'new') {
-      await handleSubmit({ taskType: 'guidance', question, sourceQuestion: '', workflowMode: 'standard',
-        paperContent: '', polishingRequirements: '', files, primarySource: '' })
+      await handleSubmit({ question, files, primarySource: '' })
     }
   } catch (error) {
     window.alert(error instanceof Error ? error.message : '无法加载示例。')
@@ -448,23 +431,11 @@ function refreshGuided(taskId: string) {
 
 function switchView(view: ViewState) {
   if (sheetChanged.value && !window.confirm('草稿还有未保存的修改，确定离开吗？')) return
-  if (view === 'new') chooseEntry('guided')
   if (currentView.value === 'running') {
     stopRuntimeTracking()
     resetRuntimeState()
   }
   currentView.value = view
-}
-
-function uploadPurposeForFile(taskType: TaskType, file: File, primarySource: string) {
-  const ext = `.${file.name.split('.').pop()?.toLowerCase() || ''}`
-  if (taskType !== 'polish' && file.name === primarySource) {
-    return 'question_source'
-  }
-  if (taskType === 'polish' && ['.zip', '.md', '.pdf', '.docx'].includes(ext)) {
-    return 'paper_source'
-  }
-  return 'supplementary_data'
 }
 
 function resetRuntimeState() {
@@ -483,7 +454,7 @@ function resetRuntimeState() {
   taskStatus.value = 'idle'
   isRunning.value = false
   isRevision.value = false
-  currentTaskType.value = selectedTaskType.value
+  currentTaskType.value = 'guidance'
   isStoppingTask.value = false
 }
 
@@ -745,7 +716,6 @@ async function submitTask(
   body: Record<string, unknown>,
   taskType: TaskType,
   uploads: { file: File; purpose: string }[] = [],
-  isPolishRevision = false,
 ) {
   if (submitting.value || isRunning.value) return
   submitting.value = true
@@ -764,7 +734,7 @@ async function submitTask(
       throw new Error(data.detail?.message || data.detail || '创建任务失败')
     }
     const task = await createRes.json()
-    taskId = isPolishRevision ? task.revision_task_id : task.task_id
+    taskId = task.task_id
     if (!taskId) throw new Error('未收到任务编号，请检查项目列表。')
     for (const { file, purpose } of uploads) {
       await uploadTaskFile(taskId, file, purpose)
@@ -773,7 +743,6 @@ async function submitTask(
       startWebSocket(taskId, false, currentView.value === 'new' ? 'new' : 'history', taskType)
     } else {
       await openExistingTask(taskId)
-      if (currentTaskId.value === taskId) isRevision.value = isPolishRevision
     }
   } catch (e) {
     const reason = e instanceof Error ? e.message : '创建任务失败'
@@ -792,18 +761,11 @@ function runExample(example: typeof examples[number]['id'] | typeof publicExampl
 }
 
 function handleSubmit(payload: TaskDraftPayload) {
-  const taskType = payload.taskType === 'writing' ? 'guidance' : payload.taskType
   return submitTask('/api/tasks', {
-    question: payload.question,
-    modeling_mode: taskType === 'guidance' && isGuidedEntry.value ? 'guided' : 'automatic',
-    task_type: taskType,
-    workflow_mode: payload.workflowMode,
-    source_question: payload.sourceQuestion,
-    paper_content: payload.paperContent,
-    polishing_requirements: payload.polishingRequirements,
-    expect_files: payload.files.length > 0,
-  }, taskType, payload.files.map(file => ({
-    file, purpose: uploadPurposeForFile(taskType, file, payload.primarySource),
+    question: payload.question, task_type: 'guidance', modeling_mode: 'guided',
+    review_requests: 4, expect_files: payload.files.length > 0,
+  }, 'guidance', payload.files.map(file => ({
+    file, purpose: file.name === payload.primarySource ? 'question_source' : 'supplementary_data',
   })))
 }
 
@@ -812,11 +774,7 @@ function handleRemodel(taskId: string, question: string, file?: File) {
     question.trim() ? { question } : {}, 'guidance', file ? [{ file, purpose: 'data' }] : [])
 }
 
-// ============================================================
-// 历史 -> 查看论文
-// ============================================================
-function handleViewPaper(taskId: string, edit = false) {
-  editPaper.value = edit
+function handleViewPaper(taskId: string) {
   selectedTaskId.value = taskId
   currentView.value = 'paper'
 }
@@ -864,15 +822,6 @@ onMounted(() => {
   openLinkedTask()
   window.addEventListener('hashchange', openLinkedTask)
 })
-
-// ============================================================
-// 开始修订
-// ============================================================
-function handleStartRevise(taskId: string, feedback: string, reviseCode: boolean = false, workflowMode: WorkflowMode = 'standard') {
-  return submitTask(`/api/tasks/${encodeURIComponent(taskId)}/revise`, {
-    task_id: taskId, feedback, revise_code: reviseCode, workflow_mode: workflowMode,
-  }, 'polish', [], true)
-}
 
 // ============================================================
 // WebSocket 连接
@@ -963,7 +912,6 @@ function handleRunningBack() {
 }
 
 function handleStartFreshTask() {
-  chooseEntry('guided')
   stopRuntimeTracking()
   resetRuntimeState()
   currentView.value = 'new'
@@ -1045,15 +993,15 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 }
 .view-fade-enter-active { transition: opacity .14s ease; }
 .view-fade-enter-from { opacity: 0; }
-.new-task { width: min(748px, 91%); margin: clamp(44px, 11vh, 120px) auto 70px; }
+.new-task { width: min(818px, 91%); margin: clamp(44px, 10vh, 120px) auto 70px; }
 h1 { font-size: clamp(26px, 3vw, 35px); line-height: 1.3; font-weight: 680; letter-spacing: -.03em; }
 .intro { color: #535f73; font-size: 15px; line-height: 1.7; margin: 11px 0 24px; }
 .examples { margin-top: 32px; }
 .examples h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
-.quick-examples { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quick-examples { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .quick-examples button {
   display: flex; text-align: left; gap: 14px; align-items: center;
-  background: white; border: 1px solid var(--line); padding: 18px 20px; border-radius: 12px;
+  background: white; border: 1px solid var(--line); padding: 17px 14px; border-radius: 12px;
 }
 .quick-examples button:hover:not(:disabled) { border-color: #97b4df; box-shadow: var(--shadow-sm); }
 .quick-examples svg { flex: none; width: 27px; stroke: var(--blue); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -1063,10 +1011,9 @@ h1 { font-size: clamp(26px, 3vw, 35px); line-height: 1.3; font-weight: 680; lett
 .other-tools, .back-entry { margin-top: 24px; color: var(--muted); font-size: 14px; }
 .other-tools summary { cursor: pointer; width: fit-content; padding: 6px 0; }
 .other-tools[open] summary { color: var(--text); font-weight: 600; }
-.other-tools a, .other-tools button, .back-entry:hover, .other-tools summary:hover { color: var(--blue); }
-.tool-modes, .replay-heading { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 0; }
-.tool-modes { border-bottom: 1px solid var(--line); }
-.tool-modes small, .replays small, .other-tools p { font-size: 13px; line-height: 1.6; }
+.other-tools a, .other-tools button, .other-tools summary:hover { color: var(--blue); }
+.replay-heading { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 0; }
+.replays small, .other-tools p { font-size: 13px; line-height: 1.6; }
 .replay-heading button[aria-pressed=false] { color: var(--muted); }
 .replay-heading button[aria-pressed=true] { font-weight: 600; }
 .replays { display: grid; gap: 10px; margin: 14px 0; }

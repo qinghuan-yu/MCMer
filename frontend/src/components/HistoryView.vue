@@ -46,7 +46,7 @@
 
         <div class="task-meta">
           <span v-if="task.status" class="meta-item task-status" :class="task.status">
-            {{ task.publication_invalid ? '交付材料待复核' : statusMap[task.status] || task.status }}
+            {{ task.publication_invalid ? '交付材料待复核' : (task.review_status && reviewLabels[task.review_status]) || statusMap[task.status] || task.status }}
           </span>
           <span v-if="task.created_at" class="meta-item">
             {{ formatDate(task.created_at) }}
@@ -61,7 +61,7 @@
             class="btn-open"
             @click.stop="openTask(task)"
           >
-            {{ task.needs_reconciliation ? '打开项目核对账单' : task.modeling_mode === 'guided' && task.status === 'pending' ? '继续核对' : '打开项目' }}
+            {{ task.needs_reconciliation ? '打开项目核对账单' : task.review_status === 'pending' ? '复核结果' : task.modeling_mode === 'guided' && task.status === 'pending' ? '继续核对' : '打开项目' }}
           </button>
           <button
             v-if="task.can_stop"
@@ -72,26 +72,19 @@
             {{ stoppingTaskId === task.task_id ? '停止中...' : '停止任务' }}
           </button>
           <button
-            v-if="task.has_paper"
+            v-if="task.has_paper && !task.review_status"
             class="btn-view"
             @click.stop="$emit('viewPaper', task.task_id)"
           >
             {{ task.guidance_origin ? '查看修订稿' : '查看方案' }}
           </button>
-          <button v-if="task.task_type !== 'polish' && !task.needs_reconciliation && !['pending', 'running'].includes(task.status)"
+          <button v-if="!task.review_status && task.task_type !== 'polish' && !task.needs_reconciliation && !['pending', 'running'].includes(task.status)"
             class="btn-view" @click.stop="expandedId = expandedId === task.task_id ? '' : task.task_id">
             {{ expandedId === task.task_id ? '收起结果' : '结果与补件' }}
           </button>
           <details v-if="task.has_paper || task.can_delete !== false" class="more-actions">
             <summary>更多操作</summary>
             <div>
-          <button
-            v-if="task.has_paper"
-            class="btn-revise"
-            @click.stop="startRevise(task)"
-          >
-            在线润色文字
-          </button>
           <WorkspaceDownload v-if="task.has_paper && task.guidance_origin" :filename="task.guidance_origin.task_id + '-workspace.zip'"
             :href="`/api/tasks/${encodeURIComponent(task.guidance_origin.task_id)}/workspace.zip`">下载原任务复算包</WorkspaceDownload>
           <WorkspaceDownload v-else-if="task.has_paper && task.task_type !== 'polish'" :filename="task.task_id + '-workspace.zip'"
@@ -117,44 +110,14 @@
       </div>
     </div>
 
-    <!-- 修订对话框 -->
-    <div v-if="showReviseDialog" class="dialog-overlay" @click.self="closeReviseDialog">
-      <div class="dialog-card">
-        <h3>在线润色文字</h3>
-        <p class="dialog-subtitle">
-          润色任务会向模型服务商发送文稿并按服务商计费。修改题面和数据请使用“结果与补件”。
-        </p>
-        <textarea
-          v-model="reviseFeedback"
-          placeholder="例如，简化摘要措辞，统一术语和符号说明。"
-          rows="8"
-          class="revise-input"
-        ></textarea>
-        <label class="checkbox-label mode-label">
-          修订模式
-          <BaseSelect v-model="workflowMode" :options="workflowModeOptions" />
-        </label>
-        <div class="dialog-actions">
-          <button class="btn-cancel" @click="closeReviseDialog">取消</button>
-          <button
-            class="btn-submit"
-            :disabled="!reviseFeedback.trim()"
-            @click="submitRevise"
-          >
-            提交在线润色
-          </button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import BaseSelect from './ui/BaseSelect.vue'
 import TaskDelivery from './TaskDelivery.vue'
 import WorkspaceDownload from './WorkspaceDownload.vue'
-import { workflowModeOptions, type WorkflowMode } from '../constants/workflowModes'
+import type { WorkflowMode } from '../constants/workflowModes'
 
 interface HistoryTask {
   task_id: string
@@ -173,6 +136,7 @@ interface HistoryTask {
   can_delete?: boolean
   offline_example?: string
   modeling_mode?: 'automatic' | 'guided'
+  review_status?: 'pending' | 'accepted' | 'returned' | ''
   needs_reconciliation?: boolean
   publication_invalid?: boolean
   guidance_origin?: { task_id: string; status: string }
@@ -183,8 +147,7 @@ const expandedId = ref('')
 const emit = defineEmits<{
   remodel: [taskId: string, question: string, file?: File]
   openProject: [task: HistoryTask]
-  viewPaper: [taskId: string, edit?: boolean]
-  revise: [taskId: string, feedback: string, reviseCode: boolean, workflowMode: WorkflowMode]
+  viewPaper: [taskId: string]
   newTask: []
 }>()
 
@@ -193,11 +156,7 @@ const loading = ref(true)
 const deletingTaskId = ref('')
 const stoppingTaskId = ref('')
 
-// 修订对话框
-const showReviseDialog = ref(false)
-const reviseTargetId = ref('')
-const reviseFeedback = ref('')
-const workflowMode = ref<WorkflowMode>('standard')
+const reviewLabels = { pending: '待复核', accepted: '已采纳', returned: '已退回' }
 
 const statusMap: Record<string, string> = {
   pending: '等待中',
@@ -224,17 +183,6 @@ function formatDate(isoStr: string): string {
   }
 }
 
-function startRevise(task: HistoryTask) {
-  if (task.task_type !== 'polish' || task.guidance_origin) {
-    emit('viewPaper', task.task_id, true)
-    return
-  }
-  reviseTargetId.value = task.task_id
-  reviseFeedback.value = ''
-  workflowMode.value = task.workflow_mode || 'standard'
-  showReviseDialog.value = true
-}
-
 function getProjectTitle(task: HistoryTask) {
   if (task.task_type === 'polish') {
     return task.is_revision ? '润色修订项目' : '论文润色项目'
@@ -246,16 +194,6 @@ function getProjectTitle(task: HistoryTask) {
 
 function openTask(task: HistoryTask) {
   emit('openProject', task)
-}
-
-function closeReviseDialog() {
-  showReviseDialog.value = false
-}
-
-function submitRevise() {
-  if (!reviseFeedback.value.trim()) return
-  emit('revise', reviseTargetId.value, reviseFeedback.value.trim(), false, workflowMode.value)
-  showReviseDialog.value = false
 }
 
 async function loadHistory() {
@@ -508,7 +446,6 @@ onMounted(async () => {
 .btn-open,
 .btn-stop,
 .btn-view,
-.btn-revise,
 .btn-download,
 .btn-delete {
   padding: 6px 16px;
@@ -548,16 +485,6 @@ onMounted(async () => {
   background: var(--border);
 }
 
-.btn-revise {
-  background: rgba(245, 158, 11, 0.12);
-  color: #c2410c;
-  border-color: rgba(245, 158, 11, 0.24);
-}
-
-.btn-revise:hover {
-  background: rgba(245, 158, 11, 0.18);
-}
-
 .btn-download {
   background: rgba(36, 78, 168, 0.1);
   color: var(--blue);
@@ -589,118 +516,6 @@ onMounted(async () => {
   font-size: 0.8rem;
   color: var(--text-secondary);
   font-style: italic;
-}
-
-/* 对话框 */
-.dialog-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.dialog-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 28px;
-  width: 90%;
-  max-width: 600px;
-}
-
-.dialog-card h3 {
-  margin-bottom: 4px;
-}
-
-.dialog-subtitle {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  margin-bottom: 16px;
-}
-
-.revise-input {
-  width: 100%;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  padding: 12px;
-  font-size: 0.9rem;
-  font-family: inherit;
-  line-height: 1.5;
-  resize: vertical;
-}
-
-.revise-input:focus {
-  outline: none;
-  border-color: var(--primary);
-}
-
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.mode-label {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.mode-select {
-  min-width: 220px;
-}
-
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 20px;
-}
-
-.btn-cancel, .btn-submit {
-  padding: 8px 24px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.btn-cancel {
-  background: #ffffff;
-  color: var(--text);
-  border-color: var(--border);
-}
-
-.btn-submit {
-  background: var(--blue);
-  color: #ffffff;
-  border-color: var(--blue);
-}
-
-.btn-submit:disabled {
-  background: rgba(36, 78, 168, 0.28);
-  border-color: rgba(36, 78, 168, 0.18);
-  color: rgba(255, 255, 255, 0.9);
-  cursor: not-allowed;
-  opacity: 1;
-}
-
-.btn-submit:hover:not(:disabled) {
-  transform: translateY(-1px);
-  background: var(--blue-dark);
-  border-color: var(--blue-dark);
 }
 
 .action-btn {
@@ -782,7 +597,6 @@ onMounted(async () => {
   .btn-open,
   .btn-stop,
   .btn-view,
-  .btn-revise,
   .btn-download,
   .btn-delete {
     width: 100%;
@@ -795,38 +609,10 @@ onMounted(async () => {
     grid-column: 1 / -1;
   }
 
-  .dialog-overlay {
-    align-items: flex-end;
-    padding: 12px;
-  }
-
-  .dialog-card {
-    width: 100%;
-    max-width: none;
-    max-height: min(86dvh, 720px);
-    overflow-y: auto;
-    padding: 20px 16px calc(16px + env(safe-area-inset-bottom));
-    border-radius: 16px;
-  }
-
-  .revise-input {
-    min-height: 190px;
-  }
-
-  .dialog-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .btn-cancel,
-  .btn-submit {
-    width: 100%;
-    padding-inline: 12px;
-  }
 }
 
 @media (max-width: 430px) {
-  .task-actions, .dialog-actions { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .task-actions { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   .more-actions[open] { grid-column: 1 / -1; width: 100%; }
 
   .revision-badge {

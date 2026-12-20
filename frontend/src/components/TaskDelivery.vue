@@ -2,6 +2,11 @@
   <section class="delivery" aria-label="结果与补件">
     <p v-if="loadError" role="alert">{{ loadError }} <button @click="load">重新读取</button></p>
     <p v-else-if="!delivery">正在读取本次交付…</p>
+    <ResultReview v-else-if="delivery.result_review && delivery.plan && delivery.confirmation"
+      :task-id="taskId" :question="delivery.question" :confirmation="delivery.confirmation"
+      :route="delivery.route" :review="delivery.result_review" :plan="delivery.plan" :parent-id="delivery.parent_task_id"
+      :loading="loading || refreshing" @open="emit('open', $event)" @reload="load"
+      @budget="(id, next) => emit('budget', id, next)" />
     <template v-else>
       <div v-if="!delivery.confirmation" class="version">
         <strong v-if="delivery.example_mode === 'scripted_repair'">公开真题 · 离线修复示例</strong>
@@ -22,7 +27,7 @@
           <span v-if="delivery.confirmation.draft.kind === 'regression'">
             x 为 {{ delivery.confirmation.draft.x }}，y 为 {{ delivery.confirmation.draft.y }}。{{ delivery.answers[1] }}
           </span>
-          <span v-else>{{ delivery.confirmation.draft.sense === 'maximize' ? '最大化' : '最小化' }}
+          <span v-else-if="delivery.confirmation.draft.kind === 'integer'">{{ delivery.confirmation.draft.sense === 'maximize' ? '最大化' : '最小化' }}
             {{ delivery.confirmation.draft.objective }} · 非负整数</span>
         </div>
         <p class="scope">{{ delivery.confirmation.note }}</p>
@@ -98,10 +103,15 @@
 import { computed, onMounted, ref } from 'vue'
 import DraftSummary from './DraftSummary.vue'
 import SourceChecks from './SourceChecks.vue'
-import type { ModelConfirmation } from '../modelSheet'
+import ResultReview from './ResultReview.vue'
+import type { ModelBudget } from './ModelBudgetPanel.vue'
+import type { ModelConfirmation, HumanReview, Plan, RouteResult } from '../modelSheet'
 
 interface Delivery {
   confirmation?: ModelConfirmation
+  plan?: Plan
+  result_review?: HumanReview
+  route?: RouteResult
   offline_example: string
   example_mode?: 'scripted_repair' | 'recorded_actions'
   example_note?: string
@@ -124,9 +134,12 @@ const props = defineProps<{ taskId: string; status: string; loading: boolean }>(
 const emit = defineEmits<{
   remodel: [taskId: string, question: string, file?: File]
   invalidated: [invalid: boolean]
+  open: [taskId: string]
+  budget: [taskId: string, budget: ModelBudget]
 }>()
 const delivery = ref<Delivery>()
 const loadError = ref('')
+const refreshing = ref(false)
 const question = ref('')
 const file = ref<File>()
 const preview = ref<Preview>()
@@ -138,6 +151,8 @@ const canSubmit = computed(() => !checking.value && !fileError.value &&
   (delivery.value?.offline_example ? !!preview.value : retryOriginal.value || !!file.value || !!question.value.trim()))
 
 async function load() {
+  if (refreshing.value) return
+  refreshing.value = true
   loadError.value = ''
   try {
     const response = await fetch('/api/tasks/' + encodeURIComponent(props.taskId) + '/delivery')
@@ -150,7 +165,10 @@ async function load() {
     emit('invalidated', false)
     delivery.value = data
   } catch (error) {
+    delivery.value = undefined
     loadError.value = error instanceof Error ? error.message : '无法读取本次交付。'
+  } finally {
+    refreshing.value = false
   }
 }
 

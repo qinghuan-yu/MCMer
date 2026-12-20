@@ -264,7 +264,7 @@ function workbench(hash = '', options: {
   staleMessages?: boolean; staleHistory?: boolean; messages?: unknown[]
   pending?: Record<string, any>; failUpload?: boolean; budget?: Record<string, any>; failed?: boolean
   revision?: string; withdrawn?: boolean
-  sheet?: any; badDraft?: boolean; guidedResult?: any
+  sheet?: any; badDraft?: boolean; guidedResult?: any; invalidReview?: boolean
   preview?: (draft: any) => Promise<Response>
 } = {}) {
   const requests: { url: string, body: any }[] = []
@@ -290,6 +290,30 @@ function workbench(hash = '', options: {
   const page = mount(async (url, init) => {
     const path = String(url)
     if (path === '/api/examples/observations.xlsx') return new Response('sample-workbook')
+    if (path.endsWith('/plan/preview') || path.endsWith('/explain/preview')) {
+      requests.push({ url: path, body: JSON.parse(String(init?.body)) })
+      return Response.json({ available: true, model: 'deepseek/deepseek-flash', input: { purpose: '测试发送范围' },
+        request_key: 'b'.repeat(64), destination: 'https://api.deepseek.com', reserved_tokens: 5000,
+        reserved_cny: '0.04', budget: { ...quotedBudget, max_calls: 4 } })
+    }
+    if (path.includes('/result-review') && options.guidedResult) {
+      const body = JSON.parse(String(init?.body))
+      requests.push({ url: path, body })
+      const review = options.guidedResult.result_review
+      if (options.invalidReview) options.invalid = true
+      if (options.invalid || body.key !== review.key) return Response.json({ detail: '版本冲突' }, { status: 409 })
+      if (path.endsWith('/explain')) {
+        Object.assign(review, { origin: 'ai', insight: '考察权重稳定性', question: '是否存在拥堵？', key: 'f'.repeat(64) })
+        return Response.json({ updated: true })
+      }
+      const next_task_id = body.action === 'return' ? 'child' : ''
+      if (next_task_id) {
+        options.sheet = { ...planned().sheet, return_feedback: body.feedback }
+        options.pending = pendingInfo
+      }
+      Object.assign(review, { status: next_task_id ? 'returned' : 'accepted', feedback: body.feedback, next_task_id })
+      return Response.json(review)
+    }
     if (path.includes('/model-sheet') && options.sheet) {
       if (!init?.method || init.method === 'GET') return Response.json(options.sheet)
       const body = JSON.parse(String(init.body))
@@ -301,6 +325,13 @@ function workbench(hash = '', options: {
       if (path.endsWith('/review')) return options.preview!(body.draft)
       if (path.endsWith('/confirm') && options.badDraft) {
         return Response.json({ detail: '目标函数需要线性表达式' }, { status: 400 })
+      }
+      if (path.endsWith('/plan/edit')) {
+        state.draft = { ...road, weight: '距离', unit: '公里' }
+        state.plan = { ...state.plan, key: 'a'.repeat(64), draft: state.draft, scope: '累计距离最少' }
+      }
+      if (path.endsWith('/plan')) {
+        state.plan = { ...state.plan, origin: 'ai', method: '模拟模型方案', key: '3'.repeat(64) }
       }
       const confirmed = path.endsWith('/confirm') && body.confirm === true
       options.sheet = {
@@ -368,6 +399,7 @@ function workbench(hash = '', options: {
       return options.invalid ? new Response('invalid', { status: 409 }) : new Response('verified report')
     }
     if (path.endsWith('/delivery')) {
+      if (options.invalid && options.invalidReview) return Response.json({ detail: '原件变化' }, { status: 409 })
       if (options.guidedResult) return Response.json(options.guidedResult)
       if (options.budget) return Response.json({ offline_example: '', question: '原题', missing: [], answers: [] })
       if (options.invalid) return Response.json({ detail: { message: '报告已更改' } }, { status: 409 })
@@ -393,8 +425,8 @@ function workbench(hash = '', options: {
         ? Response.json({ detail: '任务当前不在运行中' }, { status: 400 })
         : Response.json({ message: '任务已停止' })
     }
-    if (path === '/api/tasks/original' && options.pending) {
-      return Response.json({ task_id: 'original', task_type: 'guidance', status: 'pending',
+    if ((path === '/api/tasks/original' || path === '/api/tasks/child') && options.pending) {
+      return Response.json({ task_id: path.split('/').pop(), task_type: 'guidance', status: 'pending',
         modeling_mode: options.sheet ? 'guided' : 'automatic', model_confirmed: !!options.sheet?.confirmed,
         auto_started: false, pending_inputs: options.pending, model_budget: options.budget ?? quotedBudget })
     }
@@ -534,13 +566,10 @@ const pendingInfo = {
   needs_source: false, files: ['limit.csv'], missing_uploads: [],
 }
 
-test('regular tasks show the saved inputs and full budget before the first model request', async () => {
-  const page = workbench('', { pending: pendingInfo, budget: quotedBudget })
-  await page.click('自动建模')
-  page.nodes('textarea')[0].props['onUpdate:modelValue']('有界整数题面')
-  await nextTick()
-  await page.click('生成方案')
-  assert.equal(page.requests.length, 1)
+test('saved legacy tasks show the original inputs and budget before a deliberate start', async () => {
+  const page = workbench('#task/original', { pending: pendingInfo, budget: quotedBudget })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(page.requests.length, 0)
   assert.equal(page.sockets.length, 0)
   for (const text of ['有界整数题面', 'deepseek/deepseek-flash', '12 次', '250,000', '720 秒', '2 元']) {
     assert.ok(page.text().includes(text), text)
@@ -693,18 +722,17 @@ test('a refused start keeps the saved task usable and does not mark the submissi
 
 test('interrupted uploads retain the task and request the missing file before starting', async () => {
   const missing = { filename: 'limit.csv', purpose: 'supplementary_data' }
-  const options: any = { pending: { ...pendingInfo, files: [], ready: false, missing_uploads: [missing] },
+  const options: any = { ...guided(), pending: { ...pendingInfo, files: [], ready: false, missing_uploads: [missing] },
     failUpload: true }
   const page = workbench('', options)
-  await page.click('自动建模')
   page.nodes('textarea')[0].props['onUpdate:modelValue']('有界整数题面')
   await page.upload(new File(['x,y'], 'limit.csv'))
-  await page.click('生成方案')
+  await page.click('查看方案')
   assert.deepEqual(page.requests[0].body.expected_uploads, [missing])
   assert.match(page.text(), /文件未上传完整/)
   assert.match(page.text(), /limit.csv/)
   assert.equal(page.sockets.length, 0)
-  assert.ok(page.nodes('button').find(n => page.text(n).includes('启动原任务'))?.props.disabled)
+  assert.doesNotMatch(page.text(), /启动原任务|确认并计算/)
   options.failUpload = false
   await page.upload(new File(['x,y'], 'wrong.csv'))
   assert.equal(page.requests.length, 2)
@@ -716,22 +744,21 @@ test('interrupted uploads retain the task and request the missing file before st
   assert.equal(page.requests[2].url, '/api/tasks/original/upload')
   assert.equal(page.requests[2].body.get('purpose'), 'supplementary_data')
   assert.equal(page.sockets.length, 0)
-  await page.click('启动原任务')
-  assert.equal(page.sockets.length, 1)
+  assert.match(page.text(), /确认并计算/)
+  assert.equal(page.sockets.length, 0)
   page.app.unmount()
 })
 
 test('normal uploads require confirmation of which document is the primary question', async () => {
   const page = workbench()
-  await page.click('自动建模')
   await page.upload(new File(['A'], 'A.txt'), new File(['B'], 'B.txt'))
   assert.match(page.text(), /主原件/)
-  assert.ok(page.nodes('button').find(node => page.text(node).includes('生成方案'))?.props.disabled)
+  assert.ok(page.nodes('button').find(node => page.text(node).includes('查看方案'))?.props.disabled)
   const choice = page.nodes('input').find(node => node.props.type === 'radio' && node.props.value === 'A.txt')
   assert.ok(choice)
   choice.props.onChange()
   await nextTick()
-  await page.click('生成方案')
+  await page.click('查看方案')
   assert.equal(page.requests[0].body.task_type, 'guidance')
   assert.equal(page.requests[0].body.offline_example, undefined)
   assert.deepEqual(page.requests[0].body.expected_uploads, [
@@ -907,11 +934,7 @@ test('wording revision opens the exact edited Markdown and downloads the source 
   assert.match(page.text(), /原任务.*已阻断/)
   assert.ok(page.text().includes('e'.repeat(64)))
   assert.match(page.text(), /原建模任务/)
-  await page.click('在线润色文字')
-  assert.ok(!page.nodes('input').some(node => node.props.type === 'checkbox'))
-  assert.match(page.text(), /标题和说明/)
-  await page.click('数学建模指导报告')
-  assert.ok(!page.nodes('button').find(node => page.text(node).includes('提交在线润色'))?.props.disabled)
+  assert.doesNotMatch(page.text(), /在线润色文字|提交在线润色/)
   page.app.unmount()
 })
 
@@ -979,10 +1002,11 @@ test('one default input starts local review, with editable examples separate fro
   assert.equal(page.nodes('textarea').length, 1)
   assert.ok(!page.nodes('select').length)
   assert.doesNotMatch(page.text(), /工作流模式|当前 Agent|01分析/)
-  assert.ok(page.nodes('details').some(n => !n.props.open && page.text(n).includes('自动建模')))
+  assert.doesNotMatch(page.text(), /自动建模|文档润色|开始润色/)
   page.nodes('textarea')[0].props['onUpdate:modelValue']('自定义题面')
   await nextTick()
-  await page.click('核对模型')
+  await page.click('查看方案')
+  assert.equal(page.requests[0].body.review_requests, 4)
   assert.equal(page.requests[0].body.modeling_mode, 'guided')
   assert.equal(page.requests[0].body.question, '自定义题面')
   assert.equal(page.sockets.length, 0)
@@ -1171,10 +1195,10 @@ test('a dropped or duplicate file cannot silently disappear from a guided submis
     const page = workbench('', guided())
     await page.upload(new File(['original'], 'original.txt'), new File(['other'], name))
     assert.ok(page.text().includes(name))
-    assert.ok(page.nodes('button').find(n => page.text(n).includes('核对模型'))!.props.disabled)
+    assert.ok(page.nodes('button').find(n => page.text(n).includes('查看方案'))!.props.disabled)
     assert.equal(page.requests.length, 0)
     await page.click('只用现有材料')
-    await page.click('核对模型')
+    await page.click('查看方案')
     assert.deepEqual(page.requests[0].body.expected_uploads, [{ filename: 'original.txt', purpose: 'question_source' }])
     assert.equal(page.requests[1].body.get('file').name, 'original.txt')
     assert.equal(page.requests.length, 2)
@@ -1314,4 +1338,199 @@ test('the scope message precedes empty fields, and a published exclusion stays v
   assert.ok(result.text().indexOf('目标值 = 23') < result.text().indexOf('假设另有补货'))
   assert.ok(!result.nodes('select').some(n => n.props['aria-label'] === '原文 3 的处理方式'))
   result.app.unmount()
+})
+
+const road = { kind: 'route', filename: 'roads.csv', sheet: '', tail: '起点', head: '终点',
+  weight: '时间', capacity: '容量', start: 'A', end: 'D', unit: '分钟' }
+function planned() {
+  const option = guided(road)
+  option.budget.max_calls = 4
+  Object.assign(option.sheet, {
+    tables: [{ filename: 'roads.csv', sheet: '', columns: ['起点', '终点', '时间', '距离', '容量'],
+      count: 4, preview: [['A', 'B', '2', '4', '10']] }],
+    plan: { key: 'd'.repeat(64), origin: 'local', ready: true, draft: road,
+      understanding: '从 A 到 D 找到最快路线', method: 'Dijkstra 最短路', scope: '累计时间最少',
+      steps: ['逐行建图'], approaches: ['按边数', '按权重'], checks: ['独立复算'],
+      assumptions: ['容量不限制选路'], questions: [] },
+  })
+  return option
+}
+
+function reviewPage() {
+  const { plan } = planned().sheet
+  return {
+    question: '从 A 到 D', answers: ['A → B → D，4 分钟'], missing: [], plan,
+    confirmation: { edited: false, draft: road, suggestion: road, origin: 'local' },
+    route: { path: ['A', 'B', 'D'], filename: 'roads.csv', unit: '分钟', total: 4, legs: [
+      { from: 'A', to: 'B', row: 2, weight: 2 }, { from: 'B', to: 'D', row: 3, weight: 2 }] },
+    result_review: { key: 'e'.repeat(64), status: 'pending', origin: 'local', feedback: '',
+      order: ['answer', 'method', 'calculation', 'verification', 'limits'],
+      facts: { answer: 'A → B → D，4 分钟', method: '逐行读取并建图', calculation: '逐段相加',
+        verification: 'Bellman-Ford 独立复算', limits: '边权固定' } },
+  }
+}
+
+const settle = () => new Promise(resolve => setImmediate(resolve))
+async function fill(page: ReturnType<typeof workbench>, label: string, value: string) {
+  const area = page.nodes('textarea').find(n => n.props['aria-label'] === label)
+  assert.ok(area, label)
+  area.props['onUpdate:modelValue'](value)
+  await nextTick()
+}
+
+test('one new flow creates an editable route example with only its own source, stopped before execution', async () => {
+  const page = workbench('', planned())
+  page.nodes('textarea')[0].props['onUpdate:modelValue']('do not send')
+  await page.click('试算最短路')
+  assert.equal(page.requests.length, 2)
+  const created = page.requests[0].body
+  assert.equal(created.task_type, 'guidance')
+  assert.equal(created.modeling_mode, 'guided')
+  assert.equal(created.review_requests, 4)
+  assert.doesNotMatch(JSON.stringify(created), /do not send/)
+  const file = page.requests[1].body.get('file')
+  assert.equal(file.name, 'roads.csv')
+  assert.match(await file.text(), /A,C,4,1,10/)
+  for (const phrase of ['最快路线', 'Dijkstra', '累计时间最少', '逐行建图', '独立复算', '容量不限制选路']) {
+    assert.ok(page.text().includes(phrase), phrase)
+  }
+  assert.doesNotMatch(page.text(), /AI 辅助填写/)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('a local amendment is saved without running and only its new plan can be confirmed', async () => {
+  const page = workbench('#task/original', planned())
+  await settle()
+  const change = '改按距离，单位为公里'
+  await fill(page, '方案修改意见', change)
+  const confirm = () => page.nodes('button').find(n => page.text(n).includes('确认并计算'))!
+  assert.ok(confirm().props.disabled)
+  await page.click('本地修改')
+  assert.equal(page.requests[0].body.feedback, change)
+  assert.match(page.text(), /累计距离最少/)
+  assert.equal(page.sockets.length, 0)
+  const start = page.action('确认并计算')
+  await Promise.all([start(), start()])
+  await settle()
+  assert.equal(page.requests[1].body.plan_key, 'a'.repeat(64))
+  assert.equal(page.requests[1].body.draft.weight, '距离')
+  assert.equal(page.requests[1].body.version, 1)
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('edits require a fresh plan before confirmation and invalidate any old disclosure', async () => {
+  const page = workbench('#task/original', planned())
+  await settle()
+  await page.click('请 AI 拟方案')
+  assert.match(page.text(), /api.deepseek.com/)
+  assert.match(page.text(), /测试发送范围/)
+  assert.equal(page.requests.length, 1)
+  assert.match(page.requests[0].url, /plan\/preview$/)
+  await fill(page, '方案修改意见', '只看时间')
+  assert.doesNotMatch(page.text(), /确认发送/)
+  await page.click('请 AI 拟方案')
+  await page.click('确认发送')
+  assert.equal(page.requests[2].body.confirm, true)
+  assert.equal(page.requests[2].body.feedback, '只看时间')
+  assert.equal(page.requests[2].body.request_key, 'b'.repeat(64))
+  assert.equal(page.sockets.length, 0)
+  assert.match(page.text(), /模拟模型方案/)
+  const end = page.nodes('input').find(n => n.props['aria-label'] === '终点节点')!
+  end.props['onUpdate:modelValue']('C')
+  await nextTick()
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))!.props.disabled)
+  await page.click('保存草稿')
+  assert.equal(page.requests[3].body.draft.end, 'C')
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('an exploratory idea can be discussed without spilling into a default executable model', async () => {
+  const option = planned()
+  Object.assign(option.sheet.plan, { ready: false, origin: 'ai', draft: null, scope: '只讨论',
+    method: '离散事件仿真', reason: '仅供讨论', questions: ['到达率已知吗？'] })
+  const page = workbench('#task/original', option)
+  await settle()
+  assert.match(page.text(), /离散事件仿真/)
+  assert.match(page.text(), /到达率已知吗/)
+  assert.ok(!page.nodes('button').some(n => page.text(n).includes('确认并计算') && !n.props.disabled))
+  assert.ok(page.nodes('button').some(n => page.text(n).includes('请 AI 拟方案')))
+  assert.equal(page.requests.length, 0)
+  page.app.unmount()
+})
+
+test('AI explanation requires a separate preview, only accepted records get a review download', async () => {
+  const page = workbench('#task/original', { guidedResult: reviewPage() })
+  await settle()
+  for (const phrase of ['待复核', '4 分钟', '第 2 行', 'Bellman-Ford', '边权固定']) assert.ok(page.text().includes(phrase), phrase)
+  assert.doesNotMatch(page.text(), /调整条件重算|下载复核记录/)
+  await page.click('请 AI 解读')
+  assert.equal(page.requests.length, 1)
+  assert.match(page.requests[0].url, /result-review\/explain\/preview$/)
+  await page.click('确认发送')
+  assert.match(page.text(), /AI 解读.*未核验/)
+  assert.match(page.text(), /考察权重稳定性/)
+  await fill(page, '复核意见', '核对了原表')
+  await page.click('采纳结果')
+  assert.equal(page.requests[2].body.action, 'accept')
+  assert.equal(page.requests[2].body.key, 'f'.repeat(64))
+  assert.equal(page.requests[2].body.feedback, '核对了原表')
+  assert.ok(page.nodes('a').some(n => n.props.href === '/api/tasks/original/review.md'))
+  assert.match(page.text(), /已采纳/)
+  assert.doesNotMatch(page.text(), /退回改方案/)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('return requires feedback, creates one linked pending plan and never starts execution', async () => {
+  const page = workbench('#task/original', { guidedResult: reviewPage() })
+  await settle()
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('退回改方案'))?.props.disabled)
+  await fill(page, '复核意见', '改按距离，单位为公里')
+  const submit = page.action('退回改方案')
+  await Promise.all([submit(), submit()])
+  await settle()
+  assert.equal(page.requests.length, 1)
+  assert.equal(page.requests[0].body.action, 'return')
+  assert.equal(page.requests[0].body.confirm, true)
+  assert.match(page.text(), /改按距离，单位为公里/)
+  assert.match(page.text(), /确认并计算/)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('history displays both human decisions and outstanding reviews without offering new paper writing', async () => {
+  const page = mount(async () => Response.json({ tasks: ['pending', 'returned', 'accepted'].map(review_status => ({
+    task_id: review_status, review_status, status: 'completed', has_paper: true,
+    task_type: 'guidance', modeling_mode: 'guided', question: '题面',
+  })) }), 'HistoryView.vue')
+  await settle()
+  for (const phrase of ['待复核', '已退回', '已采纳']) assert.ok(page.text().includes(phrase), phrase)
+  assert.doesNotMatch(page.text(), /在线润色|结果与补件/)
+  page.app.unmount()
+})
+
+test('an interrupted explanation after calculation still offers usage reconciliation', async () => {
+  const page = workbench('#task/original', { guidedResult: reviewPage(), budget: {
+    ...quotedBudget, calls_total: 2, known_tokens: 100, charged_tokens: 2300, unknown_usage_calls: 1,
+    unsettled: { number: 2, reserved_tokens: 2200, model: 'deepseek/deepseek-flash', started_at: '2026-12-14T04:10:00Z' },
+  } })
+  await settle()
+  assert.match(page.text(), /确认补记/)
+  assert.match(page.text(), /4 分钟/)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('请 AI 解读'))?.props.disabled)
+  assert.equal(page.requests.length, 0)
+  page.app.unmount()
+})
+
+test('a changed publication during a human decision withdraws the previous answer', async () => {
+  const page = workbench('#task/original', { guidedResult: reviewPage(), invalidReview: true })
+  await settle()
+  assert.match(page.text(), /4 分钟/)
+  await page.click('采纳结果')
+  assert.match(page.text(), /请重新核验/)
+  assert.doesNotMatch(page.text(), /4 分钟|下载复核记录|采纳结果|下载工作区 ZIP/)
+  page.app.unmount()
 })

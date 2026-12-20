@@ -14,7 +14,62 @@ export interface LineDraft {
   y: string
 }
 
-export type Draft = IntegerDraft | LineDraft
+export interface RouteDraft {
+  kind: 'route'
+  filename: string
+  sheet: string
+  tail: string
+  head: string
+  weight: string
+  capacity: string
+  start: string
+  end: string
+  unit: string
+}
+
+export type Draft = IntegerDraft | LineDraft | RouteDraft
+
+export interface Plan {
+  key: string
+  source_digest: string
+  origin: 'local' | 'ai'
+  feedback: string
+  understanding: string
+  assumptions: string[]
+  approaches: string[]
+  method: string
+  steps: string[]
+  checks: string[]
+  questions: string[]
+  draft: Draft | null
+  ready: boolean
+  reason: string
+  scope: string
+}
+
+export type Fact = 'answer' | 'method' | 'calculation' | 'verification' | 'limits'
+
+export interface HumanReview {
+  key: string
+  origin: 'local' | 'ai'
+  status: 'pending' | 'accepted' | 'returned'
+  feedback: string
+  next_task_id: string
+  recorded_at: string
+  insight: string
+  question: string
+  order: Fact[]
+  facts: Record<Fact, string>
+}
+
+export interface RouteResult {
+  filename: string
+  sheet: string
+  unit: string
+  path: string[]
+  legs: { from: string; to: string; weight: number; row: number }[]
+  total: number
+}
 
 export interface SourceCheck {
   id: number
@@ -48,6 +103,8 @@ export interface TableSample {
 export interface SheetState {
   source_digest: string
   version: number
+  plan?: Plan
+  return_feedback?: string
   question: string
   review_notes: string[]
   review: SourceReview

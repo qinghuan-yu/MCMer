@@ -12,7 +12,7 @@
       </p>
       <p v-if="budget.reconciliation">用户补记第 {{ budget.reconciliation.number }} 次请求 {{ count(budget.reconciliation.total_tokens) }} tokens，合计 {{ count(budget.charged_tokens) }} tokens。已核对，保留原失败或取消记录。</p>
       <template v-else-if="budget.unsettled">
-        <div v-if="status === 'failed' || status === 'cancelled'" class="review">
+        <div v-if="status === 'failed' || status === 'cancelled' || status === 'completed'" class="review">
           <strong>第 {{ budget.unsettled.number }} 次请求用量未知</strong>
           <p>{{ budget.unsettled.model }} · {{ new Date(budget.unsettled.started_at).toLocaleString('zh-CN') }} · 预留 {{ count(budget.unsettled.reserved_tokens) }} tokens</p>
           <p>请查阅服务商账单，填写这一次的总用量。只能补记一次，不会启动任务。</p>

@@ -17,9 +17,6 @@
         <WorkspaceDownload v-else-if="isGuidance" :key="taskId" :filename="taskId + '-workspace.zip'"
           :href="`/api/tasks/${encodeURIComponent(props.taskId)}/workspace.zip`">下载工作区 ZIP</WorkspaceDownload>
         <a v-if="isGuidance" class="btn-download" :href="'#task/' + encodeURIComponent(taskId)">结果与补件</a>
-        <button class="btn-revise" @click="showRevisePanel = !showRevisePanel">
-          在线润色文字
-        </button>
       </div>
     </div>
 
@@ -55,58 +52,6 @@
         <div class="paper-content markdown-body" v-html="renderedPaper"></div>
       </div>
 
-      <!-- 右侧：修订面板 -->
-      <div v-if="showRevisePanel" class="revise-panel">
-        <div class="revise-panel-header">
-          <h3>在线润色文字</h3>
-          <button class="close-btn" @click="showRevisePanel = false">✕</button>
-        </div>
-
-        <div class="original-question" v-if="question">
-          <strong>原始题目:</strong>
-          <p>{{ question.slice(0, 200) }}{{ question.length > 200 ? '...' : '' }}</p>
-        </div>
-
-        <div v-if="protectedPaper" class="wording-picks">
-          <strong>可修改的标题和说明</strong>
-          <p>选择下列一种写法填入要求。数学内容、证据和适用条件保持原文。</p>
-          <div v-for="(choices, line) in wordingOptions" :key="line">
-            <small>{{ line }}</small>
-            <button v-for="choice in choices" :key="choice" type="button"
-              @click="feedback = '只把整行「' + line + '」改为「' + choice + '」，其余内容保持原样。'">{{ choice }}</button>
-          </div>
-        </div>
-        <label class="input-label" for="wording-request">你的修改建议</label>
-        <textarea
-          v-model="feedback"
-          id="wording-request"
-          :placeholder="protectedPaper ? '例如，将“可信度摘要”改为“验证摘要”。' : '例如，简化摘要措辞。'"
-          :rows="protectedPaper ? 4 : 10"
-          class="revise-textarea"
-        ></textarea>
-
-        <div class="revise-hints">
-          <p>在线润色会向模型服务商发送文稿并按服务商计费。</p>
-          <p v-if="protectedPaper">若要修改题面或数据，请在原任务中使用“结果与补件”重新建模。</p>
-        </div>
-
-        <label v-if="!protectedPaper" class="checkbox-label">
-          <input type="checkbox" v-model="reviseWithCode" />
-          同时让代码手重新执行相关代码
-        </label>
-
-        <label class="input-label">修订模式</label>
-        <BaseSelect v-model="workflowMode" :options="workflowModeOptions" />
-
-        <button
-          class="submit-revise-btn"
-          :disabled="!feedback.trim() || submitting"
-          @click="submitRevise"
-        >
-          <span v-if="submitting" class="spinner-small"></span>
-          {{ submitting ? '提交中...' : '提交在线润色' }}
-        </button>
-      </div>
     </div>
   </div>
 </template>
@@ -116,39 +61,24 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { Marked } from 'marked'
 import markedKatex from 'marked-katex-extension'
 import 'katex/dist/katex.min.css'
-import BaseSelect from './ui/BaseSelect.vue'
 import WorkspaceDownload from './WorkspaceDownload.vue'
 import RevisionNotice from './RevisionNotice.vue'
-import { workflowModeOptions, type WorkflowMode } from '../constants/workflowModes'
 
 const props = defineProps<{
   taskId: string
-  submitting?: boolean
-  edit?: boolean
 }>()
 
-const emit = defineEmits<{
-  back: []
-  revise: [taskId: string, feedback: string, reviseCode: boolean, workflowMode: WorkflowMode]
-  newTask: []
-}>()
+defineEmits<{ back: [] }>()
 
 const loading = ref(true)
 const error = ref('')
 const paperContent = ref('')
-const question = ref('')
 const paperVersion = ref(1)
 const latestVersion = ref(1)
 
-const showRevisePanel = ref(!!props.edit)
 const origin = ref<{ task_id: string; status: string }>()
 const digest = ref('')
-const wordingOptions = ref<Record<string, string[]>>({})
-const feedback = ref('')
-const reviseWithCode = ref(false)
-const workflowMode = ref<WorkflowMode>('standard')
 const isGuidance = ref(false)
-const protectedPaper = computed(() => isGuidance.value || !!origin.value)
 
 // 版本选择
 const versions = computed(() => {
@@ -192,10 +122,8 @@ async function loadPaper(version?: number) {
     if (!ctxRes.ok) throw new Error('任务不存在')
     const ctx = await ctxRes.json()
     isGuidance.value = ctx.primary_artifact_type === 'guidance'
-    question.value = ctx.question || ''
     origin.value = ctx.guidance_origin
     digest.value = ctx.revision_sha256 || ''
-    wordingOptions.value = ctx.wording_options || {}
     if (origin.value && (!ctx.paper_version || !ctx.latest_paper || !digest.value)) {
       throw new Error('这次文字修订尚无已发布的文稿。')
     }
@@ -233,15 +161,7 @@ function loadVersion() {
   loadPaper(selectedVersion.value)
 }
 
-function submitRevise() {
-  if (!feedback.value.trim() || props.submitting) return
-  emit('revise', props.taskId, feedback.value.trim(), !protectedPaper.value && reviseWithCode.value, workflowMode.value)
-}
-
 watch(() => props.taskId, (newId) => {
-  feedback.value = ''
-  reviseWithCode.value = false
-  showRevisePanel.value = !!props.edit
   if (newId) loadPaper()
 })
 
@@ -309,8 +229,7 @@ onMounted(() => {
   align-items: center;
 }
 
-.btn-download,
-.btn-revise {
+.btn-download {
   padding: 8px 20px;
   border: none;
   border-radius: 8px;
@@ -326,13 +245,7 @@ onMounted(() => {
   text-decoration: none;
 }
 
-.btn-revise {
-  background: linear-gradient(135deg, var(--primary), #a855f7);
-  color: white;
-}
-
-.btn-download:hover,
-.btn-revise:hover {
+.btn-download:hover {
   transform: translateY(-1px);
   box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3);
 }
@@ -428,166 +341,6 @@ onMounted(() => {
 .markdown-body :deep(.katex-display) { overflow-x: auto; overflow-y: hidden; padding: 8px 0; }
 .markdown-body :deep(.katex) { font-size: 1.05em; }
 
-/* 修订面板 */
-.wording-picks {
-  flex: 0 0 auto;
-  margin-bottom: 14px;
-  max-height: 210px;
-  overflow-y: auto;
-  font-size: .88rem;
-  line-height: 1.5;
-}
-.wording-picks small { display: block; margin: 8px 0 4px; }
-.wording-picks button {
-  cursor: pointer;
-  color: #0b514a;
-  background: #f3f9f8;
-  text-align: left;
-  padding: 5px 8px;
-  border-radius: 5px;
-  border: 1px solid #bfded8;
-  margin: 0 5px 4px 0;
-}
-.wording-picks button:hover { background: #deefec; }
-.revise-panel {
-  width: 380px;
-  flex-shrink: 0;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-}
-
-.revise-panel-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.revise-panel-header h3 {
-  margin: 0;
-  font-size: 1.1rem;
-}
-
-.close-btn {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 1.2rem;
-  cursor: pointer;
-}
-
-.original-question {
-  margin-bottom: 16px;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  background: var(--bg-input);
-  padding: 10px;
-  border-radius: 6px;
-}
-
-.original-question strong {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--text);
-}
-
-.original-question p {
-  margin: 0;
-  line-height: 1.4;
-}
-
-.input-label {
-  display: block;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-.mode-select {
-  width: 100%;
-  margin-top: 8px;
-}
-
-.revise-textarea {
-  width: 100%;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  padding: 12px;
-  font-size: 0.9rem;
-  font-family: inherit;
-  line-height: 1.5;
-  resize: vertical;
-}
-
-.revise-textarea:focus {
-  outline: none;
-  border-color: var(--primary);
-}
-
-.revise-hints {
-  margin-top: 12px;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  background: rgba(99, 102, 241, 0.05);
-  border-radius: 8px;
-  padding: 10px 12px;
-}
-
-.revise-hints p { margin: 0 0 4px; font-weight: 500; }
-.revise-hints ul { margin: 0; padding-left: 18px; }
-.revise-hints li { margin: 2px 0; }
-
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.submit-revise-btn {
-  margin-top: 16px;
-  padding: 12px;
-  background: linear-gradient(135deg, var(--primary), #a855f7);
-  color: white;
-  border: none;
-  border-radius: 8px;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.submit-revise-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.submit-revise-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3);
-}
-
-.spinner-small {
-  width: 16px; height: 16px;
-  border: 2px solid rgba(255,255,255,0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
 @media (max-width: 1080px) {
   .paper-container {
     height: auto;
@@ -609,11 +362,6 @@ onMounted(() => {
     overflow-y: visible;
   }
 
-  .revise-panel {
-    width: 100%;
-    max-height: none;
-    overflow: visible;
-  }
 }
 
 @media (max-width: 720px) {
@@ -638,8 +386,7 @@ onMounted(() => {
   }
 
   .back-btn,
-  .btn-download,
-  .btn-revise {
+  .btn-download {
     min-height: 42px;
     border-radius: 10px;
   }
@@ -698,22 +445,6 @@ onMounted(() => {
     padding: 12px;
   }
 
-  .revise-panel {
-    padding: 16px;
-    border-radius: 10px;
-  }
-
-  .revise-panel-header h3 {
-    font-size: 1rem;
-  }
-
-  .revise-textarea {
-    min-height: 180px;
-  }
-
-  .submit-revise-btn {
-    min-height: 46px;
-  }
 }
 
 @media (max-width: 430px) {

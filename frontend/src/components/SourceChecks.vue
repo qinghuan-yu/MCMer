@@ -50,17 +50,20 @@ const props = defineProps<{
   disabled?: boolean
   readOnly?: boolean
   integer?: boolean
+  route?: boolean
 }>()
 const emit = defineEmits<{ update: [values: Resolution[]] }>()
 const labels: Record<string, string> = {
   variables: '非负整数', objective: '目标', constraint: '约束', x: '自变量', y: '响应变量',
-  table: '数据表', fit: '拟合方法',
+  route: '有向路径', table: '数据表', fit: '拟合方法',
 }
 const pending = computed(() => props.review.items.filter(item => item.status === 'pending'))
 const mapped = computed(() => props.review.items.filter(item => item.status !== 'pending'))
 const adjusted = computed(() => mapped.value.filter(item => item.status === 'adjusted').length)
 const choices = computed(() => new Map(props.resolutions.map(choice => [choice.id, choice])))
-const instructions = computed(() => props.integer
+const instructions = computed(() => props.route
+  ? '请核对方向、端点与权重。若本次不纳入其他要求，请写明理由。'
+  : props.integer
   ? '请先在上方补全式子，再为每条原文选择对应内容。若本次不纳入，请写明理由。'
   : '仅按所选两列的全部观测拟合带截距的直线。若本次不纳入其他要求，请写明理由。')
 

@@ -1,7 +1,7 @@
 <template>
   <div class="review">
     <div class="heading">
-      <h1>核对模型</h1>
+      <h1>{{ state?.plan ? '审核建模方案' : '核对模型' }}</h1>
       <span v-if="state" role="status">{{ savedLabel }}</span>
     </div>
     <p v-if="!state && !error" class="loading">正在读取本地材料…</p>
@@ -10,10 +10,60 @@
         <summary>原题与要求</summary>
         <p tabindex="0">{{ state.question }}</p>
       </details>
-      <section class="editor" aria-label="计算条件">
+      <section v-if="state.plan" class="plan">
+        <div class="group-head">
+          <h2>题意理解</h2>
+          <span>{{ state.plan.origin === 'ai' ? 'AI 提议 · 请核对' : '本地草案 · 未调用 AI' }}</span>
+        </div>
+        <p>{{ state.plan.understanding }}</p>
+        <h2>建议方法</h2>
+        <p>{{ state.plan.method }}</p>
+        <div class="scope">
+          <strong>{{ edited ? '上次保存的范围' : '本次计算范围' }}</strong>
+          <p>{{ state.plan.scope }}</p>
+        </div>
+        <aside v-if="state.plan.questions.length || state.plan.reason" class="unresolved">
+          <strong>{{ state.plan.reason }}</strong>
+          <p v-for="q in state.plan.questions" :key="q">{{ q }}</p>
+        </aside>
+        <details>
+          <summary>假设、备选方法与核验步骤</summary>
+          <template v-if="state.plan.assumptions.length">
+            <h3>假设</h3>
+            <ul><li v-for="item in state.plan.assumptions" :key="item">{{ item }}</li></ul>
+          </template>
+          <h3>方法取舍</h3>
+          <ul><li v-for="item in state.plan.approaches" :key="item">{{ item }}</li></ul>
+          <h3>计算与核验</h3>
+          <ol><li v-for="(item, index) in [...state.plan.steps, ...state.plan.checks]" :key="index">{{ item }}</li></ol>
+        </details>
+        <p v-if="state.plan.feedback" class="note">已提交的修改意见　{{ state.plan.feedback }}</p>
+        <p v-if="state.return_feedback" class="note">上版退回意见　{{ state.return_feedback }}</p>
+        <div v-if="!state.locked" class="refine">
+          <textarea aria-label="方案修改意见" v-model="feedback" maxlength="1500" :disabled="disabled" rows="2"
+            :placeholder="draft.kind === 'route' ? '有修改意见？例如「改按距离，单位为公里」或「从 A 到 C」' : '补充对题目的理解、假设或想比较的方法…'" />
+          <div class="refine-actions">
+            <small v-if="operation === 'plan' || state.ai.status === 'running'">
+              正在生成方案　<button class="link" @click="stopSuggestion">停止请求</button>
+            </small>
+            <small v-else>可多次修改。使用 AI 前先预览费用和材料。</small>
+            <button v-if="draft.kind === 'route' && feedback.trim()" class="secondary" :disabled="disabled || dirty"
+              @click="applyFeedback">本地修改</button>
+            <ReviewRequest label="请 AI 拟方案" :task-id="taskId" operation-path="/model-sheet/plan"
+              :disabled="disabled || dirty" :request="{ feedback, source_digest: state.source_digest, version: state.version }"
+              @sending="operation = $event ? 'plan' : ''" @received="receivePlan" @failed="requestFailed"
+              @budget="(id, next) => emit('budget', id, next)" />
+          </div>
+        </div>
+      </section>
+      <details class="editor" aria-label="计算条件" :open="!state.plan || !!state.plan.draft && (!!missing || !!requiredInput || !state.plan.ready) || edited">
+        <summary v-if="state.plan">{{ state.plan.draft ? '查看或修改计算条件' : '手动选择已支持的计算方法' }}
+          <small v-if="missing">还需核对 {{ missing }} 条原文</small>
+        </summary>
         <div class="mode" role="group" aria-label="模型类型">
           <button :aria-pressed="draft.kind === 'integer'" :disabled="disabled" @click="selectKind('integer')">整数规划</button>
           <button :aria-pressed="draft.kind === 'regression'" :disabled="disabled" @click="selectKind('regression')">一元回归</button>
+          <button :aria-pressed="draft.kind === 'route'" :disabled="disabled" @click="selectKind('route')">有向最短路</button>
         </div>
         <div class="body">
           <aside v-if="comparison?.hint" class="unresolved" role="note">{{ comparison.hint }}</aside>
@@ -60,7 +110,18 @@
               </select>
             </div>
             <template v-if="table">
-              <div class="column-choice">
+              <div v-if="draft.kind === 'route'" class="route-fields">
+                <label class="group" v-for="(label, key) in routeColumns" :key="key">{{ label }}
+                  <select :aria-label="label" v-model="draft[key]" :disabled="disabled">
+                    <option value="">选择列</option>
+                    <option v-for="name in table.columns" :key="name" :value="name">{{ name }}</option>
+                  </select>
+                </label>
+                <label class="group">起点节点<input v-model.trim="draft.start" aria-label="起点节点" :disabled="disabled" /></label>
+                <label class="group">终点节点<input v-model.trim="draft.end" aria-label="终点节点" :disabled="disabled" /></label>
+                <label class="group">权重单位<input v-model.trim="draft.unit" aria-label="权重单位" :disabled="disabled" /></label>
+              </div>
+              <div v-else class="column-choice">
                 <label class="group">自变量 x
                   <select v-model="draft.x" :disabled="disabled" aria-label="自变量">
                     <option value="">请选择列</option>
@@ -87,13 +148,15 @@
                     </tbody>
                   </table>
                 </div>
-                <small>按所选两列的全部观测，用普通最小二乘法拟合带截距直线。数据须为完整数值。</small>
+                <small v-if="draft.kind === 'route'">每行一条有向边。容量供流量核验，选路只按权重累加。</small>
+                <small v-else>按所选两列的全部观测，用普通最小二乘法拟合带截距直线。数据须为完整数值。</small>
               </div>
             </template>
           </template>
           <div v-else class="empty">
             <h2>没有可选的数据表</h2>
-            <p>请上传 CSV 或 XLSX。首行为列名，至少两列，包含 2 至 1,000 对观测。</p>
+            <p v-if="draft.kind === 'route'">添加 CSV 或 XLSX，包含起点、终点、非负权重、容量。支持 2 至 200 条有向边。</p>
+            <p v-else>请上传 CSV 或 XLSX。首行为列名，至少两列，包含 2 至 1,000 对观测。</p>
             <label class="add-data" v-if="!state.locked">
               <input type="file" accept=".csv,.xlsx" :disabled="disabled" @change="addTable" aria-label="添加数据表" />
             </label>
@@ -103,7 +166,7 @@
             {{ previewError }} <button v-if="!stale" class="link" :disabled="busy" @click="scheduleReview">重新核对</button>
           </p>
           <SourceChecks v-else-if="comparison?.items.length" :review="comparison" :resolutions="resolutions"
-            :integer="draft.kind === 'integer'" :read-only="state.locked" :disabled="disabled" @update="resolutions = $event" />
+            :integer="draft.kind === 'integer'" :route="draft.kind === 'route'" :read-only="state.locked" :disabled="disabled" @update="resolutions = $event" />
           <aside v-else-if="!comparison && state.review_notes?.length" class="unresolved" role="note">
             <h2>本地规则未能核对以下要求</h2>
             <ul tabindex="0"><li v-for="note in state.review_notes" :key="note">{{ note }}</li></ul>
@@ -114,9 +177,9 @@
             <button v-if="!state.locked && changed && state.origin === 'local'" class="link" :disabled="disabled" @click="adopt">恢复本地建议</button>
           </div>
         </div>
-      </section>
+      </details>
 
-      <details v-if="!state.locked" class="ai" :open="state.ai.status === 'running' || state.origin === 'ai'">
+      <details v-if="!state.plan && !state.locked" class="ai" :open="state.ai.status === 'running' || state.origin === 'ai'">
         <summary>AI 辅助填写 <small>可选 · 最多 1 次</small></summary>
         <template v-if="state.ai.status === 'running' || operation === 'suggest'">
           <p role="status">正在生成建议，请勿重复提交。停止后可能需要核对已发生的用量。</p>
@@ -142,14 +205,16 @@
       <p v-if="state.locked && !state.confirmed" role="alert">原件或条件有变化，确认已失效。请返回编辑并重新核对。</p>
     </template>
     <p v-if="error || pendingError" role="alert">{{ error || pendingError }}</p>
-    <p v-else-if="requiredInput && !disabled" class="required" role="status">{{ requiredInput }}</p>
-    <p v-else-if="missing && !disabled && !checking" class="required" role="status">还有 {{ missing }} 条原文需要核对。</p>
+    <p v-else-if="state?.plan && edited" class="required" role="status">条件已改动。保存草稿后，请重新核对方案与计算范围。</p>
+    <p v-else-if="feedback.trim()" class="required" role="status">修改意见尚未应用。请先更新方案，或清空意见沿用原方案。</p>
+    <p v-else-if="requiredInput && !disabled && (!state?.plan || state.plan.draft)" class="required" role="status">{{ requiredInput }}</p>
+    <p v-else-if="missing && !disabled && !checking && (!state?.plan || state.plan.draft)" class="required" role="status">还有 {{ missing }} 条原文需要核对。</p>
     <div class="actions">
       <button class="link" @click="$emit('back')" :disabled="busy">返回项目</button>
       <button v-if="!state || stale" @click="load" class="secondary" :disabled="busy">重新读取</button>
       <template v-else-if="draft">
         <button v-if="state.locked" class="secondary" :disabled="busy" @click="unlock">返回编辑</button>
-        <button v-else class="secondary" :disabled="disabled || !dirty" @click="save">保存草稿</button>
+        <button v-else-if="dirty || !state.plan" class="secondary" :disabled="disabled || !dirty" @click="save">保存草稿</button>
         <button class="primary" :disabled="busy || !canStart" @click="confirm">
           {{ state.confirmed ? '开始计算' : '确认并计算' }}
         </button>
@@ -164,6 +229,7 @@ import type { Draft, Resolution, SheetState, SourceReview, TableSample } from '.
 import DraftSummary from './DraftSummary.vue'
 import ModelBudgetPanel, { type ModelBudget } from './ModelBudgetPanel.vue'
 import SourceChecks from './SourceChecks.vue'
+import ReviewRequest from './ReviewRequest.vue'
 
 const props = defineProps<{ taskId: string; pendingError: string; budget: ModelBudget | null }>()
 const emit = defineEmits<{
@@ -187,28 +253,40 @@ const names = ref('')
 const error = ref('')
 const stale = ref(false)
 const operation = ref('')
+const feedback = ref('')
+const routeColumns = { tail: '起点列', head: '终点列', weight: '权重列', capacity: '容量列' } as const
 const busy = computed(() => !!operation.value || state.value?.ai.status === 'running')
 const disabled = computed(() => busy.value || !!state.value?.locked || stale.value)
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(state.value?.suggestion))
 const edited = computed(() => !!state.value && JSON.stringify(draft.value) !== JSON.stringify(state.value.draft))
 const dirty = computed(() => edited.value || JSON.stringify(resolutions.value) !== JSON.stringify(state.value?.resolutions ?? []))
+const unsaved = computed(() => dirty.value || !!feedback.value.trim())
 const savedLabel = computed(() => {
   if (operation.value) return operation.value === 'suggest' ? '正在请求建议' : '正在处理…'
   if (state.value?.confirmed) return '已确认，尚未启动'
   if (stale.value) return '版本已改变'
-  return dirty.value ? '草稿未保存' : '项目已保存'
+  return unsaved.value ? '草稿未保存' : '项目已保存'
 })
 const changeNote = computed(() => changed.value ? '模型与初始建议不同。' :
   state.value?.origin === 'ai' ? '内容来自 AI 建议。' : '内容由本地规则提取。')
 const tableIndex = computed(() => {
   const current = draft.value
-  if (!state.value || current?.kind !== 'regression') return -1
+  if (!state.value || !current || current.kind === 'integer') return -1
   return state.value.tables.findIndex(t => current.filename === t.filename && current.sheet === t.sheet)
 })
 const table = computed(() => state.value?.tables[tableIndex.value])
 const requiredInput = computed(() => {
   const item = draft.value
   if (!item) return ''
+  if (item.kind === 'route') {
+    if (!table.value) return '请选择路网数据表。'
+    const columns = [item.tail, item.head, item.weight, item.capacity]
+    if (columns.some(x => !table.value?.columns.includes(x)) || new Set(columns).size !== columns.length) {
+      return '请选择不同的起点、终点、权重和容量列。'
+    }
+    if (!item.start || !item.end || item.start === item.end || !item.unit) return '请指定不同的起点、终点和权重单位。'
+    return ''
+  }
   if (item.kind === 'regression') {
     if (!table.value) return state.value?.tables.length ? '请选择数据表。' : '请先添加数据表。'
     if (!table.value.columns.includes(item.x) || !table.value.columns.includes(item.y)) return '请选择自变量和响应变量。'
@@ -223,6 +301,7 @@ const requiredInput = computed(() => {
   return ''
 })
 const canStart = computed(() => state.value?.locked ? state.value.confirmed :
+  (!state.value?.plan || (state.value.plan.ready && !edited.value && !feedback.value.trim())) &&
   !!draft.value && !requiredInput.value && !checking.value && !previewError.value && !missing.value && !stale.value)
 
 function resetDraft(value: Draft) {
@@ -239,8 +318,11 @@ function addRow() {
 function removeRow(index: number) {
   if (draft.value?.kind === 'integer') draft.value.constraints.splice(index, 1)
 }
-function blankLine(choice?: TableSample): Draft {
-  return { kind: 'regression', filename: choice?.filename || '', sheet: choice?.sheet || '', x: '', y: '' }
+function blankTable(kind: 'regression' | 'route', table?: TableSample): Draft {
+  const ref = { filename: table?.filename || '', sheet: table?.sheet || '' }
+  return kind === 'route'
+    ? { ...ref, kind, tail: '', head: '', weight: '', capacity: '', start: '', end: '', unit: '' }
+    : { ...ref, kind, x: '', y: '' }
 }
 const alternate: Partial<Record<Draft['kind'], Draft>> = {}
 function selectKind(kind: Draft['kind']) {
@@ -249,12 +331,13 @@ function selectKind(kind: Draft['kind']) {
   const tables = state.value.tables
   const empty: Draft = kind === 'integer'
     ? { kind, variables: [], sense: '', objective: '', constraints: [''] }
-    : blankLine(tables.length === 1 ? tables[0] : undefined)
+    : blankTable(kind, tables.length === 1 ? tables[0] : undefined)
   resetDraft(alternate[kind] ?? (state.value.suggestion.kind === kind ? state.value.suggestion : empty))
   error.value = ''
 }
 function selectTable(event: Event) {
-  resetDraft(blankLine(state.value?.tables[Number((event.target as HTMLSelectElement).value)]))
+  if (!draft.value || draft.value.kind === 'integer') return
+  resetDraft(blankTable(draft.value.kind, state.value?.tables[Number((event.target as HTMLSelectElement).value)]))
 }
 function swap() {
   const item = draft.value
@@ -319,7 +402,10 @@ watch(() => JSON.stringify(draft.value), () => {
 })
 function review(payload: SheetState) {
   cancelPreview()
+  const first = !state.value
   state.value = payload
+  if (first && payload.version === 0 && !payload.locked) feedback.value = payload.return_feedback ?? ''
+  for (const kind of Object.keys(alternate)) delete alternate[kind as Draft['kind']]
   comparison.value = payload.review
   resolutions.value = payload.resolutions ?? []
   resetDraft(payload.draft)
@@ -329,7 +415,7 @@ function review(payload: SheetState) {
   }
 }
 
-async function call(action: '' | 'save' | 'edit' | 'confirm' | 'suggest') {
+async function call(action: '' | 'save' | 'edit' | 'confirm' | 'suggest' | 'plan/edit') {
   if (operation.value || !active) return false
   operation.value = action || 'load'
   error.value = ''
@@ -337,6 +423,8 @@ async function call(action: '' | 'save' | 'edit' | 'confirm' | 'suggest') {
     const previous = state.value
     const body = action && previous ? {
       source_digest: previous.source_digest, version: previous.version,
+      ...(action === 'plan/edit' ? { feedback: feedback.value } : {}),
+      ...(action === 'confirm' && previous.plan ? { plan_key: previous.plan.key } : {}),
       ...(['confirm', 'save'].includes(action) ? { draft: draft.value } : {}),
       ...(['confirm', 'save'].includes(action) && resolutions.value.length ? { resolutions: resolutions.value } : {}),
       ...(['confirm', 'suggest'].includes(action) ? { confirm: true } : {}),
@@ -354,6 +442,7 @@ async function call(action: '' | 'save' | 'edit' | 'confirm' | 'suggest') {
       throw new Error(typeof data.detail === 'string' ? data.detail : '请检查模型字段、长度和数量。')
     }
     review(data)
+    if (action === 'plan/edit' || !action && previous && previous.ai.status !== 'running') feedback.value = ''
     if (action === 'suggest' || previous?.ai.status === 'running') {
       const detail = await fetch(url).then(res => res.json())
       if (detail.model_budget && active) emit('budget', props.taskId, detail.model_budget)
@@ -368,8 +457,28 @@ async function call(action: '' | 'save' | 'edit' | 'confirm' | 'suggest') {
 }
 
 async function load() {
-  if (dirty.value && !window.confirm('重新读取会放弃本页未保存的修改，是否继续？')) return
+  if (unsaved.value && !window.confirm('重新读取会放弃本页未保存的修改，是否继续？')) return
   await call('')
+}
+function receivePlan(payload: unknown) {
+  if (!active) return
+  error.value = ''
+  feedback.value = ''
+  review(payload as SheetState)
+}
+async function requestFailed(message: string, status: number) {
+  if (status === 422) {
+    const text = feedback.value
+    await call('')
+    feedback.value = text
+  } else {
+    stale.value = true
+    if (status === 409) emit('refresh', props.taskId)
+  }
+  error.value = message
+}
+function applyFeedback() {
+  if (!disabled.value && !dirty.value && feedback.value.trim()) return call('plan/edit')
 }
 const save = () => call('save')
 const unlock = () => call('edit')
@@ -414,14 +523,15 @@ async function addTable(event: Event) {
   } finally {
     operation.value = ''
   }
-  if (await call('')) selectKind('regression')
+  const kind = draft.value?.kind
+  if (await call('') && kind && kind !== 'integer' && state.value?.draft.kind === 'integer') selectKind(kind)
 }
 function guard(event: BeforeUnloadEvent) {
-  if (!dirty.value) return
+  if (!unsaved.value) return
   event.preventDefault()
   event.returnValue = ''
 }
-watch(dirty, value => emit('dirty', value))
+watch(unsaved, value => emit('dirty', value))
 onMounted(() => {
   window.addEventListener('beforeunload', guard)
   void load()
@@ -492,6 +602,31 @@ td { border-top: 1px solid var(--line); }
 .secondary { background: white; border-color: #d1dbea; }
 .required { color: var(--muted); margin-top: 8px; }
 [role="alert"] { color: #a33017; margin-top: 12px; }
+.plan { background: white; border-radius: 14px; padding: 20px 24px; border: 1px solid var(--line); margin-bottom: 12px; }
+.plan p { line-height: 1.75; white-space: pre-wrap; }
+.plan h2:not(:first-child), .plan h3 { margin-top: 12px; }
+.plan h3 { font-size: 14px; }
+.plan .group-head span, .plan .note { font-size: 13px; color: var(--muted); }
+.plan .note, .plan details, .plan .unresolved { margin-top: 12px; }
+.plan ul, .plan ol { padding-left: 21px; }
+.scope { background: #f0f5ff; color: #173e7c; padding: 11px 15px; border-radius: 8px; margin: 14px 0; }
+.scope p { font-size: 15px; }
+.refine { padding-top: 14px; border-top: 1px solid var(--line); margin-top: 14px; }
+textarea { width: 100%; padding: 9px 12px; resize: vertical; background: white; color: var(--text);
+  border: 1px solid #c9d2e0; border-radius: 8px; font-size: 14px; line-height: 1.5; vertical-align: top; }
+.refine-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.refine-actions small { margin-right: auto; }
+.refine-actions .secondary { padding: 7px 13px; min-height: 38px; }
+.route-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 16px; }
+.editor > summary { padding: 12px 20px; }
+.editor > summary + .mode { border-top: 1px solid var(--line); }
+@media (max-width: 600px) {
+  .plan { padding: 14px; }
+  .refine-actions small { width: 100%; }
+  .refine-actions textarea, textarea { font-size: 16px; }
+  .mode { flex-wrap: wrap; gap: 12px; }
+  .editor > summary { padding: 12px 14px; }
+}
 @media (max-width: 600px) {
   .review { margin-top: 2px; }
   h1 { font-size: 23px; }
