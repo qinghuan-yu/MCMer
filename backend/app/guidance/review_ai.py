@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 
+from pydantic import ValidationError
+
 from app.core.llm.budget import (
     ERRORS, FLASH, OFFICIAL, TaskBudget, _clients, _cost, _target, reserve_tokens, review_model_settings,
 )
@@ -77,6 +79,33 @@ def preflight(task, prompt, content):
     }
 
 
+class InvalidReview(ValueError):
+    """Only a field from the trusted schema can enter user-facing diagnostics."""
+
+    def __init__(self, field: str):
+        self.field = field
+        reason = {
+            "JSON": "需要完整的 JSON 对象，字段不能重复",
+            "extra": "含有未允许的额外字段",
+            "question": "复核问题需为简短问句，不能含数字、数词或公式",
+            "insight": "解读需为简短说明，不能含数字、数词或公式",
+            "order": "请以答案开头，完整引用各项计算依据",
+        }.get(field, "内容缺失或格式不符")
+        super().__init__(f"{reason}（{field}）。")
+
+    def history(self, task, stage):
+        return [*task.get("review_issues", []), {
+            "number": task["model_budget"]["calls_total"], "stage": stage, "field": self.field,
+        }]
+
+
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("重复字段")
+    return fields
+
+
 async def request_review(task, manager, prompt, content, response_type):
     client, = _clients(task)
     payload = _payload(prompt, content)
@@ -87,6 +116,11 @@ async def request_review(task, manager, prompt, content, response_type):
     replies = [reply async for reply in TaskBudget(task, manager).run(request())]
     try:
         body = replies[0].choices[0].message.content
-        return response_type.model_validate_json(body)
-    except (ValueError, TypeError, AttributeError, IndexError, KeyError):
-        return None
+        return response_type.model_validate(json.loads(body, object_pairs_hook=_unique_fields))
+    except ValidationError as exc:
+        issue = exc.errors(include_input=False, include_context=False, include_url=False)[0]
+        name = next(iter(issue["loc"]), "")
+        field = "extra" if issue["type"] == "extra_forbidden" else name
+        raise InvalidReview(field if field == "extra" or field in response_type.model_fields else "JSON") from None
+    except (ValueError, TypeError, AttributeError, IndexError, KeyError, RecursionError):
+        raise InvalidReview("JSON") from None

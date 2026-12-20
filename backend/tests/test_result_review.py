@@ -194,3 +194,44 @@ def test_unknown_explanation_usage_preserves_results_but_stops_paid_requests(cli
     latest = delivery(client, tid)["result_review"]
     assert not answer_request(client, tid, latest)[2]["available"] and len(account) == 1
     assert decide(client, tid, latest).status_code == 200
+
+
+@pytest.mark.parametrize("invalid,field", [
+    (explanation(insight="未获批准的额外数字 67082"), "insight"),
+    (explanation(question="未获批准的陈述。"), "question"),
+    (explanation(order=["answer"]*5), "order"),
+    (explanation(**{"未获批准的字段": "未获批准的内容"}), "extra"),
+])
+def test_invalid_reply_has_safe_actionable_reason_but_no_rejected_content(invalid, field, client, account, monkeypatch):
+    mock_replies(monkeypatch, account, [invalid])
+    tid = calculated(client)
+    current = delivery(client, tid)["result_review"]
+    prefix, args, pre = answer_request(client, tid, current)
+    reply = client.post(prefix, json={**args, "request_key": pre["request_key"], "confirm": True})
+    assert reply.status_code == 422
+    assert field in reply.text and "未获批准" not in reply.text
+    task_manager.cleanup(tid)
+    stored = task_manager.get_task(tid)
+    assert stored["explanation_status"] == "invalid"
+    assert stored["review_issues"] == [{"number": 1, "stage": "explanation", "field": field}]
+    assert "未获批准" not in json.dumps(stored, ensure_ascii=False)
+    assert delivery(client, tid)["result_review"] == current
+    assert len(account) == 1
+
+
+def test_unsafe_duplicate_field_cannot_be_hidden_by_a_valid_last_value(client, account, monkeypatch):
+    from app.core.llm import llm
+    from test_guided_suggestion import respond
+
+    async def provider(**kwargs):
+        account.append(kwargs)
+        return respond('{"insight":"改为 67082。",' + json.dumps(explanation(insight="请检查道路方向。"))[1:])
+
+    monkeypatch.setattr(llm, "acompletion", provider)
+    tid = calculated(client)
+    current = delivery(client, tid)["result_review"]
+    prefix, args, pre = answer_request(client, tid, current)
+    reply = client.post(prefix, json={**args, "request_key": pre["request_key"], "confirm": True})
+    assert reply.status_code == 422 and "JSON" in reply.text
+    assert delivery(client, tid)["result_review"] == current
+    assert len(account) == 1

@@ -108,8 +108,6 @@ async def explain(task_id: str, req: ExplainConsent):
     task_manager.register_workflow_task(task_id, worker)
     try:
         content = await worker
-        if not content:
-            raise HTTPException(422, "AI 解读含未获准的数值或缺少必要依据。本次已记账，原解答保留。")
         _, latest = _review(task_id)
         if latest["result_review"]["key"] != req.key:
             raise HTTPException(409, "依据已变化，请重新核对。")
@@ -117,6 +115,10 @@ async def explain(task_id: str, req: ExplainConsent):
                           "request": task["model_budget"]["calls_total"]}
         task_manager.update_task_fields(task_id, explanation_status="returned", result_explanation=interpretation)
         return {"updated": True}
+    except review_ai.InvalidReview as exc:
+        task_manager.update_task_fields(task_id, explanation_status="invalid",
+                                        review_issues=exc.history(task, "explanation"))
+        raise HTTPException(422, f"AI 解读未通过检查。{exc}本次已记账，原解答保留。") from exc
     except (BudgetStop, asyncio.CancelledError) as exc:
         raise HTTPException(409, str(exc) or "解读中断，请核对用量。") from exc
     finally:

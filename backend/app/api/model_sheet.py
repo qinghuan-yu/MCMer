@@ -181,6 +181,9 @@ async def request_plan(task_id: str, req: PlanConsent):
         suggested = await worker
         if source_digest(task) != digest:
             raise ValueError("原件已变更。")
+    except review_ai.InvalidReview as exc:
+        task_manager.update_task_fields(task_id, suggestion_status="invalid", review_issues=exc.history(task, "plan"))
+        raise HTTPException(422, f"AI 方案未通过检查。{exc}本次已记账，未覆盖原方案。") from exc
     except asyncio.CancelledError as exc:
         task_manager.update_task_fields(task_id, suggestion_status="interrupted", status="cancelled")
         raise HTTPException(409, "方案请求已取消，请查看用量记录。") from exc
@@ -191,9 +194,6 @@ async def request_plan(task_id: str, req: PlanConsent):
         task_manager.update_task_fields(task_id, suggestion_status="failed", status="failed",
                                         error_code=code, error_message=message)
         raise HTTPException(409, message) from exc
-    if suggested is None:
-        task_manager.update_task_fields(task_id, suggestion_status="invalid")
-        raise HTTPException(422, "AI 方案格式不合规，本次已记账，未覆盖原方案。")
     draft = suggested.draft.model_dump() if suggested.draft else None
     plan = make_plan(Path(task["work_dir"]), digest, draft, preview["input"]["question"],
                      ai=suggested, feedback=req.feedback)
