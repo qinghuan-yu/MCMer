@@ -254,6 +254,11 @@ def delivery_summary(task: dict) -> dict:
         if "confirmation" in result:
             lines = (line.removeprefix("confirmed · ") for line in lines)
         result["answers"] = list(dict.fromkeys(lines))
+        if "confirmation" in result and record.draft.kind == "formula":
+            from app.guidance.guidance_rendering.formula import answer_lines
+            row, = registry["verified_results"]
+            result["formula"] = row["value"]
+            result["answers"] = list(answer_lines(row["value"]))
         if "confirmation" in result and record.draft.kind == "route":
             row, = registry["verified_results"]
             route = sheet.verify(row["value"])

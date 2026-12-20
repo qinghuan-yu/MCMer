@@ -53,6 +53,7 @@ def test_catalog_exposes_only_problem_independent_operator_ids() -> None:
         "optimization.cuboid_cut_sequence",
         "optimization.milp",
         "plot.xy_evidence",
+        "regression.additive_formula",
         "regression.basis_least_squares",
         "regression.zero_intercept_grouped",
     }

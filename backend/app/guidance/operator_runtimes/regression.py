@@ -100,6 +100,11 @@ def _basis_column(x: np.ndarray, spec: dict, candidate: float | None) -> np.ndar
 
 def _fit_basis(x: np.ndarray, y: np.ndarray, basis: list[dict], candidate=None) -> dict:
     matrix = np.column_stack([_basis_column(x, item, candidate) for item in basis])
+    return fit_design(matrix, y)
+
+
+def fit_design(matrix: np.ndarray, y: np.ndarray) -> dict:
+    """Fit a numeric design matrix shared by the named basis and reviewed formula operators."""
     coefficients, _, rank, _ = np.linalg.lstsq(matrix, y, rcond=None)
     predicted = matrix @ coefficients
     residuals = y - predicted

@@ -58,6 +58,9 @@ class Decision(BaseModel):
 def facts_for(delivery, sheet, value) -> dict[str, str]:
     answers = delivery["answers"]
     draft = delivery["confirmation"]["draft"]
+    if draft["kind"] == "formula":
+        from app.guidance.guidance_rendering.formula import formula_facts
+        return formula_facts(delivery, sheet, value)
     if draft["kind"] == "route":
         route = delivery["route"]
         legs = [f"第 {leg['row']} 行，{leg['from']} → {leg['to']}，{str(leg['weight']).removesuffix('.0')} {route['unit']}"

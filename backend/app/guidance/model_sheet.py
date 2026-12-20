@@ -15,6 +15,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from app.guidance.formula_sheet import FormulaDraft, FormulaSheet
 from app.guidance.model_validation.integer_proof import EmptyBox, EnumerationLimit, integer_domain_size
 from app.guidance.model_validation.regression import MAX_OBSERVATIONS, MAX_SOURCE_COLUMNS, check_line_scope, original_line_pairs
 from app.guidance.provenance import SourceConfirmationRequired
@@ -44,7 +45,7 @@ class LineDraft(Draft):
     y: str = Field(max_length=100)
 
 
-DraftModel = Annotated[IntegerDraft | LineDraft | RouteDraft, Field(discriminator="kind")]
+DraftModel = Annotated[IntegerDraft | LineDraft | RouteDraft | FormulaDraft, Field(discriminator="kind")]
 DRAFT = TypeAdapter(DraftModel)
 
 
@@ -174,7 +175,7 @@ def table_options(root: Path) -> list[dict]:
     return tables
 
 
-def review_draft(root: Path, raw: dict) -> IntegerSheet | LineSheet | RouteSheet:
+def review_draft(root: Path, raw: dict) -> IntegerSheet | LineSheet | RouteSheet | FormulaSheet:
     draft = DRAFT.validate_python(raw)
     if isinstance(draft, IntegerDraft):
         return _integer(draft)
@@ -192,6 +193,8 @@ def review_draft(root: Path, raw: dict) -> IntegerSheet | LineSheet | RouteSheet
         pairs = original_line_pairs(root, "data/" + draft.filename, {"sheet": draft.sheet or 0}, draft.x, draft.y, "")
     except (ValueError, ArithmeticError) as exc:
         raise ValueError("请核对两列的每一行，不能有空值、公式、非数值或缺列。") from exc
+    if isinstance(draft, FormulaDraft):
+        return FormulaSheet.review(draft, pairs)
     if len({x for x, _ in pairs}) < 2:
         raise ValueError("自变量全都相同，无法确定唯一的斜率。")
     return LineSheet(draft.filename, draft.sheet, draft.x, draft.y, len(pairs))

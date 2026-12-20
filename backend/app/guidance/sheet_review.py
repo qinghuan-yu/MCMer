@@ -137,6 +137,15 @@ def compare_sheet(question: str, tables: list[dict], digest: str, draft: dict | 
     notes, clauses = [], []
     local = suggest_draft(question, tables, notes=notes, clauses=clauses)
     draft = draft or local
+    if draft["kind"] == "formula":
+        # Preserve complete source lines. Never infer that a free-form instruction matches an equation.
+        targets = ["本版全部公式及取值条件", "所选原表及列"]
+        targets.extend(f"分量 · {line.strip()}" for line in draft["equations"].splitlines()
+                       if line.strip() and len(line) <= 600)
+        items = [Check(id=i, source=line, field="formula", expected="", current="", status="pending", allowed=targets)
+                 for i, line in enumerate(filter(None, map(str.strip, question.splitlines())), 1)]
+        key = canonical_digest({"source_digest": digest, "draft": draft})
+        return local, [], Review(key=key, items=items, targets=targets, hint="")
     fields = _field_values(draft)
     matches, extra = _row_matches(clauses, draft)
     targets = []
@@ -223,7 +232,7 @@ def _uncovered_route_parts(question, local, covered):
 def compare_plan(question: str, tables: list[dict], digest: str, draft: dict | None = None, *, ai=False):
     """V3 links tool outputs and table counts. V2 decisions retain their original comparison rules."""
     local, notes, review = compare_sheet(question, tables, digest, draft, ai=ai)
-    if local["kind"] == "route":
+    if local["kind"] == "route" and (draft or local)["kind"] != "formula":
         covered = {item.source for item in review.items if item.field == "unknown"}
         for part in _uncovered_route_parts(question, local, covered):
             if part not in covered:

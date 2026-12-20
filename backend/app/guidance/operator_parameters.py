@@ -190,6 +190,15 @@ class SearchParameters(OperatorParameters):
     candidates: list[Number] = Field(min_length=1)
 
 
+class FormulaParameters(OperatorParameters):
+    """按已审核的分量公式计算总和或估计线性系数。t 为原始自变量，k 为有限网格参数。仅供核对过原始列和公式的确认模型使用。"""
+    contract_version: ClassVar[str] = "1.0.0"
+    equations: StrictStr = Field(min_length=1, max_length=3200)
+    grid: StrictStr = Field(default="", max_length=1000)
+    points: StrictStr = Field(default="", max_length=400)
+    bounds: StrictStr = Field(default="", max_length=1000)
+
+
 class BasisRegressionParameters(OperatorParameters):
     """按声明基函数最小二乘。无搜索的满秩 constant+identity 返回含诊断的 fit，其 named_coefficients 字段含 intercept 与 slope。"""
     contract_version: ClassVar[str] = "2.2.0"

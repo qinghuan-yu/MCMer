@@ -7,6 +7,7 @@ from app.guidance.indexed_linear import expand_indexed_linear_model
 from app.guidance.math_workspace import MathWorkspace
 from app.guidance.model_review_contracts import ModelIRReview
 from app.guidance.model_sheet import IntegerSheet, LineSheet
+from app.guidance.formula_sheet import FormulaSheet
 from app.guidance.route_model import RouteSheet
 
 SID = "confirmed"
@@ -14,7 +15,7 @@ BASE = "/execution_components/0/"
 
 
 def _facts(sheet):
-    if isinstance(sheet, RouteSheet):
+    if isinstance(sheet, (RouteSheet, FormulaSheet)):
         return sheet.facts
     if isinstance(sheet, LineSheet):
         return [("sample", sheet.count), ("roles", "自变量与响应变量"), ("fit_method", "带截距直线")]
@@ -28,6 +29,7 @@ def _problem(sheet, input_catalog):
               "statement": block["text"], "source_refs": [block["source_ref"]], "subproblem_ids": [SID]}
              for (name, value), block in zip(_facts(sheet), blocks)]
     objective = {LineSheet: "求带截距直线的截距和斜率", IntegerSheet: "求最优整数决策与目标值",
+                 FormulaSheet: "按给定公式求各分量、参数和重构误差",
                  RouteSheet: "求指定起终点的最小累计权重及一条对应有向路径"}[type(sheet)]
     return ProblemSpec.model_validate({
         "task_summary": "按用户确认条件" + objective,
@@ -100,7 +102,7 @@ def _edit(sheet, spec, model_id):
         part.update(
             variables=[{"id": "table", "role": "observed", "symbol": "D", "unit": "unspecified",
                         "shape": ["row", "column", "table"]}],
-            operators=sheet.operators() if isinstance(sheet, RouteSheet) else _line_operators(sheet),
+            operators=sheet.operators() if isinstance(sheet, (RouteSheet, FormulaSheet)) else _line_operators(sheet),
         )
     if isinstance(sheet, RouteSheet):
         part.update(
@@ -116,6 +118,20 @@ def _edit(sheet, spec, model_id):
                         "robustness_checks": ["min_cut_certificate"]},
             final_answers=[{"id": "journey", "item": "最短路径及累计权重", "value_ref": "network_result",
                             "status": "chosen_under_prior", "evidence_ids": ["route"]}],
+        )
+    elif isinstance(sheet, FormulaSheet):
+        part.update(
+            data=[{"id": "observations", "source_ref": sheet.source,
+                   "fields": {"x": sheet.draft.x, "y": sheet.draft.y}}],
+            candidate_models=[
+                {"id": role, "role": role, "selection_metric": "rmse", "applicability_boundary": scope,
+                 "operator_node_ids": ["read", "estimate"]}
+                for role, scope in [("baseline", "以原始响应均值作误差对照。"),
+                                    ("recommended", "仅在确认的分量、延迟、系数界及候选内计算。")]],
+            validation={"model_families": ["regression"], "identifiability_checks": ["design_rank", "grid_separation"],
+                        "evidence_checks": ["source_rows", "formula_components"], "robustness_checks": ["residuals"]},
+            final_answers=[{"id": "formula", "item": "给定方案下的分量、参数与误差", "value_ref": "formula_fit",
+                            "status": "chosen_under_prior", "evidence_ids": ["estimate"]}],
         )
     elif line:
         part["data"] = [{"id": "observations", "source_ref": sheet.source, "fields": {"x": sheet.x, "y": sheet.y}}]
@@ -133,7 +149,7 @@ def check_equivalence(record, sheet, model_ir):
         raise ValueError("确认模型不能附加其他子问或假设。")
     component, = sub.execution_components
     answer, = sub.final_answers
-    if isinstance(sheet, RouteSheet):
+    if isinstance(sheet, (RouteSheet, FormulaSheet)):
         return sheet.check_model(component, answer)
     if isinstance(sheet, IntegerSheet):
         if component.kind != "indexed_linear" or answer.value_ref != "solution":
@@ -193,6 +209,7 @@ class ConfirmedModel:
             IntegerSheet: "已按确认条件核对展开后的各行系数、边界、整数域和目标。",
             LineSheet: "已按确认条件核对原始列、所选范围和带截距直线的计算图。",
             RouteSheet: "已核对原表全部有向边、起终点、权重列及计算图。",
+            FormulaSheet: "已核对原表、全部公式、延迟、边界与取值点和计算图。",
         }[type(sheet)]
         checks = [
             {"requirement_id": name, "status": "passed", "model_paths": [BASE + path],

@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.guidance.formula_sheet import formula_scope
 from app.guidance.model_sheet import DraftModel, review_draft
 from app.guidance.recovery import canonical_digest
 from app.guidance.route_model import route_summary
@@ -50,6 +51,8 @@ class Plan(Proposal):
 def scope(draft):
     if not draft:
         return "只讨论方案，尚未指定可用的计算工具。"
+    if draft["kind"] == "formula":
+        return formula_scope(draft)
     if draft["kind"] == "route":
         return " / ".join(filter(None, (draft["filename"], draft["sheet"], route_summary(draft))))
     if draft["kind"] == "regression":
@@ -61,6 +64,15 @@ def scope(draft):
 
 
 def _local(draft, question):
+    if draft["kind"] == "formula":
+        return dict(
+            understanding="按所给公式逐行计算各分量及其总和，对照响应变量。指定点按分量自身时刻取值。",
+            assumptions=["分量相加，@ 后的延迟与 t 同单位。", "给定常数、函数、候选和系数界作为本次条件。"],
+            approaches=["原表响应均值作为误差对照。", "给定公式并联合估计未知系数。"],
+            method="固定参数直接代入。含未知系数时按全部原始行做最小二乘，在给定 k 候选内比较误差。",
+            steps=["按 t 减去各项延迟，构造总量的观测方程。", "核对参数是否可辨识，按声明的系数界求解。"],
+            checks=["从原表重建公式，复核全部候选、系数、取值、残差与误差。", "分量的物理解释与公式假设仍需人工复核。"],
+        )
     if draft["kind"] == "route":
         return dict(
             understanding=f"从 {draft['start'] or '待定起点'} 到 {draft['end'] or '待定终点'}，寻找累计{draft['weight'] or '权重'}最小的一条有向路径。",

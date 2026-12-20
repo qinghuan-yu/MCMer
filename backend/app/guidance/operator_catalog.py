@@ -10,6 +10,7 @@ from app.guidance.operator_runtimes import (
     diagnostics,
     dynamics,
     forecast,
+    formula,
     graph,
     milp,
     optimization,
@@ -108,6 +109,14 @@ def build_default_operator_registry() -> OperatorRegistry:
             {"fit": _port("artifact")},
             params.GroupedRegressionParameters,
             regression.zero_intercept_grouped,
+            output_contracts.mapping_output_validator("fit"),
+        ),
+        (
+            "regression.additive_formula",
+            {"x": _port("vector"), "y": _port("vector")},
+            {"fit": _port("artifact")},
+            params.FormulaParameters,
+            formula.additive_formula,
             output_contracts.mapping_output_validator("fit"),
         ),
         (
@@ -242,9 +251,9 @@ def build_default_operator_registry() -> OperatorRegistry:
     return registry
 
 
-# Old downloads retain their actual contract and operator versions. Only the release
-# identifier changed for this schema. A changed field or type will fail the full digest.
+# Reconstruct only recorded pre-formula catalogs, with no executors. The full digest remains mandatory.
 _RECORDED_VERSIONS = {
+    "dc2117cdbd5d9db0f7a1fc0360745820f24f9a1edf94d3e87b3c397a68adf8d1": {},
     "3156ec5315a6813510ae8072760aae9c85847d447cff3812e97d818dc74e21e3": {
         "regression.basis_least_squares": "2.1.0",
         "optimization.milp": "2.0.0",
@@ -260,6 +269,8 @@ def compilation_registry(contract_sha256: str) -> OperatorRegistry:
     versions = _RECORDED_VERSIONS.get(contract_sha256, {})
     snapshot = OperatorRegistry()
     for item in build_default_operator_registry().definitions():
+        if contract_sha256 in _RECORDED_VERSIONS and item.operator_id == "regression.additive_formula":
+            continue
         version = versions.get(item.operator_id, item.version)
         snapshot.register(item.model_copy(update={"version": version}))
     if snapshot.contract_sha256() != contract_sha256:

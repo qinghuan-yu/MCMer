@@ -12,6 +12,7 @@ from app.guidance.model_sheet import (
     DRAFT, DraftModel, IntegerDraft, IntegerSheet, LineSheet, _normalize, review_draft, table_options,
 )
 from app.guidance.recovery import canonical_digest, file_snapshots
+from app.guidance.formula_sheet import FormulaSheet
 from app.guidance.route_model import RouteSheet
 from app.guidance.review_plan import Plan
 from app.guidance.sheet_review import Resolution, Review, compare_plan, compare_sheet, validate_choices
@@ -175,8 +176,8 @@ def pending_confirmation(task: dict) -> Confirmation:
     return record
 
 
-def conditions(record: Confirmation, sheet: IntegerSheet | LineSheet | RouteSheet) -> str:
-    if isinstance(sheet, RouteSheet):
+def conditions(record: Confirmation, sheet: IntegerSheet | LineSheet | RouteSheet | FormulaSheet) -> str:
+    if isinstance(sheet, (RouteSheet, FormulaSheet)):
         return sheet.conditions
     draft = record.draft
     if isinstance(draft, IntegerDraft):
@@ -210,7 +211,7 @@ def prepare_confirmed_task(task: dict):
             "source_question_file": str(root / CONDITIONS), "pasted_question_sha256": ""}
 
 
-def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineSheet | RouteSheet]:
+def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineSheet | RouteSheet | FormulaSheet]:
     record = CONFIRMATION.validate_json((root / DECISION).read_bytes())
     raw = (root / CATALOG_COPY).read_bytes()
     original = InputCatalog.model_validate_json(raw)

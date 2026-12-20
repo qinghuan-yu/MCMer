@@ -7,6 +7,7 @@ from typing import Any
 
 from app.guidance.artifacts import registered_output_statement
 from app.guidance.provenance import ReportOrigin
+from app.guidance.guidance_rendering.formula import formula_fields
 from app.guidance.guidance_rendering.cuboid import cutting_explanation, cutting_rows
 from app.guidance.guidance_rendering.data import (
     _READER_DECISION_TOPIC_LABELS,
@@ -56,7 +57,9 @@ def registered_answer_rows(result_registry):
         if isinstance(value, dict) and value.get("kind") == "cuboid_cut_sequence":
             lines.extend(cutting_rows(result))
             continue
-        if isinstance(value, dict) and isinstance(value.get("shortest_path"), dict) and "edges" in value:
+        if isinstance(value, dict) and value.get("kind") == "additive_formula":
+            fields = dict(formula_fields(value))
+        elif isinstance(value, dict) and isinstance(value.get("shortest_path"), dict) and "edges" in value:
             path = value["shortest_path"]
             fields = {"路径节点编号": path["path"], "累计权重": path["distance"]}
         elif isinstance(value, dict) and "objective_value" in value and isinstance(value.get("decision_values"), dict):

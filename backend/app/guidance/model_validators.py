@@ -8,11 +8,13 @@ from collections.abc import (
 )
 from typing import Any
 
+from app.guidance.formula import OPERATOR as FORMULA
 from app.guidance.model_validation import (
     cuboid,
     dynamics,
     evaluation,
     forecast,
+    formula,
     graph,
     milp,
     optimization,
@@ -149,6 +151,20 @@ class ModelValidatorRegistry:
                     raise ValueError("路网确认版本不匹配。")
                 sheet.verify(value)
             assessment = self.assess(family="graph", candidate_roles=roles, evidence=[value])
+        elif node.operator_id == FORMULA:
+            if not {"baseline", "recommended"} <= roles:
+                raise ValueError("缺少原表均值对照及公式方案。")
+            formula.check_formula(root=root, model=model, nodes=nodes, node=node, value=value)
+            comparison = passed_check("original observation mean and formula errors recomputed")
+            comparison.record_comparison(value, "response_mean", "rmse",
+                                         value["baseline_metrics"]["rmse"], value["metrics"]["rmse"])
+            assessment = ModelValidationAssessment(status="passed", checks={
+                "formula_parameters": passed_check("original columns, formula, rank and parameter limits checked"),
+                "formula_candidates": passed_check("all declared candidates independently recalculated"),
+                "formula_components": passed_check("all components, lags and requested source values recomputed"),
+                "residual_recompute": passed_check("all original predictions, residuals, MAE and RMSE checked"),
+                "baseline_comparison": comparison,
+            })
         elif regression.is_descriptive_line(node):
             regression.check_line_fit(root=root, nodes=nodes, node=node, fit=value)
             regression.check_line_answers(root=root, model=model, nodes=nodes, node=node)
@@ -178,7 +194,7 @@ def solution_family(node) -> str | None:
         return "cuboid_cutting"
     if node.operator_id == "optimization.milp":
         return "mixed_integer_linear_optimization"
-    if regression.is_descriptive_line(node):
+    if node.operator_id == FORMULA or regression.is_descriptive_line(node):
         return "regression"
     return None
 
@@ -187,6 +203,8 @@ def validate_output_identity(node, value, *, projected=False):
     """Specialized answer rendering requires the complete, verified output of its own solver."""
     if not isinstance(value, dict):
         return
+    if value.get("kind") == "additive_formula" and (projected or node.operator_id != FORMULA):
+        raise ValueError("公式解必须直接来自经过核验的完整公式计算。")
     if isinstance(value.get("shortest_path"), dict) and "edges" in value:
         if projected or node.operator_id != "graph.shortest_path_max_flow":
             raise ValueError("a shortest path must come directly from the graph solver")

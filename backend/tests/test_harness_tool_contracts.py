@@ -203,7 +203,7 @@ def test_parameter_defaults_are_published_and_compiled_from_the_same_contract():
     normalized = plan.graph.nodes[0].parameters
     for name, field in definition.parameters_schema["properties"].items():
         assert normalized[name] == field["default"]
-    assert len(registry.definitions()) == 23
+    assert len(registry.definitions()) == 24
     for definition in registry.definitions():
         with pytest.raises(ValueError, match="undeclared_probe"):
             definition.parameter_model.model_validate({"undeclared_probe": True})

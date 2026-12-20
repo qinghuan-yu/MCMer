@@ -254,6 +254,10 @@ def _calculations(root, model, registry):
             route = sheet.verify(values[0])
             details = {"path": route["path"], "distance": route["total"], "unit": route["unit"],
                        "edge_rows": [leg["row"] for leg in route["legs"]]}
+        elif node.operator_id == "regression.additive_formula":
+            from app.guidance.model_validation.formula import check_formula
+
+            details = check_formula(root=root, model=model, nodes=plan.graph.nodes, node=node, value=values[0])
         elif is_descriptive_line(node):
             fit = values[0]
             reference = check_line_fit(root=root, nodes=plan.graph.nodes, node=node, fit=fit)

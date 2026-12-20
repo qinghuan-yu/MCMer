@@ -387,6 +387,12 @@ def _registered_subproblem_modeling_lines(
                     lines.append(header)
                     if params:
                         lines.append(params)
+                    if operator["operator_id"] == "regression.additive_formula" and operator["node_id"] in executed_nodes:
+                        lines.extend([
+                            "- 逐行将 t 减去对应延迟后代入分量公式，再加总与原表响应比较。固定式直接计算，未知系数按最小二乘估计。",
+                            "- 在已声明的系数界和候选内比较均方根误差。指定取值点使用分量自身时刻，不能把它与延迟后的总量混淆。",
+                            "- 从原表重新构造方程并独立复算。结论限于确认的公式和条件，不能据此证明各分量是真值。",
+                        ])
                     if operator["operator_id"] == "graph.shortest_path_max_flow" and operator["node_id"] in executed_nodes:
                         lines.extend([
                             "- 求解步骤为按原方向读取非负边权，使用 Dijkstra 算法更新最短距离，从终点沿前驱回溯路径。",
