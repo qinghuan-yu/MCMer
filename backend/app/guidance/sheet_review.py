@@ -194,23 +194,42 @@ def _plan_evidence(source: str, draft: dict, tables: list[dict]):
     return None
 
 
+def _uncovered_route_parts(question, local, covered):
+    """Only a complete single request with the extracted endpoints and unit is implied by this tool."""
+    start, end, unit = (re.escape(local[name]) for name in ("start", "end", "unit"))
+    is_time = local["unit"] in {"秒", "分钟", "小时"}
+    metric = "时间|耗时" if is_time else "距离|路程|里程"
+    objective = rf"(?:总?(?:{metric}))?最短" + ("|最快" if is_time else "")
+    request = re.compile(
+        rf"(?:请)?(?:求|找出|寻找)?(?:从|由){start}(?:到|至|→){end}"
+        rf"(?:的|请)?(?:求|找出|寻找)?(?:一条)?(?:{objective})的?(?:路径|路线|路)"
+    )
+    found_route = False
+    for sentence in _sentences(question):
+        if sentence in covered:
+            continue
+        for part in re.split(r"[，,]", sentence):
+            value = re.sub(r"\s+", "", part)
+            if not value or re.fullmatch(r"(?:在|给定)?有向(?:路网|图|网络)中?", value):
+                continue
+            if unit and re.fullmatch(rf"(?:{metric})?单位(?:为|是|用)?{unit}", value):
+                continue
+            if start and end and not found_route and request.fullmatch(value):
+                found_route = True
+                continue
+            yield part.strip()
+
+
 def compare_plan(question: str, tables: list[dict], digest: str, draft: dict | None = None, *, ai=False):
     """V3 links tool outputs and table counts. V2 decisions retain their original comparison rules."""
     local, notes, review = compare_sheet(question, tables, digest, draft, ai=ai)
-    # Only a single route request is executable. Separate requirements must have a decision,
-    # even if they use wording outside the local extractor's vocabulary.
     if local["kind"] == "route":
-        covered = {item.source for item in review.items if item.status == "pending"}
-        main = False
-        for sentence in _sentences(question):
-            if not main and re.search(r"最短|最快|shortest|fastest", sentence, re.I):
-                main = True
-                if not re.search(r"只走|不走|排除|预算|仅限|额外|绕行|限速|不得|禁行|封路|toll|exclude|except", sentence, re.I):
-                    continue
-            if sentence not in covered:
-                review.items.append(Check(id=len(review.items)+1, source=sentence, field="unknown",
+        covered = {item.source for item in review.items if item.field == "unknown"}
+        for part in _uncovered_route_parts(question, local, covered):
+            if part not in covered:
+                review.items.append(Check(id=len(review.items) + 1, source=part, field="unknown",
                                           expected="", current="", status="pending"))
-                covered.add(sentence)
+                covered.add(part)
     matched = set()
     for item in review.items:
         if item.field != "unknown" or item.status != "pending":

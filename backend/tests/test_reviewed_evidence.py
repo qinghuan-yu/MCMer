@@ -63,3 +63,33 @@ def test_export_contains_revised_scope_and_original_exclusions_separate_from_fac
     assert "假设" in report and "未核验" in report and "3 公里" in report
     assert str(Path(task_manager.get_task(tid)["work_dir"])) not in report
     assert not account
+
+
+@pytest.mark.parametrize("extra", [
+    "且须经 C", "若并列优先走 C", "中间不要去 B", "只考虑工作日的交通",
+    "并给出第二短路", "再求 D 到 A 的最快路线", "若可行顺便取道 C", "顺便计算费用",
+])
+def test_route_must_account_for_the_whole_request_inside_a_sentence(client, account, extra):
+    question = QUESTION.rstrip("。") + "，" + extra + "。"
+    tid = create(client, question, review_requests=4)
+    assert upload(client, tid, "roads.csv", EDGES.encode()).status_code == 200
+    state = sheet(client, tid)
+    unresolved = [item["source"] for item in state["review"]["items"] if item["status"] == "pending"]
+    assert unresolved == [extra]
+    assert consent(client, tid, state).status_code == 400
+    assert not sheet(client, tid)["confirmed"] and not account
+
+
+@pytest.mark.parametrize("text", [
+    QUESTION, "从 A 到 D 求最快路线，时间单位为分钟。",
+    "在有向路网中，从 A 到 D 找出总距离最短的路径，距离单位为公里。",
+    "从 A 到 D 求总时间最短的路径。时间单位为分钟。",
+])
+def test_single_explicit_route_request_still_needs_only_plan_confirmation(client, account, text):
+    tid = create(client, text, review_requests=4)
+    assert upload(client, tid, "roads.csv", EDGES.encode()).status_code == 200
+    state = sheet(client, tid)
+    assert state["plan"]["ready"]
+    assert not [item for item in state["review"]["items"] if item["status"] == "pending"]
+    assert consent(client, tid, state).status_code == 200
+    assert not account
