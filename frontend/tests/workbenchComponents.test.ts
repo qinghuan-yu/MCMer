@@ -192,6 +192,45 @@ function mount(fetch: typeof globalThis.fetch, file = 'SettingsPage.vue', browse
   return { text, click, action, app, nodes, upload }
 }
 
+test('settings prioritize plan and explanation with a deliberate save scoped to the coordinator', async () => {
+  let saved: Record<string, string> = {
+    DEFAULT_MODEL: 'mimo/previous', MODELER_MODEL: 'older/model', WRITER_MODEL: 'older/writer',
+  }
+  const updates: Record<string, string>[] = []
+  const page = mount(async (url, init) => {
+    if (init?.method === 'POST') {
+      assert.equal(url, '/api/config/keys')
+      const values = JSON.parse(String(init.body))
+      updates.push(values)
+      saved = { ...saved, ...values }
+      return Response.json({})
+    }
+    if (url === '/api/config/keys') return Response.json(saved)
+    assert.equal(url, '/api/config/models')
+    const stage = { model: saved.COORDINATOR_MODEL || saved.DEFAULT_MODEL, source: 'runtime',
+                    key: saved.COORDINATOR_MODEL ? 'COORDINATOR_MODEL' : 'DEFAULT_MODEL' }
+    return Response.json({
+      models: [{ id: 'deepseek/deepseek-flash', name: 'DeepSeek Flash', provider: 'DeepSeek' }],
+      effective_models: { breakdown: stage, modeling: stage, review: stage },
+    })
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(page.text(), /方案与解读.*mimo\/previous/)
+  assert.ok(page.nodes('input').find(n => n.props['aria-label'] === 'DeepSeek API Key' && n.props.type === 'password'))
+  assert.equal(page.nodes('details').filter(n => !n.props.open).length, 2)
+  assert.match(page.text(), /代理和其他服务商/)
+  assert.match(page.text(), /默认模型与旧项目设置/)
+  await page.click('选择 DeepSeek Flash')
+  assert.deepEqual(updates, [])
+  assert.match(page.text(), /待保存/)
+  await page.click('保存模型设置')
+  assert.deepEqual(updates, [{ COORDINATOR_MODEL: 'deepseek/deepseek-flash' }])
+  assert.match(page.text(), /方案与解读.*deepseek\/deepseek-flash/)
+  assert.equal(saved.DEFAULT_MODEL, 'mimo/previous')
+  assert.equal(saved.WRITER_MODEL, 'older/writer')
+  page.app.unmount()
+})
+
 test('the settings form clears saved models and refreshes the effective guidance configuration', async () => {
   let saved: Record<string, string> = { DEFAULT_MODEL: 'openai/gpt-4.1' }
   const updates: Record<string, string>[] = []

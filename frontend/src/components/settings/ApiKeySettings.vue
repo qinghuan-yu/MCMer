@@ -2,109 +2,104 @@
   <section class="api-card">
     <div class="card-head">
       <div>
-        <h2>服务商密钥配置</h2>
+        <h2>DeepSeek 密钥</h2>
         <p class="section-note">
-          密钥保存在后端，留空会保留已保存的密钥。清空地址后保存，可恢复环境配置。
+          密钥保存在本机后端。留空可保留原密钥。
         </p>
       </div>
     </div>
 
     <div v-if="saveMsg" class="save-toast" :class="saveType">{{ saveMsg }}</div>
 
-    <div class="provider-grid">
-      <article class="provider-section">
-        <h3>OpenAI</h3>
-        <div class="provider-fields">
-          <div class="field-group">
-            <label>API Key</label>
-            <div class="input-row">
-              <input
-                :type="showKeys.openai ? 'text' : 'password'"
-                v-model="form.openai_key"
-                :placeholder="savedState.openai ? '已保存（留空则不改动）' : 'sk-...'"
-              />
-              <button type="button" class="toggle-btn" @click="showKeys.openai = !showKeys.openai">
-                {{ showKeys.openai ? '隐藏' : '显示' }}
-              </button>
-            </div>
-            <div v-if="savedState.openai" class="saved-hint">已检测到已保存的 OpenAI Key</div>
-          </div>
-          <div class="field-group">
-            <label>Base URL</label>
-            <input v-model="form.openai_base_url" placeholder="https://api.openai.com/v1" />
-          </div>
-        </div>
-      </article>
-
-      <article class="provider-section">
-        <h3>Anthropic</h3>
-        <div class="provider-fields">
-          <div class="field-group">
-            <label>API Key</label>
-            <div class="input-row">
-              <input
-                :type="showKeys.anthropic ? 'text' : 'password'"
-                v-model="form.anthropic_key"
-                :placeholder="savedState.anthropic ? '已保存（留空则不改动）' : 'sk-ant-...'"
-              />
-              <button type="button" class="toggle-btn" @click="showKeys.anthropic = !showKeys.anthropic">
-                {{ showKeys.anthropic ? '隐藏' : '显示' }}
-              </button>
-            </div>
-            <div v-if="savedState.anthropic" class="saved-hint">已检测到已保存的 Anthropic Key</div>
-          </div>
-        </div>
-      </article>
-
-      <article class="provider-section">
-        <h3>DeepSeek</h3>
-        <div class="provider-fields">
-          <div class="field-group">
-            <label>API Key</label>
-            <div class="input-row">
-              <input
-                :type="showKeys.deepseek ? 'text' : 'password'"
-                v-model="form.deepseek_key"
-                :placeholder="savedState.deepseek ? '已保存（留空则不改动）' : 'sk-...'"
-              />
-              <button type="button" class="toggle-btn" @click="showKeys.deepseek = !showKeys.deepseek">
-                {{ showKeys.deepseek ? '隐藏' : '显示' }}
-              </button>
-            </div>
-            <div v-if="savedState.deepseek" class="saved-hint">已检测到已保存的 DeepSeek Key</div>
-          </div>
-          <div class="field-group">
-            <label>LLM 代理</label>
-            <input v-model="form.llm_proxy_url" placeholder="http://127.0.0.1:7890" />
-            <div class="saved-hint">可填写本机 HTTP/Mixed 代理端口。留空使用后端代理配置。</div>
-          </div>
-        </div>
-      </article>
-
-      <article class="provider-section provider-section--wide">
-        <h3>MiMo</h3>
-        <div class="provider-fields provider-fields--wide">
-          <div class="field-group">
-            <label>API Key</label>
-            <div class="input-row">
-              <input
-                :type="showKeys.mimo ? 'text' : 'password'"
-                v-model="form.mimo_key"
-                :placeholder="savedState.mimo ? '已保存（留空则不改动）' : 'sk-... 或 tp-...'"
-              />
-              <button type="button" class="toggle-btn" @click="showKeys.mimo = !showKeys.mimo">
-                {{ showKeys.mimo ? '隐藏' : '显示' }}
-              </button>
-            </div>
-            <div v-if="savedState.mimo" class="saved-hint">已检测到已保存的 MiMo Key</div>
-          </div>
-          <div class="field-group">
-            <label>Base URL</label>
-            <BaseSelect v-model="form.mimo_base_url" :options="mimoBaseUrlOptions" />
-          </div>
-        </div>
-      </article>
+    <div class="field-group">
+      <label for="plan-api-key">API Key</label>
+      <div class="input-row">
+        <input id="plan-api-key" aria-label="DeepSeek API Key" autocomplete="off"
+          :type="showKeys.deepseek ? 'text' : 'password'" v-model="form.deepseek_key"
+          :placeholder="savedState.deepseek ? '已保存（留空则不改动）' : 'sk-...'" />
+        <button type="button" class="toggle-btn" @click="showKeys.deepseek = !showKeys.deepseek">
+          {{ showKeys.deepseek ? '隐藏' : '显示' }}
+        </button>
+      </div>
+      <div v-if="savedState.deepseek" class="saved-hint">已检测到已保存的 DeepSeek Key</div>
     </div>
+    <details>
+      <summary>代理和其他服务商</summary>
+      <div class="provider-grid">
+        <div class="field-group">
+          <label for="llm-proxy">LLM 代理</label>
+          <input id="llm-proxy" v-model="form.llm_proxy_url" placeholder="http://127.0.0.1:7890" />
+          <div class="saved-hint">可填写本机 HTTP/Mixed 代理端口。清空地址后保存可恢复环境配置。</div>
+        </div>
+        <article class="provider-section">
+          <h3>OpenAI</h3>
+          <div class="provider-fields">
+            <div class="field-group">
+              <label>API Key</label>
+              <div class="input-row">
+                <input
+                  :type="showKeys.openai ? 'text' : 'password'"
+                  v-model="form.openai_key"
+                  :placeholder="savedState.openai ? '已保存（留空则不改动）' : 'sk-...'"
+                />
+                <button type="button" class="toggle-btn" @click="showKeys.openai = !showKeys.openai">
+                  {{ showKeys.openai ? '隐藏' : '显示' }}
+                </button>
+              </div>
+              <div v-if="savedState.openai" class="saved-hint">已检测到已保存的 OpenAI Key</div>
+            </div>
+            <div class="field-group">
+              <label>Base URL</label>
+              <input v-model="form.openai_base_url" placeholder="https://api.openai.com/v1" />
+            </div>
+          </div>
+        </article>
+
+        <article class="provider-section">
+          <h3>Anthropic</h3>
+          <div class="provider-fields">
+            <div class="field-group">
+              <label>API Key</label>
+              <div class="input-row">
+                <input
+                  :type="showKeys.anthropic ? 'text' : 'password'"
+                  v-model="form.anthropic_key"
+                  :placeholder="savedState.anthropic ? '已保存（留空则不改动）' : 'sk-ant-...'"
+                />
+                <button type="button" class="toggle-btn" @click="showKeys.anthropic = !showKeys.anthropic">
+                  {{ showKeys.anthropic ? '隐藏' : '显示' }}
+                </button>
+              </div>
+              <div v-if="savedState.anthropic" class="saved-hint">已检测到已保存的 Anthropic Key</div>
+            </div>
+          </div>
+        </article>
+
+        <article class="provider-section provider-section--wide">
+          <h3>MiMo</h3>
+          <div class="provider-fields provider-fields--wide">
+            <div class="field-group">
+              <label>API Key</label>
+              <div class="input-row">
+                <input
+                  :type="showKeys.mimo ? 'text' : 'password'"
+                  v-model="form.mimo_key"
+                  :placeholder="savedState.mimo ? '已保存（留空则不改动）' : 'sk-... 或 tp-...'"
+                />
+                <button type="button" class="toggle-btn" @click="showKeys.mimo = !showKeys.mimo">
+                  {{ showKeys.mimo ? '隐藏' : '显示' }}
+                </button>
+              </div>
+              <div v-if="savedState.mimo" class="saved-hint">已检测到已保存的 MiMo Key</div>
+            </div>
+            <div class="field-group">
+              <label>Base URL</label>
+              <BaseSelect v-model="form.mimo_base_url" :options="mimoBaseUrlOptions" />
+            </div>
+          </div>
+        </article>
+      </div>
+    </details>
 
     <div class="actions">
       <span v-if="saveMsg" class="footer-msg" :class="saveType">{{ saveMsg }}</span>
@@ -371,6 +366,15 @@ async function saveKeys() {
   color: var(--error);
 }
 
+summary {
+  font-size: 14px;
+  color: var(--blue);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+details[open] summary { margin-bottom: 12px; }
+
 .provider-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -524,7 +528,7 @@ async function saveKeys() {
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1280px) {
   .provider-section {
     grid-template-columns: 1fr;
     row-gap: 14px;

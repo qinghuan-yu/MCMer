@@ -139,7 +139,7 @@ x 和 y 分别为甲、乙两种产品的生产件数。
 
 新项目的方案、修订和解读都使用 **拆题模型**，本实验版仅支持官方 `deepseek/deepseek-flash`。请在新建项目前完成配置。
 
-1. 打开 **设置**，在 DeepSeek 一栏填写密钥并保存，在 **默认模型选择** 中将拆题模型设为 `deepseek/deepseek-flash`，保存模型设置。确认实际生效的服务商和模型。
+1. 在 **设置 → DeepSeek 密钥** 填入密钥，点 **保存 API Key**。在 **方案与解读** 中查看当前拆题模型。若有 **选择 DeepSeek Flash** 按钮，点选后再点 **保存模型设置**。快捷选择只更改 `COORDINATOR_MODEL`。需要切换默认模型或旧项目配置时再展开下方设置。
 2. 也可在启动前设置 `backend/.env.dev` 的 `DEEPSEEK_API_KEY` 和 `COORDINATOR_MODEL=deepseek/deepseek-flash`。模型优先级从高到低为网页专用模型、网页默认模型、环境专用模型、环境默认模型。网页配置保存在 `backend/.local/runtime_config.json`。请勿公开密钥或将配置提交到仓库。[环境配置示例](backend/.env.example) · [运行时配置示例](backend/runtime_config.example.json)
 3. 若设置与项目创建时的模型或地址不符，请核对当前配置。缺少密钥或模型不支持时，仍可使用本地草案和计算。
 

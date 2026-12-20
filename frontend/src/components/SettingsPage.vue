@@ -3,8 +3,8 @@
     <div class="settings-shell" data-layout-anchor="settings-shell">
       <header class="page-header">
         <div>
-          <p class="page-kicker">Settings</p>
-          <h1>设置中心</h1>
+          <h1>AI 设置</h1>
+          <p class="page-desc">仅在请 AI 拟方案、修改或解读时需要。本地计算无需设置。</p>
         </div>
         <button class="page-action" @click="$emit('new-task')">返回首页</button>
       </header>
@@ -14,40 +14,54 @@
 
         <section class="model-card">
           <div class="card-head model-head">
-            <div>
-              <h2>默认模型选择</h2>
-            </div>
+            <h2>方案与解读</h2>
+            <p class="model-hint">新项目只使用官方 DeepSeek Flash，发送前会列出内容和费用。</p>
           </div>
 
           <div v-if="saveMsg" role="status" class="save-toast" :class="saveType">{{ saveMsg }}</div>
 
-          <section aria-label="当前生效模型" class="effective-models" aria-live="polite">
-            <h3>当前生效模型</h3>
-            <dl v-if="ready">
-              <div v-for="stage in activeStages" :key="stage.label">
-                <dt>{{ stage.label }}</dt>
-                <dd>
-                  <strong>{{ stage.model || '未配置' }}</strong>
-                  <small v-if="stage.key">
-                    {{ stage.source === 'runtime' ? '网页设置' : '环境配置' }} · {{ stage.key }}
-                  </small>
-                  <small v-if="stage.configured_model && stage.configured_model !== stage.model">
-                    兼容端点已转换原模型 {{ stage.configured_model }}
-                  </small>
-                </dd>
-              </div>
-            </dl>
-            <p class="model-hint">在线建模会向对应服务商发送题面、相关数据和工具调用上下文。</p>
+          <section aria-label="方案与解读当前模型" class="selection" aria-live="polite">
+            <span>当前拆题模型</span>
+            <strong>{{ ready ? activeStages[0]?.model || '未配置' : '读取中…' }}</strong>
+            <small v-if="ready && form.COORDINATOR_MODEL !== saved.COORDINATOR_MODEL">
+              待保存　{{ form.COORDINATOR_MODEL || '恢复默认模型' }}
+            </small>
+            <button v-if="ready && activeStages[0]?.model !== flash && form.COORDINATOR_MODEL !== flash"
+              class="choose" type="button" :disabled="saving" @click="form.COORDINATOR_MODEL = flash">
+              选择 DeepSeek Flash
+            </button>
           </section>
 
-          <div class="model-stack">
-            <div class="field-group" v-for="field in modelFields" :key="field.key">
-              <label>{{ field.label }}</label>
-              <BaseSelect v-model="form[field.key]" :disabled="!ready || saving"
-                :options="[{ value: '', label: field.fallback }, ...modelOptions]" />
+          <details>
+            <summary>默认模型与旧项目设置</summary>
+            <section aria-label="当前生效模型" class="effective-models" aria-live="polite">
+              <h3>当前生效模型</h3>
+              <dl v-if="ready">
+                <div v-for="stage in activeStages" :key="stage.label">
+                  <dt>{{ stage.label }}</dt>
+                  <dd>
+                    <strong>{{ stage.model || '未配置' }}</strong>
+                    <small v-if="stage.key">
+                      {{ stage.source === 'runtime' ? '网页设置' : '环境配置' }} · {{ stage.key }}
+                    </small>
+                    <small v-if="stage.configured_model && stage.configured_model !== stage.model">
+                      兼容端点已转换原模型 {{ stage.configured_model }}
+                    </small>
+                  </dd>
+                </div>
+              </dl>
+              <p class="model-hint">旧项目的自动建模会向对应服务商发送题面、相关数据和工具调用上下文。</p>
+            </section>
+
+            <div class="model-stack">
+              <div class="field-group" v-for="field in modelFields" :key="field.key">
+                <label>{{ field.label }}</label>
+                <BaseSelect v-model="form[field.key]" :disabled="!ready || saving"
+                  :options="[{ value: '', label: field.fallback }, ...modelOptions]" />
+              </div>
+              <p class="model-hint">优先使用网页中的专用模型，其次是网页默认模型。清除这两项并保存后，恢复环境中的专用或默认模型。</p>
             </div>
-            <p class="model-hint">优先使用网页中的专用模型，其次是网页默认模型。清除这两项并保存后，恢复环境中的专用或默认模型。</p>
-          </div>
+          </details>
 
           <div class="model-actions">
             <button class="btn-primary" @click="saveModels" :disabled="!ready || saving || !changes.length">
@@ -68,6 +82,7 @@ import BaseSelect from './ui/BaseSelect.vue'
 
 defineEmits<{ 'new-task': [] }>()
 
+const flash = 'deepseek/deepseek-flash'
 const models = ref<Array<{ id: string; name: string; provider: string }>>([])
 const modelFields = [
   { key: 'DEFAULT_MODEL', label: '默认模型', fallback: '使用 .env 配置' },
@@ -249,14 +264,23 @@ async function saveModels() {
   gap: 24px;
 }
 
-.page-kicker,
-.section-kicker {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+summary, .choose {
   color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+summary { padding: 4px 0; }
+details[open] summary { margin-bottom: 12px; }
+.selection { display: grid; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.selection span, .selection small { color: var(--muted); }
+.choose {
+  justify-self: start;
+  background: white;
+  border: 1px solid var(--line, #ccd8ee);
+  border-radius: 9px;
+  padding: 9px 12px;
 }
 
 .page-header h1,
@@ -296,7 +320,7 @@ async function saveModels() {
 
 .page-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.95fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   align-items: start;
   min-width: 0;
@@ -427,10 +451,8 @@ async function saveModels() {
     flex-direction: column;
   }
 
-  .page-header h1,
-  .model-head h2 {
-    font-size: 30px;
-  }
+  .page-header h1 { font-size: 27px; }
+  .model-head h2 { font-size: 21px; }
 
   .model-note {
     max-width: none;
