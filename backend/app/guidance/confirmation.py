@@ -13,6 +13,7 @@ from app.guidance.model_sheet import (
 )
 from app.guidance.recovery import canonical_digest, file_snapshots
 from app.guidance.route_model import RouteSheet
+from app.guidance.review_plan import Plan
 from app.guidance.sheet_review import Resolution, Review, compare_sheet, validate_choices
 from app.services.source_ingest import (
     PASTED_QUESTION_PATH, _read_text_like_file, guidance_question_text, pending_inputs, validate_question_text,
@@ -75,8 +76,18 @@ class ReviewedConfirmation(Confirmation):
         validate_choices(current, self.resolutions, complete=True)
 
 
-# Already published v1 packages must retain their exact JSON, model IDs and report wording.
-CONFIRMATION = TypeAdapter(Annotated[Confirmation | ReviewedConfirmation, Field(discriminator="version")])
+class PlannedConfirmation(ReviewedConfirmation):
+    version: Literal["3"] = "3"
+    plan: Plan
+
+    def check_review(self, root: Path, digest: str):
+        super().check_review(root, digest)
+        self.plan.check_binding(digest, self.draft)
+
+
+# Keep already published packages byte-identical, including their model IDs.
+CONFIRMATION = TypeAdapter(Annotated[Confirmation | ReviewedConfirmation | PlannedConfirmation,
+                                    Field(discriminator="version")])
 
 
 def _originals(root: Path):
@@ -114,7 +125,8 @@ def source_digest(task: dict) -> str:
     return _review_digest(task, _snapshot(task))
 
 
-def confirm_sheet(task: dict, draft: dict, expected_source: str, resolutions: list[Resolution] | None = None) -> dict:
+def confirm_sheet(task: dict, draft: dict, expected_source: str, resolutions: list[Resolution] | None = None,
+                  *, plan: Plan | None = None) -> dict:
     snapshot = _snapshot(task)
     if _review_digest(task, snapshot) != expected_source:
         raise ValueError("原件已改变，请刷新草稿后重新确认。")
@@ -128,18 +140,26 @@ def confirm_sheet(task: dict, draft: dict, expected_source: str, resolutions: li
     review_draft(root, draft)
     validate_choices(review, resolutions or [], complete=True)
     suggested = proposal["draft"] if ai else local
-    record = ReviewedConfirmation(
+    fields = dict(
         **snapshot, proposal=DRAFT.validate_python(suggested), proposal_origin="ai" if ai else "local",
         draft=DRAFT.validate_python(draft), edited=draft != suggested,
         question=question, review=review, resolutions=resolutions or [],
     )
-    return record.model_dump(mode="json")
+    if plan is not None:
+        plan.check_binding(expected_source, fields["draft"])
+        return PlannedConfirmation(**fields, plan=plan).model_dump(mode="json")
+    return ReviewedConfirmation(**fields).model_dump(mode="json")
 
 
 def pending_confirmation(task: dict) -> Confirmation:
     if not task.get("model_confirmation"):
         raise ValueError("请先核对并确认模型。")
-    record = ReviewedConfirmation.model_validate(task["model_confirmation"])
+    record = CONFIRMATION.validate_python(task["model_confirmation"])
+    if not isinstance(record, ReviewedConfirmation):
+        raise ValueError("未核对原始条件。")
+    if task.get("model_plan") or isinstance(record, PlannedConfirmation):
+        if not isinstance(record, PlannedConfirmation) or record.plan.model_dump() != task.get("model_plan"):
+            raise ValueError("审核方案已失效。")
     snapshot = _snapshot(task)
     saved = task.get("model_draft")
     digest = _review_digest(task, snapshot)

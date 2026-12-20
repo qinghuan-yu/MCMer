@@ -95,7 +95,8 @@ def model_policy(task: dict, *, clients=None) -> dict:
     return {
         "models": list(dict.fromkeys(model for model, _ in targets)),
         "routes": [_fingerprint(target) for target in targets],
-        "max_calls": 1 if task.get("modeling_mode") == "guided" else settings.MODEL_MAX_CALLS,
+        "max_calls": min(task.get("review_requests", 1), settings.MODEL_MAX_CALLS)
+        if task.get("modeling_mode") == "guided" else settings.MODEL_MAX_CALLS,
         "max_tokens": settings.MODEL_MAX_TOKENS,
         "max_seconds": settings.MODEL_MAX_SECONDS,
         "max_cny": str(settings.MODEL_MAX_CNY),
@@ -190,7 +191,8 @@ class TaskBudget:
         self.manager = manager
         self.summary = task.get("model_budget") or {}
         self.calls = task.get("model_calls", [])
-        self.deadline = time.monotonic() + self.summary.get("max_seconds", settings.MODEL_MAX_SECONDS)
+        used = sum(row.get("seconds", 0) for row in self.calls) if task.get("review_requests") else 0
+        self.deadline = time.monotonic() + self.summary.get("max_seconds", settings.MODEL_MAX_SECONDS) - used
         self.stop: BudgetStop | None = None
         self._task_timer: asyncio.Timeout | None = None
 

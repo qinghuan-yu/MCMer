@@ -181,6 +181,7 @@ class TaskManager:
         workflow_mode: str = "",
         offline_example: str = "",
         modeling_mode: str = "automatic",
+        review_requests: int | None = None,
         expected_uploads: list[dict] | None = None,
         guidance_origin: dict | None = None,
     ) -> str:
@@ -217,6 +218,8 @@ class TaskManager:
             "source_markdown_file": "",
             "source_image_manifest": [],
         }
+        if review_requests is not None:
+            task_info["review_requests"] = review_requests
         if guidance_origin:
             task_info["guidance_origin"] = dict(guidance_origin)
         if offline_example:
@@ -259,9 +262,10 @@ class TaskManager:
                 staged.unlink(missing_ok=True)
 
     def claim_suggestion(self, task_id: str, task: dict) -> None:
-        """Make the single request visible to restart recovery before yielding to the provider."""
+        """Lock the reviewed version before yielding to the provider."""
         if (task.get("modeling_mode") != "guided" or task.get("status") != "pending" or task.get("auto_started")
-                or task.get("model_confirmation") or task.get("suggestion_status") or task.get("model_calls")):
+                or task.get("model_confirmation") or task.get("suggestion_status") == "running"
+                or len(task.get("model_calls", [])) >= task["model_budget"]["max_calls"]):
             raise ValueError("当前项目不能再申请建议。")
         changes = {"suggestion_status": "running", "sheet_version": task.get("sheet_version", 0) + 1}
         self._save_task_info(task_id, {**task, **changes})

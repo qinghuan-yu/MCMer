@@ -81,6 +81,7 @@ def _expected_uploads(items: list[UploadIntent], kind: str) -> list[dict]:
 
 
 class CreateTaskRequest(BaseModel):
+    review_requests: int | None = Field(default=None, strict=True, ge=1, le=4)
     modeling_mode: Literal["automatic", "guided"] = "automatic"
     offline_example: Literal["integer", "regression", "missing", "pails", "norris", "cutting", ""] = ""
     question: str = ""
@@ -149,6 +150,8 @@ async def create_task(req: CreateTaskRequest):
         raise HTTPException(status_code=400, detail="不支持的 workflow_mode")
 
     workflow_mode = normalize_workflow_mode(requested_workflow_mode)
+    if req.review_requests is not None and req.modeling_mode != "guided":
+        raise HTTPException(400, "方案请求次数仅用于确认建模。")
     if req.modeling_mode == "guided" and (task_type == "polish" or req.offline_example):
         raise HTTPException(400, "确认建模只适用于自行提交的题目。")
     if req.offline_example:
@@ -185,6 +188,7 @@ async def create_task(req: CreateTaskRequest):
         expected_uploads=_expected_uploads(req.expected_uploads, task_type),
         **({"offline_example": req.offline_example} if req.offline_example else {}),
         **({"modeling_mode": "guided"} if req.modeling_mode == "guided" else {}),
+        **({"review_requests": req.review_requests} if req.review_requests else {}),
     )
     task = task_manager.get_task(task_id)
 

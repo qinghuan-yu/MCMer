@@ -7,9 +7,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from app.core.llm.budget import BudgetStop
-from app.guidance import sheet_suggestion
+from app.guidance import review_ai, sheet_suggestion
 from app.guidance.confirmation import confirm_sheet, pending_confirmation, source_digest
 from app.guidance.model_sheet import DraftModel, table_options
+from app.guidance.review_plan import current_plan, make_plan, revise_route
 from app.guidance.sheet_review import Resolution, compare_sheet, validate_choices
 from app.services.source_ingest import guidance_question_text
 from app.services.task_service import task_manager
@@ -28,7 +29,7 @@ class Save(Revision):
     resolutions: list[Resolution] = Field(default_factory=list)
 
     def saved(self):
-        return self.model_dump(exclude={"version", "confirm"})
+        return self.model_dump(exclude={"version", "confirm", "plan_key"})
 
 
 class Consent(Revision):
@@ -43,7 +44,11 @@ class Consent(Revision):
 
 
 class Confirm(Consent, Save):
-    pass
+    plan_key: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
+class EditPlan(Revision):
+    feedback: str = Field(min_length=1, max_length=1500)
 
 
 def confirmed(task):
@@ -119,6 +124,7 @@ def _state(task, digest):
     return {
         "version": task.get("sheet_version", 0), "source_digest": digest,
         "question": question, "tables": tables, "review_notes": notes, "review": review,
+        "plan": current_plan(task, digest, draft or proposal, question),
         "resolutions": (decision or saved).get("resolutions", []), "draft": draft or proposal,
         "suggestion": proposal, "origin": "ai" if use_ai else "local",
         "locked": bool(decision), "confirmed": confirmed(task),
@@ -134,6 +140,81 @@ def _save(task, digest, **fields):
 @router.get("")
 async def get_sheet(task_id: str):
     return _state(*_current(task_id))
+
+
+class PlanRequest(Revision):
+    feedback: str = Field(default="", max_length=1500)
+
+
+class PlanConsent(Consent, PlanRequest):
+    request_key: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+def _disclosed_plan(task_id, req):
+    task, digest = _current(task_id, req)
+    state = _state(task, digest)
+    previous = state["plan"] if req.feedback.strip() or task.get("model_plan") else None
+    content = review_ai.proposal_input(state["question"], state["tables"], previous, req.feedback)
+    return task, digest, review_ai.preflight(task, review_ai.PLAN_PROMPT, content)
+
+
+@router.post("/plan/preview")
+async def preview_plan(task_id: str, req: PlanRequest):
+    return _disclosed_plan(task_id, req)[2]
+
+
+@router.post("/plan")
+async def request_plan(task_id: str, req: PlanConsent):
+    task, digest, preview = _disclosed_plan(task_id, req)
+    if not preview["available"] or preview["request_key"] != req.request_key:
+        raise HTTPException(409, preview["reason"] or "发送内容已变化，请重新预览。")
+    try:
+        task_manager.claim_suggestion(task_id, task)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    worker = asyncio.create_task(review_ai.request_review(
+        task, task_manager, review_ai.PLAN_PROMPT, preview["input"], review_ai.Proposal,
+    ))
+    task_manager.register_workflow_task(task_id, worker)
+    try:
+        suggested = await worker
+        if source_digest(task) != digest:
+            raise ValueError("原件已变更。")
+    except asyncio.CancelledError as exc:
+        task_manager.update_task_fields(task_id, suggestion_status="interrupted", status="cancelled")
+        raise HTTPException(409, "方案请求已取消，请查看用量记录。") from exc
+    except Exception as exc:
+        code, message = ("SUGGESTION_FAILED", "方案请求已中断，请核对原件和用量。")
+        if isinstance(exc, BudgetStop):
+            code, message = exc.code, str(exc)
+        task_manager.update_task_fields(task_id, suggestion_status="failed", status="failed",
+                                        error_code=code, error_message=message)
+        raise HTTPException(409, message) from exc
+    if suggested is None:
+        task_manager.update_task_fields(task_id, suggestion_status="invalid")
+        raise HTTPException(422, "AI 方案格式不合规，本次已记账，未覆盖原方案。")
+    draft = suggested.draft.model_dump() if suggested.draft else None
+    plan = make_plan(Path(task["work_dir"]), digest, draft, preview["input"]["question"],
+                     ai=suggested, feedback=req.feedback)
+    proposal = {"source_digest": digest, "draft": draft} if draft else None
+    saved = {**proposal, "resolutions": []} if proposal else None
+    return _save(task, digest, model_plan=plan.model_dump(), model_suggestion=proposal,
+                 model_draft=saved, suggestion_status="returned")
+
+
+@router.post("/plan/edit")
+async def edit_plan(task_id: str, req: EditPlan):
+    task, digest = _current(task_id, req)
+    state = _state(task, digest)
+    try:
+        draft = revise_route(state["draft"], req.feedback, state["tables"])
+        plan = make_plan(Path(task["work_dir"]), digest, draft, state["question"], feedback=req.feedback)
+        if not plan.ready:
+            raise ValueError(plan.reason)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _save(task, digest, model_draft={"source_digest": digest, "draft": draft, "resolutions": []},
+                 model_plan=plan.model_dump(), model_suggestion=None)
 
 
 def _preview(task, digest, draft):
@@ -157,7 +238,9 @@ async def save_sheet(task_id: str, req: Save):
             validate_choices(review, req.resolutions, complete=False)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    return _save(task, digest, model_draft=req.saved())
+    previous = (task.get("model_plan") or {}).get("draft")
+    return _save(task, digest, model_draft=req.saved(),
+                 model_plan=task.get("model_plan") if previous == req.draft.model_dump() else None)
 
 
 @router.post("/edit")
@@ -170,11 +253,21 @@ async def edit_sheet(task_id: str, req: Revision):
 async def confirm_model(task_id: str, req: Confirm):
     task, digest = _current(task_id, req)
     draft = req.draft.model_dump()
+    plan = None
+    if req.plan_key or task.get("model_plan") or task.get("review_requests"):
+        plan = _state(task, digest)["plan"]
+        if plan.key != req.plan_key:
+            raise HTTPException(409, "方案已改变，请刷新后重新确认。")
+        if not plan.ready:
+            raise HTTPException(400, plan.reason)
+        if plan.draft.model_dump() != draft:
+            raise HTTPException(409, "请先保存修改并查看更新后的方案。")
     try:
-        record = confirm_sheet(task, draft, digest, req.resolutions)
+        record = confirm_sheet(task, draft, digest, req.resolutions, plan=plan)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return _save(task, digest, model_confirmation=record, model_draft=req.saved())
+    return _save(task, digest, model_confirmation=record, model_draft=req.saved(),
+                 model_plan=plan.model_dump() if plan else None)
 
 
 @router.post("/suggest")
