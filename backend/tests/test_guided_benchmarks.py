@@ -138,6 +138,41 @@ def offline_client(client, account, monkeypatch):
     assert not account
 
 
+def check_result_review(api, tid, original_plan):
+    """Simulate the second decision only after independent checks of the downloaded archive."""
+    from test_result_review import decide, delivery
+
+    result = delivery(api, tid)
+    assert result["plan"] == original_plan and original_plan["origin"] == "local"
+    review = result["result_review"]
+    assert review["status"] == "pending"
+    assert review["facts"]["answer"] == result["answers"][0]
+    assert all(review["facts"].values())
+    assert api.get(url(tid) + "/review.md").status_code == 409
+    assert decide(api, tid, review, feedback="自动化测试模拟复核").status_code == 200
+    receipt = api.get(url(tid) + "/review.md")
+    assert receipt.status_code == 200 and "自动化测试模拟复核" in receipt.text
+    assert review["facts"]["answer"] in receipt.text
+
+
+@pytest.fixture(params=[False, True], ids=["v2", "v3"])
+def planned(request):
+    return request.param
+
+
+def approve(api, tid, state, planned):
+    if not planned:
+        return confirm(api, tid, state)
+    from test_review_plan import consent
+
+    assert not state["confirmed"]
+    if state["plan"]["ready"]:
+        assert state["plan"]["draft"] == state["draft"]
+    else:
+        assert state["plan"]["reason"]
+    return consent(api, tid, state)
+
+
 def download(client, tid, target):
     terminal = run_task(client, tid)["data"]
     assert terminal["status"] == "completed", terminal.get("error_message")
@@ -157,12 +192,12 @@ def download(client, tid, target):
 
 
 @pytest.mark.parametrize("name", PUBLIC)
-def test_complete_public_selection(offline_client, name, tmp_path):
+def test_complete_public_selection(offline_client, name, tmp_path, planned):
     api = offline_client
     refs = read_json("sources.json")
     ref = refs["references"][name]
     question = DATA / "inputs" / (name + ".txt")
-    tid = create(api, "", expect_files=True)
+    tid = create(api, "", expect_files=True, **({"review_requests": 4} if planned else {}))
     sent = api.post(url(tid) + "/upload", data={"purpose": "question_source"},
                     files={"file": (question.name, question.read_bytes())})
     assert sent.status_code == 200, sent.text
@@ -171,8 +206,12 @@ def test_complete_public_selection(offline_client, name, tmp_path):
         assert upload(api, tid, csv_file.name, csv_file.read_bytes()).status_code == 200
     state = sheet(api, tid)
     assert state["origin"] == "local" and state["draft"] == state["suggestion"]
-    result = confirm(api, tid, state)
+    result = approve(api, tid, state, planned)
     if name in OVER_LIMIT:
+        if planned:
+            assert not state["plan"]["ready"]
+            if ref["items"] > 30:
+                assert state["plan"]["draft"] is None
         record = read_json("receipts.json")["over_limit"][name]
         assert result.status_code == record["http_status"] == 400, result.text
         assert not record["published"] and record["stage"] == "confirmation"
@@ -198,21 +237,24 @@ def test_complete_public_selection(offline_client, name, tmp_path):
         check_line(name, proof, state["draft"], ref)
     else:
         check_knapsack(name, proof, state["draft"], ref)
+    if planned:
+        check_result_review(api, tid, state["plan"])
 
 
 @pytest.mark.parametrize("case", CONTROLS)
-def test_frozen_control_through_http_ws_and_download(offline_client, tmp_path, case):
+def test_frozen_control_through_http_ws_and_download(offline_client, tmp_path, case, planned):
     index = CONTROLS.index(case)
     expected = read_json("controls.json")[index]
     previous = read_json("controls-receipt.json")["cases"][index]
     assert expected["case"] == case == previous["case"]
     api = offline_client
-    tid = create(api, expected["text"])
+    tid = create(api, expected["text"], **({"review_requests": 4} if planned else {}))
     if "csv" in expected:
         assert upload(api, tid, "sample.csv", expected["csv"].encode()).status_code == 200
     state = sheet(api, tid)
     assert state["origin"] == "local" and state["draft"] == state["suggestion"]
-    assert confirm(api, tid, state).status_code == 200
+    approved = approve(api, tid, state, planned)
+    assert approved.status_code == 200, approved.text
     receipt = download(api, tid, tmp_path / "actual.zip")
     proof, = receipt["calculations"]
     assert previous["passed"] and previous["status"] == receipt["task_status"] == "completed"
@@ -227,6 +269,35 @@ def test_frozen_control_through_http_ws_and_download(offline_client, tmp_path, c
         assert [proof["decisions"][v] for v in expected["variables"]] in expected["choices"]
         assert proof["feasible_count"] == expected["feasible"]
         assert proof["optimal_count"] == len(expected["choices"])
+    if planned:
+        check_result_review(api, tid, state["plan"])
+
+
+@pytest.mark.parametrize("name", ["cp_sat", "cars"])
+def test_v3_public_samples_with_original_files(offline_client, tmp_path, name):
+    from scripts.check_public_case import verify_public_archive
+    from test_model_sheet import SAMPLES
+
+    api = offline_client
+    source = SAMPLES / name
+    tid = create(api, "", expect_files=True, review_requests=4)
+    incoming = api.post(url(tid) + "/upload", data={"purpose": "question_source"},
+                        files={"file": ("question.txt", (source / "question.txt").read_bytes())})
+    assert incoming.status_code == 200
+    if name == "cars":
+        assert upload(api, tid, "cars.csv", (source / "cars.csv").read_bytes()).status_code == 200
+    state = sheet(api, tid)
+    approved = approve(api, tid, state, True)
+    assert approved.status_code == 200, approved.text
+    target = tmp_path / (name + ".zip")
+    digest = download(api, tid, target)["archive_sha256"]
+    receipt = verify_public_archive(name, target, expected_sha256=digest)
+    assert receipt["passed"] and receipt["external_digest_checked"], receipt
+    if name == "cars":
+        assert receipt["independent"]["sse"] == "194429048/17125"
+    else:
+        assert receipt["independent"]["optimal_points"] == [[7, 3, 5]]
+    check_result_review(api, tid, state["plan"])
 
 
 @pytest.mark.parametrize("name", DOWNLOADS)

@@ -26,6 +26,9 @@ backend/tests/fixtures/guided_benchmarks/**/*.txt text eol=lf
 backend/tests/fixtures/guided_benchmarks/**/*.csv text eol=lf
 backend/tests/fixtures/guided_benchmarks/**/*.json text eol=lf
 backend/tests/fixtures/guided_benchmarks/**/*.zip binary
+backend/tests/fixtures/reviewed_route/*.csv text eol=lf
+backend/tests/fixtures/reviewed_route/*.json text eol=lf
+backend/tests/fixtures/reviewed_route/*.zip binary
 # Vue includes component source bytes in scope IDs. Keep clean checkout builds reproducible.
 frontend/src/**/*.vue text eol=lf
 frontend/index.html text eol=lf

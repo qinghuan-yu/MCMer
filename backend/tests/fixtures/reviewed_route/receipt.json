@@ -1,0 +1,82 @@
+{
+  "task_id": "20261220-204809-e0c4301f",
+  "example": "A 到 D 有向路网，自制数据。原题为最短时间，按示例反馈修订为最短距离。",
+  "blind_trial": false,
+  "plan_approval": "simulated",
+  "human_review_at_capture": "pending",
+  "archive_sha256": "7f4a35562ddad2446504b9c2bc6d3627588f5c890fc06ed53932cccd1976f177",
+  "calls": [
+    {
+      "number": 1,
+      "model": "deepseek/deepseek-flash",
+      "status": "returned",
+      "prompt_tokens": 528,
+      "completion_tokens": 1391,
+      "total_tokens": 1919,
+      "seconds": 6.656,
+      "revision": "782157d",
+      "purpose": "plan",
+      "response_accepted": true
+    },
+    {
+      "number": 2,
+      "model": "deepseek/deepseek-flash",
+      "status": "returned",
+      "prompt_tokens": 1416,
+      "completion_tokens": 969,
+      "total_tokens": 2385,
+      "seconds": 4,
+      "revision": "782157d",
+      "purpose": "revise_plan",
+      "response_accepted": true
+    },
+    {
+      "number": 3,
+      "model": "deepseek/deepseek-flash",
+      "status": "returned",
+      "prompt_tokens": 370,
+      "completion_tokens": 2499,
+      "total_tokens": 2869,
+      "seconds": 8.61,
+      "revision": "782157d",
+      "purpose": "explain",
+      "response_accepted": false,
+      "rejection": "HTTP 422，解读未通过格式校验。未保留原文，具体字段未知。"
+    },
+    {
+      "number": 4,
+      "model": "deepseek/deepseek-flash",
+      "status": "returned",
+      "prompt_tokens": 498,
+      "completion_tokens": 579,
+      "total_tokens": 1077,
+      "seconds": 3.625,
+      "revision": "686f2e7",
+      "purpose": "explain",
+      "response_accepted": true
+    }
+  ],
+  "explanation_unverified": {
+    "order": [
+      "answer",
+      "limits",
+      "verification",
+      "method",
+      "calculation"
+    ],
+    "insight": "改用距离列会改变边权含义，需确认是否仍贴合实际目标。",
+    "question": "如果路况变化，当前权重是否仍能代表实际目标？"
+  },
+  "known_tokens": 8250,
+  "unknown_usage_calls": 0,
+  "conservative_cny": "0.066",
+  "rate_cny_per_million": "8",
+  "cost_note": "仅按所有 tokens 均使用每百万 8 元的估计上界记录，实际账单以平台为准。",
+  "limits": {
+    "calls": 4,
+    "tokens": 250000,
+    "seconds": 720,
+    "cny": "2"
+  },
+  "closed": true
+}
