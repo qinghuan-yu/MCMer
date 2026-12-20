@@ -55,7 +55,7 @@ const props = defineProps<{
 const emit = defineEmits<{ update: [values: Resolution[]] }>()
 const labels: Record<string, string> = {
   variables: '非负整数', objective: '目标', constraint: '约束', x: '自变量', y: '响应变量',
-  route: '有向路径', table: '数据表', fit: '拟合方法',
+  route: '有向路径', table: '数据表', fit: '拟合方法', output: '要求输出',
 }
 const pending = computed(() => props.review.items.filter(item => item.status === 'pending'))
 const mapped = computed(() => props.review.items.filter(item => item.status !== 'pending'))

@@ -74,7 +74,36 @@ def _rows(path, page):
 def _metric(value):
     if not re.fullmatch(r"\d{1,10}(?:\.\d{1,6})?", str(value)):
         raise ValueError("权重和容量必须是非负数，最多十位整数、六位小数，不能有空行、公式或缺值。")
-    return float(value)
+    parsed = float(value)
+    if Decimal(str(parsed)) != Decimal(str(value)):
+        raise ValueError("原始数值超出本地算子的精度，请先统一量级或减少小数位。")
+    return parsed
+
+
+_UNITS = {
+    "秒": ("秒", "s", "sec", "second", "seconds"),
+    "分钟": ("分钟", "分", "min", "minute", "minutes"),
+    "小时": ("小时", "时", "h", "hour", "hours"),
+    "米": ("米", "m", "meter", "meters", "metre", "metres"),
+    "公里": ("公里", "千米", "km", "kilometer", "kilometers", "kilometre", "kilometres"),
+}
+
+
+def _unit(text):
+    return next((name for name, aliases in _UNITS.items() if text.casefold() in aliases), "")
+
+
+def _check_units(weight, unit):
+    """The operator sums original values. Selecting a different display unit cannot convert them."""
+    suffix = re.search(r"[（(]\s*([^()（）]+?)\s*[）)]$", weight)
+    declared = _unit(suffix[1]) if suffix else _unit(weight)
+    selected = _unit(unit)
+    name = weight[:suffix.start()].strip() if suffix else weight
+    is_time = re.fullmatch(r"时间|耗时|通行时间|time|minutes?", name, re.I)
+    is_length = re.fullmatch(r"距离|路程|里程|长度|distance|length", name, re.I)
+    if (declared and declared != selected or is_time and selected in {"米", "公里"}
+            or is_length and selected in {"秒", "分钟", "小时"}):
+        raise ValueError("权重单位与原始列不符。本次只累加原值，不换算单位。")
 
 
 @dataclass(frozen=True)
@@ -170,6 +199,7 @@ def review_route(root: Path, draft: RouteDraft, table: dict) -> RouteSheet:
     if not re.fullmatch(r"[\w./%·元]+", draft.unit) or any(re.search(r'[\r\n"“”|\x60]', v)
             for v in (draft.filename, draft.sheet, *columns)):
         raise ValueError("请明确权重单位，并核对文件名和列名。")
+    _check_units(draft.weight, draft.unit)
     if not 2 <= table["count"] <= 200:
         raise ValueError("实验版路网支持 2 至 200 条有向边。")
     labels, edges, metrics = [], [], []

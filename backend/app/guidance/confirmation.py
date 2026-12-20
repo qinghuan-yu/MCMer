@@ -14,7 +14,7 @@ from app.guidance.model_sheet import (
 from app.guidance.recovery import canonical_digest, file_snapshots
 from app.guidance.route_model import RouteSheet
 from app.guidance.review_plan import Plan
-from app.guidance.sheet_review import Resolution, Review, compare_sheet, validate_choices
+from app.guidance.sheet_review import Resolution, Review, compare_plan, compare_sheet, validate_choices
 from app.services.source_ingest import (
     PASTED_QUESTION_PATH, _read_text_like_file, guidance_question_text, pending_inputs, validate_question_text,
 )
@@ -50,6 +50,7 @@ class Confirmation(BaseModel):
 
 class ReviewedConfirmation(Confirmation):
     version: Literal["2"] = "2"
+    compare = staticmethod(compare_sheet)
     question: str
     review: Review
     resolutions: list[Resolution]
@@ -69,8 +70,8 @@ class ReviewedConfirmation(Confirmation):
         return super().note + "".join(notes)
 
     def check_review(self, root: Path, digest: str):
-        local, _, current = compare_sheet(self.question, table_options(root), digest, self.draft.model_dump(),
-                                          ai=self.proposal_origin == "ai")
+        local, _, current = self.compare(self.question, table_options(root), digest, self.draft.model_dump(),
+                                         ai=self.proposal_origin == "ai")
         if self.review != current or (self.proposal_origin == "local" and self.proposal.model_dump() != local):
             raise ValueError("确认模型的原文核对记录不一致，请重新核对。")
         validate_choices(current, self.resolutions, complete=True)
@@ -78,6 +79,7 @@ class ReviewedConfirmation(Confirmation):
 
 class PlannedConfirmation(ReviewedConfirmation):
     version: Literal["3"] = "3"
+    compare = staticmethod(compare_plan)
     plan: Plan
 
     def check_review(self, root: Path, digest: str):
@@ -134,7 +136,8 @@ def confirm_sheet(task: dict, draft: dict, expected_source: str, resolutions: li
     proposal = task.get("model_suggestion") or {}
     ai = proposal.get("source_digest") == expected_source
     question = guidance_question_text(task)
-    local, _, review = compare_sheet(question, table_options(root), expected_source, draft, ai=ai)
+    record_type = PlannedConfirmation if plan is not None else ReviewedConfirmation
+    local, _, review = record_type.compare(question, table_options(root), expected_source, draft, ai=ai)
     if review.hint and not (draft.get("objective") or draft.get("filename")):
         raise ValueError(review.hint)
     review_draft(root, draft)

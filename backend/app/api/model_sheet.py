@@ -11,7 +11,7 @@ from app.guidance import review_ai, sheet_suggestion
 from app.guidance.confirmation import confirm_sheet, pending_confirmation, source_digest
 from app.guidance.model_sheet import DraftModel, table_options
 from app.guidance.review_plan import current_plan, make_plan, revise_route
-from app.guidance.sheet_review import Resolution, compare_sheet, validate_choices
+from app.guidance.sheet_review import Resolution, compare_plan, compare_sheet, validate_choices
 from app.services.source_ingest import guidance_question_text
 from app.services.task_service import task_manager
 
@@ -109,6 +109,10 @@ def save_review_table(task_id: str, revision: str, target: Path, purpose: str, c
     return {"expected_uploads": expected, "sheet_version": token.version + 1}
 
 
+def _comparison(task):
+    return compare_plan if task.get("review_requests") or task.get("model_plan") else compare_sheet
+
+
 def _state(task, digest):
     tables = table_options(Path(task["work_dir"]))
     ai = task.get("model_suggestion") or {}
@@ -119,7 +123,7 @@ def _state(task, digest):
     decision = task.get("model_confirmation")
     draft = (decision or saved).get("draft") or task.get("previous_draft") or (ai["draft"] if use_ai else None)
     question = guidance_question_text(task)
-    local, notes, review = compare_sheet(question, tables, digest, draft, ai=use_ai)
+    local, notes, review = _comparison(task)(question, tables, digest, draft, ai=use_ai)
     proposal = ai["draft"] if use_ai else local
     return {
         "version": task.get("sheet_version", 0), "source_digest": digest,
@@ -220,8 +224,8 @@ async def edit_plan(task_id: str, req: EditPlan):
 
 def _preview(task, digest, draft):
     ai = (task.get("model_suggestion") or {}).get("source_digest") == digest
-    return compare_sheet(guidance_question_text(task), table_options(Path(task["work_dir"])),
-                         digest, draft.model_dump(), ai=ai)[2]
+    return _comparison(task)(guidance_question_text(task), table_options(Path(task["work_dir"])),
+                             digest, draft.model_dump(), ai=ai)[2]
 
 
 @router.post("/review")

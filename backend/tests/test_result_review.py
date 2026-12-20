@@ -235,3 +235,52 @@ def test_unsafe_duplicate_field_cannot_be_hidden_by_a_valid_last_value(client, a
     assert reply.status_code == 422 and "JSON" in reply.text
     assert delivery(client, tid)["result_review"] == current
     assert len(account) == 1
+
+
+@pytest.mark.parametrize("kind", ["integer", "regression"])
+def test_full_example_text_maps_output_request_and_calculates_without_discarding_clauses(kind, client, account):
+    from app.guidance.offline_examples import WORKBOOK
+    from test_guided_api import upload
+
+    text = ("变量 x 和 y 均为非负整数。最大化 x + 10y。\n须同时满足 x + 7y ≤ 17.5 和 x ≤ 3.5。\n求一组最优解和对应目标值。"
+            if kind == "integer" else
+            "附件 observations.xlsx 的工作表 observations 含有 11 对观测。x1 是自变量，y1 是响应变量。\n"
+            "请用全部观测做带截距的一元线性回归，报告截距和斜率。")
+    tid = create(client, text, review_requests=4)
+    if kind == "regression":
+        assert upload(client, tid, "observations.xlsx", WORKBOOK.read_bytes()).status_code == 200
+    state = sheet(client, tid)
+    assert state["plan"]["ready"] and state["draft"]["kind"] == kind
+    assert all(item["status"] == "matched" for item in state["review"]["items"]), state["review"]
+    assert any(item["field"] == "output" for item in state["review"]["items"])
+    decision = consent(client, tid, state)
+    assert decision.status_code == 200, decision.text
+    assert run_task(client, tid)["data"]["status"] == "completed"
+    current = delivery(client, tid)["result_review"]
+    facts = current["facts"]
+    if kind == "integer":
+        assert "23" in facts["answer"] and "17.5" in facts["calculation"]
+    else:
+        assert "3.0000909091" in facts["answer"] and "0.5000909091" in facts["answer"]
+        assert "11" in facts["method"] and "均方根误差" in facts["calculation"]
+    assert decide(client, tid, current).status_code == 200
+    assert client.get(url(tid) + "/review.md").status_code == 200
+    assert not account
+
+
+@pytest.mark.parametrize("request_text", [
+    "附件 observations.xlsx 的工作表 observations 含有 12 对观测",
+    "报告截距和斜率以及预测区间",
+    "请用全部观测做带截距的一元线性回归但排除缺失值",
+    "仅用前 5 对观测",
+])
+def test_output_clauses_never_suppress_wrong_rows_or_other_requests(request_text, client, account):
+    from app.guidance.offline_examples import WORKBOOK
+    from test_guided_api import upload
+
+    tid = create(client, "x1 是自变量，y1 是响应变量。回归。" + request_text, review_requests=4)
+    assert upload(client, tid, "observations.xlsx", WORKBOOK.read_bytes()).status_code == 200
+    state = sheet(client, tid)
+    assert any(item["status"] == "pending" and request_text in item["source"] for item in state["review"]["items"])
+    assert consent(client, tid, state).status_code == 400
+    assert not account

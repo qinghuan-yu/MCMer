@@ -46,10 +46,10 @@
       <div class="actions">
         <ReviewRequest label="请 AI 解读" :task-id="taskId" operation-path="/result-review/explain"
           :request="{ key: review.key, feedback }" :disabled="busy || loading"
-          @sending="explaining = $event" @received="explained" @failed="failed"
+          @inspecting="inspecting = $event" @sending="explaining = $event" @received="explained" @failed="failed"
           @budget="(id, next) => emit('budget', id, next)" />
-        <button type="button" :disabled="busy || loading || !feedback.trim()" @click="decide('return')">退回改方案</button>
-        <button type="button" class="accept" :disabled="busy || loading" @click="decide('accept')">采纳结果</button>
+        <button type="button" :disabled="decisionDisabled || !feedback.trim()" @click="decide('return')">退回改方案</button>
+        <button type="button" class="accept" :disabled="decisionDisabled" @click="decide('accept')">采纳结果</button>
       </div>
     </section>
     <section v-else class="decision">
@@ -93,7 +93,9 @@ const labels = { pending: '待复核', accepted: '已采纳', returned: '已退�
 const url = '/api/tasks/' + encodeURIComponent(props.taskId)
 const saving = ref(false)
 const explaining = ref(false)
+const inspecting = ref(false)
 const busy = computed(() => saving.value || explaining.value)
+const decisionDisabled = computed(() => busy.value || props.loading || inspecting.value)
 const feedback = ref('')
 const error = ref('')
 let active = true
@@ -109,8 +111,8 @@ function failed(message: string, status: number) {
   if (status !== 422) emit('reload')
 }
 async function decide(action: 'accept' | 'return') {
-  if (busy.value || props.loading || props.review.status !== 'pending' ||
-    (action === 'return' && (!feedback.value.trim()))) return
+  if (decisionDisabled.value || props.review.status !== 'pending' ||
+    (action === 'return' && !feedback.value.trim())) return
   saving.value = true
   error.value = ''
   try {

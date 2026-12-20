@@ -13,7 +13,7 @@
       <section v-if="state.plan" class="plan">
         <div class="group-head">
           <h2>题意理解</h2>
-          <span>{{ state.plan.origin === 'ai' ? 'AI 提议 · 请核对' : '本地草案 · 未调用 AI' }}</span>
+          <span>{{ state.plan.origin === 'ai' ? 'AI 提议 · 请核对' : budget?.calls_total ? '本地整理' : '本地草案 · 未调用 AI' }}</span>
         </div>
         <p>{{ state.plan.understanding }}</p>
         <h2>建议方法</h2>
@@ -38,7 +38,7 @@
           <ol><li v-for="(item, index) in [...state.plan.steps, ...state.plan.checks]" :key="index">{{ item }}</li></ol>
         </details>
         <p v-if="state.plan.feedback" class="note">已提交的修改意见　{{ state.plan.feedback }}</p>
-        <p v-if="state.return_feedback" class="note">上版退回意见　{{ state.return_feedback }}</p>
+        <p v-if="state.return_feedback && state.return_feedback !== state.plan.feedback" class="note">上版退回意见　{{ state.return_feedback }}</p>
         <div v-if="!state.locked" class="refine">
           <textarea aria-label="方案修改意见" v-model="feedback" maxlength="1500" :disabled="disabled" rows="2"
             :placeholder="draft.kind === 'route' ? '有修改意见？例如「改按距离，单位为公里」或「从 A 到 C」' : '补充对题目的理解、假设或想比较的方法…'" />
@@ -51,12 +51,13 @@
               @click="applyFeedback">本地修改</button>
             <ReviewRequest label="请 AI 拟方案" :task-id="taskId" operation-path="/model-sheet/plan"
               :disabled="disabled || dirty" :request="{ feedback, source_digest: state.source_digest, version: state.version }"
-              @sending="operation = $event ? 'plan' : ''" @received="receivePlan" @failed="requestFailed"
+              @inspecting="inspecting = $event" @sending="operation = $event ? 'plan' : ''"
+              @received="receivePlan" @failed="requestFailed"
               @budget="(id, next) => emit('budget', id, next)" />
           </div>
         </div>
       </section>
-      <details class="editor" aria-label="计算条件" :open="!state.plan || !!state.plan.draft && (!!missing || !!requiredInput || !state.plan.ready) || edited">
+      <details class="editor" aria-label="计算条件" :open="showEditor">
         <summary v-if="state.plan">{{ state.plan.draft ? '查看或修改计算条件' : '手动选择已支持的计算方法' }}
           <small v-if="missing">还需核对 {{ missing }} 条原文</small>
         </summary>
@@ -254,6 +255,7 @@ const error = ref('')
 const stale = ref(false)
 const operation = ref('')
 const feedback = ref('')
+const inspecting = ref(false)
 const routeColumns = { tail: '起点列', head: '终点列', weight: '权重列', capacity: '容量列' } as const
 const busy = computed(() => !!operation.value || state.value?.ai.status === 'running')
 const disabled = computed(() => busy.value || !!state.value?.locked || stale.value)
@@ -300,7 +302,13 @@ const requiredInput = computed(() => {
   if (item.constraints.some(row => !row.trim())) return '请填写或删除空白约束。'
   return ''
 })
-const canStart = computed(() => state.value?.locked ? state.value.confirmed :
+// Opening the editor must not depend on text entry. Otherwise the first keystroke can hide the focused input.
+const showEditor = computed(() => {
+  const plan = state.value?.plan
+  return !plan || edited.value || !!plan.draft && (!plan.ready || !!requiredInput.value ||
+    !!comparison.value?.items.some(item => item.status === 'pending'))
+})
+const canStart = computed(() => state.value?.locked ? state.value.confirmed : !inspecting.value &&
   (!state.value?.plan || (state.value.plan.ready && !edited.value && !feedback.value.trim())) &&
   !!draft.value && !requiredInput.value && !checking.value && !previewError.value && !missing.value && !stale.value)
 

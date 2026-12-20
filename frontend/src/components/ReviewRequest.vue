@@ -47,6 +47,7 @@ const props = defineProps<{
   disabled: boolean
 }>()
 const emit = defineEmits<{
+  inspecting: [active: boolean]
   sending: [active: boolean]
   received: [data: unknown]
   failed: [message: string, status: number]
@@ -67,6 +68,7 @@ function close() {
   error.value = ''
 }
 watch([snapshot, url, () => props.disabled], close)
+watch(() => !!preview.value || operation.value === 'preview', value => emit('inspecting', value))
 onBeforeUnmount(() => { active = false; close() })
 
 async function post(suffix: string, body: string) {

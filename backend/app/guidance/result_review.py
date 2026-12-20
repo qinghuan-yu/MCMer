@@ -114,8 +114,29 @@ def review_markdown(task_id, delivery):
     plan = delivery["plan"]
     lines = ["# 建模计算与复核记录", f"项目 {task_id}  ·  已采纳  ·  {review['recorded_at']}",
              "## 确认的计算范围", _literal(plan["scope"])]
+    confirmation = delivery["confirmation"]
+    choices = {item["id"]: item for item in confirmation["resolutions"]}
+    decisions = []
+    for item in confirmation["review"]["items"]:
+        choice = choices.get(item["id"])
+        if choice:
+            note = ("本次未纳入，理由为 " + choice["reason"] if choice["action"] == "exclude"
+                    else "人工关联至 " + choice["target"])
+        elif item["status"] == "adjusted":
+            note = "原条件已调整，本次按 " + item["current"]
+        else:
+            continue
+        decisions.append(_literal(item["source"] + "\n" + note))
+    if decisions:
+        lines.extend(["## 原文与本版的差异", *decisions])
     for key in review["order"]:
         lines.extend(["## " + HEADINGS[key], _literal(review["facts"][key])])
+    origin = "AI 方案" if plan["origin"] == "ai" else "本地草案"
+    lines.extend([f"## {origin}的题意理解与假设（未核验）", _literal(plan["understanding"]),
+                  _literal(plan["method"])])
+    lines.extend(_literal(item) for item in plan["assumptions"])
+    if plan.get("feedback"):
+        lines.extend(["## 方案修改意见", _literal(plan["feedback"])])
     if review["origin"] == "ai":
         lines.extend(["## AI 解读与复核提示（未核验）", _literal(review["insight"] + "\n" + review["question"])])
     if review["feedback"]:

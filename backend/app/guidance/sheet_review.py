@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.guidance.model_sheet import SourceClause, _normalize, suggest_draft
+from app.guidance.model_sheet import SourceClause, _normalize, _sentences, suggest_draft
 from app.guidance.model_validation.source_linear import _BOUND, _NAME
 from app.guidance.recovery import canonical_digest
 from app.guidance.route_model import route_summary
@@ -171,3 +171,55 @@ def compare_sheet(question: str, tables: list[dict], digest: str, draft: dict | 
     key = canonical_digest({"source_digest": digest, "draft": draft})
     return local, list(dict.fromkeys(notes)), Review(key=key, items=items, targets=targets,
                                                     hint=_support_hint(question, draft, notes))
+
+
+def _plan_evidence(source: str, draft: dict, tables: list[dict]):
+    """Recognize only whole requests covered by the actual outputs of the selected tool."""
+    text = _normalize(source)
+    if draft["kind"] == "integer":
+        if re.fullmatch(r"(?:请)?求(?:一个|一组)?最优解(?:和|及|与)(?:对应的?)?目标值", text):
+            return "output", "一组最优整数解及目标值"
+    if draft["kind"] == "regression":
+        if re.fullmatch(r"(?:请)?(?:给出|报告|输出)截距(?:和|及|与)斜率", text):
+            return "output", "截距和斜率"
+        if re.fullmatch(r"(?:请)?(?:使用|用)全部观测(?:做|进行)带截距的?一元线性回归", text):
+            return "fit", "全部观测 · 带截距直线"
+        for table in tables:
+            if (draft["filename"], draft["sheet"]) != (table["filename"], table["sheet"]):
+                continue
+            filename, sheet = re.escape(draft["filename"]), re.escape(draft["sheet"])
+            location = rf"(?:\s*的工作表\s*{sheet})?" if sheet else ""
+            if re.fullmatch(rf"附件\s*{filename}{location}\s*(?:含有|包含)\s*{table['count']}\s*对观测", text):
+                return "table", " / ".join(filter(None, (draft["filename"], draft["sheet"], f"{table['count']} 对观测")))
+    return None
+
+
+def compare_plan(question: str, tables: list[dict], digest: str, draft: dict | None = None, *, ai=False):
+    """V3 links tool outputs and table counts. V2 decisions retain their original comparison rules."""
+    local, notes, review = compare_sheet(question, tables, digest, draft, ai=ai)
+    # Only a single route request is executable. Separate requirements must have a decision,
+    # even if they use wording outside the local extractor's vocabulary.
+    if local["kind"] == "route":
+        covered = {item.source for item in review.items if item.status == "pending"}
+        main = False
+        for sentence in _sentences(question):
+            if not main and re.search(r"最短|最快|shortest|fastest", sentence, re.I):
+                main = True
+                if not re.search(r"只走|不走|排除|预算|仅限|额外|绕行|限速|不得|禁行|封路|toll|exclude|except", sentence, re.I):
+                    continue
+            if sentence not in covered:
+                review.items.append(Check(id=len(review.items)+1, source=sentence, field="unknown",
+                                          expected="", current="", status="pending"))
+                covered.add(sentence)
+    matched = set()
+    for item in review.items:
+        if item.field != "unknown" or item.status != "pending":
+            continue
+        evidence = _plan_evidence(item.source, draft or local, tables)
+        if evidence:
+            item.field, item.current = evidence
+            item.expected = item.current
+            item.status = "matched"
+            item.allowed = []
+            matched.add(_normalize(item.source))
+    return local, [note for note in notes if _normalize(note) not in matched], review

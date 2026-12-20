@@ -1534,3 +1534,54 @@ test('a changed publication during a human decision withdraws the previous answe
   assert.doesNotMatch(page.text(), /4 分钟|下载复核记录|采纳结果|下载工作区 ZIP/)
   page.app.unmount()
 })
+
+
+test('the review editor stays open while typing the last exclusion reason', async () => {
+  const options = planned()
+  options.sheet.review = { ...reviewed, items: [{ ...stockCheck, allowed: [], source: '必须经过 C' }] }
+  const page = workbench('#task/original', options)
+  await settle()
+  const editor = () => page.nodes('details').find(n => n.props['aria-label'] === '计算条件')!
+  assert.ok(editor().props.open)
+  const select = page.nodes('select').find(n => n.props['aria-label'] === '原文 3 的处理方式')!
+  select.props.onChange({ target: { value: 'exclude' } })
+  await nextTick()
+  const input = page.nodes('input').find(n => n.props['aria-label'] === '原文 3 不纳入的理由')!
+  for (const value of ['仅', '仅测试基本路线']) {
+    input.props.onInput({ target: { value } })
+    await nextTick()
+    assert.ok(editor().props.open, 'do not close the focused editor')
+  }
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('reviewing the outbound request prevents acting on the previous plan or interpretation', async () => {
+  for (const stage of ['plan', 'result']) {
+    const plan = stage === 'plan'
+    const page = workbench('#task/original', plan ? planned() : { guidedResult: reviewPage() })
+    await settle()
+    const action = () => page.nodes('button').find(n => page.text(n).includes(plan ? '确认并计算' : '采纳结果'))!
+    assert.ok(!action().props.disabled)
+    await page.click(plan ? '请 AI 拟方案' : '请 AI 解读')
+    assert.ok(action().props.disabled)
+    assert.equal(page.requests.length, 1)
+    await page.click('取消')
+    assert.ok(!action().props.disabled)
+    assert.equal(page.requests.length, 1)
+    assert.equal(page.sockets.length, 0)
+    page.app.unmount()
+  }
+})
+
+test('the same returned feedback is only shown once after it has taken effect', async () => {
+  const options = planned()
+  options.sheet.version = 1
+  options.sheet.return_feedback = options.sheet.plan.feedback = '改按距离，单位为公里'
+  options.budget.calls_total = 1
+  const page = workbench('#task/original', options)
+  await settle()
+  assert.equal(page.text().split('改按距离，单位为公里').length, 2)
+  assert.doesNotMatch(page.text(), /未调用 AI/)
+  page.app.unmount()
+})
