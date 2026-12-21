@@ -13,8 +13,10 @@
       <section v-if="state.plan" class="plan">
         <div class="group-head">
           <h2>{{ edited ? '保存时的题意理解' : '题意理解' }}</h2>
-          <button v-if="!state.locked && draft.kind !== 'formula'" class="link shortcut"
-            :disabled="disabled" @click="openFormula">已有方案，填写公式</button>
+          <template v-if="!state.locked && !isRecipe">
+            <button class="link" :disabled="disabled" @click="openRecipe('numpy')">填写计算步骤</button>
+            <button class="link shortcut" :disabled="disabled" @click="openRecipe('formula')">填写公式</button>
+          </template>
           <span>{{ state.plan.origin === 'ai' ? 'AI 提议 · 请核对' : budget?.calls_total ? '本地整理' : '本地草案 · 未调用 AI' }}</span>
         </div>
         <p>{{ state.plan.understanding }}</p>
@@ -28,6 +30,7 @@
           <strong>{{ state.plan.reason }}</strong>
           <p v-for="q in state.plan.questions" :key="q">{{ q }}</p>
           <p v-if="keptFormula">保留了上次的公式。可在下方修改，或按原公式更新本地方案后重新核对。</p>
+          <p v-if="keptScience">保留了上次的计算步骤。更新本地方案后请重新核对。</p>
         </aside>
         <details>
           <summary>假设、备选方法与核验步骤</summary>
@@ -43,9 +46,9 @@
         <p v-if="state.plan.feedback" class="note">已提交的修改意见　{{ state.plan.feedback }}</p>
         <p v-if="state.return_feedback && state.return_feedback !== state.plan.feedback" class="note">上版退回意见　{{ state.return_feedback }}</p>
         <details v-if="!state.locked" class="refine"
-          :open="draft.kind !== 'formula' || !!state.return_feedback || state.ai.status === 'running'">
+          :open="!isRecipe || !!state.return_feedback || state.ai.status === 'running'">
           <summary>修改意见与 AI 辅助</summary>
-          <button v-if="draft.kind === 'formula' && state.return_feedback && !feedback.trim()"
+          <button v-if="isRecipe && state.return_feedback && !feedback.trim()"
             class="link" :disabled="disabled" @click="feedback = state.return_feedback">将退回意见填入修改框</button>
           <textarea aria-label="方案修改意见" v-model="feedback" maxlength="1500" :disabled="disabled" rows="2"
             :placeholder="draft.kind === 'route' ? '有修改意见？例如「改按距离，单位为公里」或「从 A 到 C」' : '补充对题目的理解、假设或想比较的方法…'" />
@@ -54,12 +57,14 @@
               正在生成方案　<button class="link" @click="stopSuggestion">停止请求</button>
             </small>
             <small v-else-if="keptFormula">当前 AI 方案只含讨论。要让 AI 看到保留的公式，请先用它更新本地方案。</small>
+            <small v-else-if="keptScience">请先用保留的步骤更新方案，再交给 AI 修改。</small>
+            <small v-else-if="draft.kind === 'numpy'">可在本机执行。请 AI 修改前会预览已保存的列名和计算步骤。</small>
             <small v-else-if="draft.kind === 'formula'">可直接在本机计算。请 AI 修改时会预览已保存的公式。</small>
             <small v-else>可多次修改。使用 AI 前先预览费用和材料。</small>
             <button v-if="draft.kind === 'route' && feedback.trim()" class="secondary" :disabled="disabled || dirty"
               @click="applyFeedback">本地修改</button>
             <ReviewRequest label="请 AI 拟方案" :task-id="taskId" operation-path="/model-sheet/plan"
-              :disabled="disabled || dirty" :request="{ feedback, source_digest: state.source_digest, version: state.version }"
+              :disabled="disabled || dirty || authorizing" :request="{ feedback, source_digest: state.source_digest, version: state.version }"
               @inspecting="inspecting = $event" @sending="operation = $event ? 'plan' : ''"
               @received="receivePlan" @failed="requestFailed"
               @budget="(id, next) => emit('budget', id, next)" />
@@ -71,6 +76,7 @@
           <small v-if="missing">还需核对 {{ missing }} 条原文</small>
         </summary>
         <div class="mode" role="group" aria-label="模型类型">
+          <button :aria-pressed="draft.kind === 'numpy'" :disabled="disabled" @click="selectKind('numpy')">科学计算</button>
           <button :aria-pressed="draft.kind === 'formula'" :disabled="disabled" @click="selectKind('formula')">按公式计算</button>
           <button :aria-pressed="draft.kind === 'integer'" :disabled="disabled" @click="selectKind('integer')">整数规划</button>
           <button :aria-pressed="draft.kind === 'regression'" :disabled="disabled" @click="selectKind('regression')">一元回归</button>
@@ -132,7 +138,7 @@
                 <label class="group">终点节点<input v-model.trim="draft.end" aria-label="终点节点" :disabled="disabled" /></label>
                 <label class="group">权重单位<input v-model.trim="draft.unit" aria-label="权重单位" :disabled="disabled" /></label>
               </div>
-              <div v-else class="column-choice">
+              <div v-else-if="draft.kind !== 'numpy'" class="column-choice">
                 <label class="group">自变量 {{ draft.kind === 'formula' ? 't' : 'x' }}
                   <select v-model="draft.x" :disabled="disabled" aria-label="自变量">
                     <option value="">请选择列</option>
@@ -148,7 +154,7 @@
                 </label>
               </div>
               <div class="group">
-                <details :open="draft.kind !== 'formula'">
+                <details :open="!isRecipe">
                   <summary>数据预览 <small>前 {{ table.preview.length }} 行，共 {{ table.count }} 行</small></summary>
                   <div class="preview" tabindex="0">
                     <table>
@@ -162,6 +168,7 @@
                   </div>
                 </details>
                 <small v-if="draft.kind === 'route'">每行一条有向边。容量供流量核验，选路只按权重累加。</small>
+                <small v-else-if="draft.kind === 'numpy'">按原始顺序使用全表。请核对数值、单位和缺失项。</small>
                 <small v-else-if="draft.kind === 'formula'">使用两列的全部数值行。各分量按延迟相加，与原表总量比较。</small>
                 <small v-else>按所选两列的全部观测，用普通最小二乘法拟合带截距直线。数据须为完整数值。</small>
               </div>
@@ -170,11 +177,20 @@
           <div v-else class="empty">
             <h2>没有可选的数据表</h2>
             <p v-if="draft.kind === 'route'">添加 CSV 或 XLSX，包含起点、终点、非负权重、容量。支持 2 至 200 条有向边。</p>
+            <p v-else-if="draft.kind === 'numpy'">添加 CSV 或 XLSX。首行为列名，至少一列，支持 2 至 1,000 行观测。</p>
             <p v-else>请上传 CSV 或 XLSX。首行为列名，至少两列，包含 2 至 1,000 对观测。</p>
             <label class="add-data" v-if="!state.locked">
               <input type="file" accept=".csv,.xlsx" :disabled="disabled" @change="addTable" aria-label="添加数据表" />
             </label>
           </div>
+          <template v-if="draft.kind === 'numpy'">
+            <ScienceEditor v-model="draft" :table="table" :disabled="disabled" />
+            <aside v-if="sciencePreview" :class="sciencePreview.ready ? 'scope' : 'unresolved'" role="status">
+              <strong>{{ sciencePreview.ready ? '待保存的计算范围' : '请修改计算条件' }}</strong>
+              <p class="equations">{{ sciencePreview.reason || sciencePreview.scope }}</p>
+              <small v-if="sciencePreview.ready">已检查列与步骤，尚未执行。保存后可逐条核对原文。</small>
+            </aside>
+          </template>
           <template v-if="draft.kind === 'formula'">
             <label class="group">分量公式
               <small>每行一个分量，未知系数用英文字母表示。用 * 写乘号。</small>
@@ -212,27 +228,29 @@
               <small v-if="formulaPreview.ready">只检查了输入。确认计算时再检验参数能否唯一确定。</small>
             </aside>
           </template>
-          <p v-if="checking" class="required" role="status">正在重新核对原文…</p>
-          <p v-else-if="previewError" role="alert">
-            {{ previewError }} <button v-if="!stale" class="link" :disabled="busy" @click="scheduleReview">重新核对</button>
-          </p>
-          <SourceChecks v-else-if="comparison?.items.length" :review="comparison" :resolutions="resolutions"
-            :integer="draft.kind === 'integer'" :route="draft.kind === 'route'" :read-only="state.locked" :disabled="disabled" @update="resolutions = $event" />
-          <aside v-else-if="!comparison && state.review_notes?.length" class="unresolved" role="note">
-            <h2>本地规则未能核对以下要求</h2>
-            <ul tabindex="0"><li v-for="note in state.review_notes" :key="note">{{ note }}</li></ul>
-            <p>请对照原题检查。没有写进模型的条件不会参与计算。</p>
-          </aside>
           <div class="boundary">
             <p>{{ changeNote }}请核对是否遗漏条件。结果只适用于你确认的模型。</p>
             <button v-if="!state.locked && edited && state.draft.kind === 'formula'" class="link"
               :disabled="disabled" @click="resetDraft(state.draft)">恢复已保存的公式</button>
-            <button v-else-if="!state.locked && draft.kind !== 'formula' && changed && state.origin === 'local'"
+            <button v-else-if="!state.locked && edited && state.draft.kind === 'numpy'" class="link"
+              :disabled="disabled" @click="resetDraft(state.draft)">恢复已保存的步骤</button>
+            <button v-else-if="!state.locked && !isRecipe && changed && state.origin === 'local'"
               class="link" :disabled="disabled" @click="adopt">恢复本地建议</button>
           </div>
         </div>
       </details>
 
+      <p v-if="checking" class="required" role="status">正在重新核对原文…</p>
+      <p v-else-if="previewError" role="alert">
+        {{ previewError }} <button v-if="!stale" class="link" :disabled="busy" @click="scheduleReview">重新核对</button>
+      </p>
+      <SourceChecks v-else-if="comparison?.items.length" class="source-review" :review="comparison" :resolutions="resolutions"
+        :integer="draft.kind === 'integer'" :route="draft.kind === 'route'" :read-only="state.locked" :disabled="disabled" @update="resolutions = $event" />
+      <aside v-else-if="!comparison && state.review_notes?.length" class="unresolved" role="note">
+        <h2>本地规则未能核对以下要求</h2>
+        <ul tabindex="0"><li v-for="note in state.review_notes" :key="note">{{ note }}</li></ul>
+        <p>请对照原题检查。没有写进模型的条件不会参与计算。</p>
+      </aside>
       <details v-if="!state.plan && !state.locked" class="ai" :open="state.ai.status === 'running' || state.origin === 'ai'">
         <summary>AI 辅助填写 <small>可选 · 最多 1 次</small></summary>
         <template v-if="state.ai.status === 'running' || operation === 'suggest'">
@@ -257,6 +275,7 @@
       </details>
       <ModelBudgetPanel v-if="budget?.calls_total" :budget="budget" :task-id="taskId" status="review" />
       <p v-if="state.locked && !state.confirmed" role="alert">原件或条件有变化，确认已失效。请返回编辑并重新核对。</p>
+      <p v-else-if="state.confirmed && state.agent_execution" class="unresolved">本版已授权一次模型工具调用，启动后将发送已确认范围并计费。返回编辑可撤回授权。</p>
     </template>
     <p v-if="error || pendingError" role="alert">{{ error || pendingError }}</p>
     <p v-else-if="state?.plan && edited" class="required" role="status">条件已改动。保存草稿后，请重新核对方案与计算范围。</p>
@@ -269,9 +288,15 @@
       <template v-else-if="draft">
         <button v-if="state.locked" class="secondary" :disabled="busy" @click="unlock">返回编辑</button>
         <button v-else-if="keptFormula && !edited" class="secondary" :disabled="disabled" @click="save">按保留的公式更新方案</button>
+        <button v-else-if="keptScience && !edited" class="secondary" :disabled="disabled" @click="save">按保留的步骤更新方案</button>
         <button v-else-if="dirty || !state.plan" class="secondary" :disabled="disabled || !dirty" @click="save">保存草稿</button>
-        <button class="primary" :disabled="busy || !canStart" @click="confirm">
-          {{ state.confirmed ? '开始计算' : '确认并计算' }}
+        <ReviewRequest v-if="state.plan && !state.locked" label="让 AI 调用工具" :task-id="taskId"
+          operation-path="/model-sheet/execute" :disabled="busy || !canStart"
+          :request="{ source_digest: state.source_digest, version: state.version, plan_key: state.plan.key, draft, resolutions }"
+          @inspecting="authorizing = $event" @sending="operation = $event ? 'execute' : ''"
+          @received="receiveAuthorization" @failed="requestFailed" @budget="(id, next) => emit('budget', id, next)" />
+        <button class="primary" :disabled="busy || !canStart || authorizing" @click="confirm">
+          {{ state.confirmed ? state.agent_execution ? '启动已授权的工具调用' : '开始计算' : state.plan ? '确认并计算 · 本地' : '确认并计算' }}
         </button>
       </template>
     </div>
@@ -285,6 +310,7 @@ import DraftSummary from './DraftSummary.vue'
 import ModelBudgetPanel, { type ModelBudget } from './ModelBudgetPanel.vue'
 import SourceChecks from './SourceChecks.vue'
 import ReviewRequest from './ReviewRequest.vue'
+import ScienceEditor from './ScienceEditor.vue'
 
 const props = defineProps<{ taskId: string; pendingError: string; budget: ModelBudget | null }>()
 const emit = defineEmits<{
@@ -311,12 +337,16 @@ const stale = ref(false)
 const operation = ref('')
 const feedback = ref('')
 const inspecting = ref(false)
+const authorizing = ref(false)
 const routeColumns = { tail: '起点列', head: '终点列', weight: '权重列', capacity: '容量列' } as const
 const busy = computed(() => !!operation.value || state.value?.ai.status === 'running')
 const disabled = computed(() => busy.value || !!state.value?.locked || stale.value)
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(state.value?.suggestion))
 const edited = computed(() => !!state.value && JSON.stringify(draft.value) !== JSON.stringify(state.value.draft))
 const formulaPreview = computed(() => edited.value ? comparison.value?.formula_preview : undefined)
+const sciencePreview = computed(() => edited.value ? comparison.value?.science_preview : undefined)
+const isRecipe = computed(() => draft.value?.kind === 'formula' || draft.value?.kind === 'numpy')
+const keptScience = computed(() => state.value?.plan?.draft === null && state.value.draft.kind === 'numpy')
 const keptFormula = computed(() => state.value?.plan?.draft === null && state.value.draft.kind === 'formula')
 const dirty = computed(() => edited.value || JSON.stringify(resolutions.value) !== JSON.stringify(state.value?.resolutions ?? []))
 const unsaved = computed(() => dirty.value || !!feedback.value.trim())
@@ -326,7 +356,8 @@ const savedLabel = computed(() => {
   if (stale.value) return '版本已改变'
   return unsaved.value ? '草稿未保存' : '项目已保存'
 })
-const changeNote = computed(() => draft.value?.kind === 'formula' && changed.value ? '按手填公式计算。' :
+const changeNote = computed(() => draft.value?.kind === 'numpy' && changed.value ? '按手填步骤计算。' :
+  draft.value?.kind === 'formula' && changed.value ? '按手填公式计算。' :
   changed.value ? '模型与初始建议不同。' :
   state.value?.origin === 'ai' ? '内容来自 AI 建议。' : '内容由本地规则提取。')
 const tableIndex = computed(() => {
@@ -338,6 +369,14 @@ const table = computed(() => state.value?.tables[tableIndex.value])
 const requiredInput = computed(() => {
   const item = draft.value
   if (!item) return ''
+  if (item.kind === 'numpy') {
+    if (!table.value) return state.value?.tables.length ? '请选择数据表。' : '请先添加数据表。'
+    if (!item.bindings.length || item.bindings.some(row => !row.name || !table.value?.columns.includes(row.column))) {
+      return '请将每个变量对应到原始列。'
+    }
+    if (!item.code.trim() || !item.outputs.length) return '请填写数值步骤和报告变量。'
+    return ''
+  }
   if (item.kind === 'route') {
     if (!table.value) return '请选择路网数据表。'
     const columns = [item.tail, item.head, item.weight, item.capacity]
@@ -364,8 +403,8 @@ const requiredInput = computed(() => {
 // Opening the editor must not depend on text entry. Otherwise the first keystroke can hide the focused input.
 const showEditor = computed(() => {
   const plan = state.value?.plan
-  return !plan || edited.value || keptFormula.value || !!plan.draft && (!plan.ready || !!requiredInput.value ||
-    !!comparison.value?.items.some(item => item.status === 'pending'))
+  return !plan || edited.value || keptFormula.value || keptScience.value || !!plan.draft && (!plan.ready || !!requiredInput.value ||
+    (plan.draft.kind !== 'numpy' && !!comparison.value?.items.some(item => item.status === 'pending')))
 })
 const canStart = computed(() => state.value?.locked ? state.value.confirmed : !inspecting.value &&
   (!state.value?.plan || (state.value.plan.ready && !edited.value && !feedback.value.trim())) &&
@@ -385,8 +424,13 @@ function addRow() {
 function removeRow(index: number) {
   if (draft.value?.kind === 'integer') draft.value.constraints.splice(index, 1)
 }
-function blankTable(kind: 'regression' | 'route' | 'formula', table?: TableSample): Draft {
+function blankTable(kind: Exclude<Draft['kind'], 'integer'>, table?: TableSample): Draft {
   const ref = { filename: table?.filename || '', sheet: table?.sheet || '' }
+  if (kind === 'numpy') {
+    const current = draft.value?.kind === 'numpy' ? draft.value : { bindings: [{ name: '' }], code: '', outputs: [] }
+    return { ...ref, kind, code: current.code, outputs: current.outputs,
+      bindings: current.bindings.map(b => ({ name: b.name, column: '' })) }
+  }
   if (kind === 'formula') {
     const current = draft.value?.kind === 'formula' ? draft.value : { equations: '', grid: '', bounds: '', points: '' }
     return { ...current, ...ref, kind, x: '', y: '' }
@@ -396,8 +440,8 @@ function blankTable(kind: 'regression' | 'route' | 'formula', table?: TableSampl
     : { ...ref, kind, x: '', y: '' }
 }
 const alternate: Partial<Record<Draft['kind'], Draft>> = {}
-async function openFormula() {
-  selectKind('formula')
+async function openRecipe(kind: 'formula' | 'numpy') {
+  selectKind(kind)
   await nextTick()
   if (editor.value) {
     editor.value.open = true
@@ -483,7 +527,7 @@ function review(payload: SheetState) {
   cancelPreview()
   const first = !state.value
   state.value = payload
-  if (first && payload.version === 0 && !payload.locked && payload.draft.kind !== 'formula') {
+  if (first && payload.version === 0 && !payload.locked && payload.draft.kind !== 'formula' && payload.draft.kind !== 'numpy') {
     feedback.value = payload.return_feedback ?? ''
   }
   for (const kind of Object.keys(alternate)) delete alternate[kind as Draft['kind']]
@@ -547,6 +591,21 @@ function receivePlan(payload: unknown) {
   feedback.value = ''
   review(payload as SheetState)
 }
+function receiveAuthorization(payload: unknown) {
+  if (!active) return
+  const received = payload as SheetState
+  authorizing.value = false
+  operation.value = ''
+  if (!received?.confirmed || !received.agent_execution || !received.locked ||
+      received.plan?.key !== state.value?.plan?.key || received.source_digest !== state.value?.source_digest ||
+      received.version !== (state.value?.version ?? 0) + 1) {
+    stale.value = true
+    error.value = '未收到有效的工具授权，尚未启动。请重新读取并核对。'
+    return
+  }
+  review(received)
+  emit('start', props.taskId)
+}
 async function requestFailed(message: string, status: number) {
   if (status === 422) {
     const text = feedback.value
@@ -564,7 +623,7 @@ function applyFeedback() {
 const save = () => call('save')
 const unlock = () => call('edit')
 async function confirm() {
-  if (!canStart.value || busy.value || stale.value) return
+  if (!canStart.value || busy.value || stale.value || authorizing.value) return
   if (!state.value?.confirmed && !await call('confirm')) return
   if (state.value?.confirmed && active) emit('start', props.taskId)
 }
@@ -610,6 +669,10 @@ async function addTable(event: Event) {
     const tables = state.value.tables.filter(t => t.filename === file.name)
     resetDraft({ ...before, filename: tables.length === 1 ? file.name : '', sheet: tables.length === 1 ? tables[0].sheet : '',
       x: '', y: '' })
+  } else if (before.kind === 'numpy') {
+    const tables = state.value.tables.filter(t => t.filename === file.name)
+    resetDraft({ ...before, filename: tables.length === 1 ? file.name : '', sheet: tables.length === 1 ? tables[0].sheet : '',
+      bindings: before.bindings.map(b => ({ name: b.name, column: '' })) })
   } else if (state.value.draft.kind === 'integer') selectKind(before.kind)
 }
 function guard(event: BeforeUnloadEvent) {
@@ -715,6 +778,7 @@ textarea { width: 100%; padding: 9px 12px; resize: vertical; background: white; 
 .refine-actions .secondary { padding: 7px 13px; min-height: 38px; }
 .route-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 16px; }
 .editor > summary { padding: 12px 20px; }
+.source-review { margin-top: 14px; }
 .editor > summary + .mode { border-top: 1px solid var(--line); }
 @media (max-width: 600px) {
   .plan { padding: 14px; }

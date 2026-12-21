@@ -28,7 +28,7 @@
           :download="guidanceOrigin ? taskId + '-wording.md' : (isGuidanceResult ? 'guidance.md' : 'paper.md')"
           class="file-link"
         >
-          下载 MD 报告
+          {{ guided ? '下载技术明细 MD' : '下载 MD 报告' }}
         </a>
         <a v-if="showDocxLink" :href="getFileUrl(result.docx_path)" target="_blank" class="file-link">
           下载 DOCX

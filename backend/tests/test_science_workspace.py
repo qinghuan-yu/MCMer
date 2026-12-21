@@ -1,6 +1,7 @@
 """The user and the agent share the same approved graph, source material, numerical checks and report."""
 import json
 from pathlib import Path
+from hashlib import sha256
 from zipfile import ZipFile
 
 import pytest
@@ -59,6 +60,24 @@ def assert_package(client, tid, tmp_path, *, via_agent):
     assert current["status"] == "pending" and "电压" in current["facts"]["method"]
     assert "power = u * i" in current["facts"]["calculation"]
     assert "原表" in current["facts"]["verification"]
+    document = url(tid) + "/calculation.md"
+    assert client.get(document + "?key=" + "0"*64).status_code == 409
+    report = client.get(document, params={"key": current["key"]})
+    assert report.status_code == 200, report.text
+    assert 'filename="calculation.md"' in report.headers["content-disposition"]
+    assert report.headers["cache-control"] == "no-store"
+    assert client.get(url(tid)+"/review.md").status_code == 409
+    assert "已采纳" not in report.text and "采纳版本" not in report.text and "DO_NOT_SEND" not in report.text
+    for phrase in ["# 计算报告", "待复核", "power = u * i", "energy_J = 28", "avg_W = 4.666666666666667",
+                   sha256(DATA.encode()).hexdigest(), "calculate → science.numpy_steps v1.0.0", "scripts.verify_workspace",
+                   result["plan"]["key"], current["key"], "原始题目", "核验依据", "适用范围"]:
+        assert phrase in report.text
+    if via_agent:
+        assert "run_python_plan" in report.text and result["tool_call"]["request_sha256"] in report.text
+        assert "AI 解读与复核提示（未核验）" in report.text
+    else:
+        assert "run_python_plan" not in report.text and "本机直接执行" in report.text
+    before = report.text
     download = client.get(url(tid)+"/workspace.zip")
     assert download.status_code == 200, download.text[:300] if download.status_code != 200 else ""
     path = tmp_path/"steps.zip"
@@ -71,7 +90,8 @@ def assert_package(client, tid, tmp_path, *, via_agent):
         assert [n["operator_id"] for n in plan["graph"]["nodes"]] == OPS
         assert plan["graph"]["nodes"][0]["parameters"]["columns"] == ["时间", "电压", "电流"]
         assert "DO_NOT_SEND" not in str(result)
-        assert "numpy" in str(json.loads(package.read("workspace_runtime.json"))).lower()
+        runtime = json.loads(package.read("workspace_runtime.json"))
+        assert all(f"{name} {runtime[name]}" in before for name in ("python", "numpy", "scipy"))
     receipt = verify_workspace(path, expected_sha256=download.headers["X-Workspace-SHA256"])
     assert receipt["passed"], receipt
     proof, = receipt["calculations"]
@@ -79,6 +99,7 @@ def assert_package(client, tid, tmp_path, *, via_agent):
     assert proof["values_checked"] == 8 and proof["step_count"] == 5
     assert bool(receipt.get("tool_call")) == via_agent
     assert decide(client, tid, current).status_code == 200
+    assert "已采纳" in client.get(document).text
     review = client.get(url(tid)+"/review.md").text
     assert "energy_J = 28" in review and "power = u * i" in review and "numpy_steps.py.txt" in review
     assert client.get(url(tid)+"/workspace.zip").content == download.content
@@ -97,7 +118,7 @@ def test_manual_multicolumn_steps_reach_registration_and_human_review(client, ac
     assert_package(client, tid, tmp_path, via_agent=False)
     assert not account
     (root/"code/numpy_steps.py.txt").write_text("energy_J = 9823", encoding="utf-8")
-    for suffix in ("/delivery", "/workspace.zip", "/review.md"):
+    for suffix in ("/delivery", "/workspace.zip", "/review.md", "/calculation.md"):
         assert client.get(url(tid)+suffix).status_code == 409
 
 
@@ -164,6 +185,7 @@ def test_preview_and_runtime_failures_leave_no_accepted_numbers(client, account,
     result = delivery(client, tid)
     assert not result["answers"] and "science" not in result and "result_review" not in result
     assert not account
+    assert client.get(url(tid)+"/calculation.md").status_code == 409
     assert client.get(url(tid)+"/review.md").status_code == 409
     archive = client.get(url(tid)+"/workspace.zip")
     if reason:
@@ -188,6 +210,7 @@ def test_only_one_measurement_column_and_full_vector_report(client, account, tmp
     assert result["science"]["steps"][0]["value"] == [3, 4, 4]
     assert "3 项" in result["answers"][0]
     assert "[3" not in str(answer_request(client, tid, result["result_review"])[2]["input"])
+    assert "输出序列 delta" in client.get(url(tid)+"/calculation.md").text
     assert decide(client, tid, result["result_review"]).status_code == 200
     report = client.get(url(tid)+"/review.md").text
     assert "输出序列 delta" in report and "3    4.0" in report
@@ -195,7 +218,6 @@ def test_only_one_measurement_column_and_full_vector_report(client, account, tmp
 
 
 def test_workbook_second_sheet_and_scipy_integral_detect_wrong_columns_and_edited_download(client, account, tmp_path):
-    from hashlib import sha256
     from io import BytesIO
     from openpyxl import Workbook
     from app.guidance.model_ir_compiler import ExecutionPlan

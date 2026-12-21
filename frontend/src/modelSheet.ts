@@ -35,7 +35,36 @@ export interface FormulaDraft extends Omit<LineDraft, 'kind'> {
   points: string
 }
 
-export type Draft = IntegerDraft | LineDraft | RouteDraft | FormulaDraft
+export interface ScienceDraft {
+  kind: 'numpy'
+  filename: string
+  sheet: string
+  bindings: { name: string; column: string }[]
+  code: string
+  outputs: string[]
+}
+
+export interface ScienceResult {
+  kind: 'numpy_steps'
+  columns: Record<string, number[]>
+  steps: { name: string; expression: string; inputs: string[]; value: number | number[] }[]
+  outputs: string[]
+}
+
+export interface ToolReceipt {
+  name: string
+  model: string
+  number: number
+  total_tokens: number
+  nodes: string[]
+  versions: string[]
+  arguments: { operators: string[] }
+  status: string
+  execution_sha256: string
+  request_sha256: string
+}
+
+export type Draft = IntegerDraft | LineDraft | RouteDraft | FormulaDraft | ScienceDraft
 
 export interface Plan {
   key: string
@@ -111,6 +140,7 @@ export interface SourceReview {
   targets: string[]
   hint: string
   formula_preview?: Pick<Plan, 'ready' | 'reason' | 'scope'>
+  science_preview?: Pick<Plan, 'ready' | 'reason' | 'scope'>
 }
 
 export type Resolution = { id: number; key: string } & (
@@ -138,6 +168,7 @@ export interface SheetState {
   draft: Draft
   locked: boolean
   confirmed: boolean
+  agent_execution?: boolean
   suggestion: Draft
   origin: 'local' | 'ai'
   ai: {

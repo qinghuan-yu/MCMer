@@ -10,12 +10,19 @@
       <template v-else>
         <p>以下数据连同建模指令发送。按服务商计费，本次预留 {{ count(preview.reserved_tokens) }} tokens，最多 {{ preview.reserved_cny }} 元。</p>
         <p>累计已用 {{ preview.budget.calls_total }} / {{ preview.budget.max_calls }} 次，{{ count(preview.budget.charged_tokens) }} / {{ count(preview.budget.max_tokens) }} tokens。费用上限 {{ preview.budget.max_cny }} 元，限时 {{ preview.budget.max_seconds }} 秒。</p>
+        <p v-if="isExecution">此次仅授权一次工具调用。模型收到以下计算范围和工具说明，数据行留在本机。步骤不符时停止计算。</p>
         <pre tabindex="0">{{ JSON.stringify(preview.input, null, 2) }}</pre>
+        <details v-if="preview.tools">
+          <summary>查看工具定义与提示词</summary>
+          <pre tabindex="0">{{ preview.system_prompt }}</pre>
+          <pre tabindex="0">{{ JSON.stringify(preview.tools, null, 2) }}</pre>
+          <p>最多输出 {{ preview.output_limit }} tokens</p>
+        </details>
       </template>
       <div>
         <button type="button" @click="close" :disabled="!!operation">取消</button>
         <button v-if="preview.available" type="button" class="send" @click="send" :disabled="disabled || !!operation">
-          {{ operation ? '正在请求…' : '确认发送并计费' }}
+          {{ operation ? '正在请求…' : isExecution ? '确认发送并计算' : '确认发送并计费' }}
         </button>
       </div>
     </section>
@@ -26,6 +33,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { ModelBudget } from './ModelBudgetPanel.vue'
+import type { Draft, Resolution } from '../modelSheet'
 
 interface Preview {
   available: boolean
@@ -37,13 +45,17 @@ interface Preview {
   reserved_cny: string | null
   request_key: string
   budget: ModelBudget
+  tools?: unknown[]
+  system_prompt?: string
+  output_limit?: number
 }
 
 const props = defineProps<{
   label: string
   taskId: string
-  operationPath: '/model-sheet/plan' | '/result-review/explain'
-  request: { feedback: string } & ({ source_digest: string; version: number } | { key: string })
+  operationPath: '/model-sheet/plan' | '/result-review/explain' | '/model-sheet/execute'
+  request: ({ feedback: string } & ({ source_digest: string; version: number } | { key: string })) |
+    { source_digest: string; version: number; plan_key: string; draft: Draft; resolutions: Resolution[] }
   disabled: boolean
 }>()
 const emit = defineEmits<{
@@ -54,6 +66,7 @@ const emit = defineEmits<{
   budget: [taskId: string, budget: ModelBudget]
 }>()
 const url = computed(() => '/api/tasks/' + encodeURIComponent(props.taskId))
+const isExecution = computed(() => props.operationPath === '/model-sheet/execute')
 const snapshot = computed(() => JSON.stringify(props.request))
 const preview = ref<Preview>()
 const operation = ref('')
@@ -134,6 +147,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .send { background: var(--blue); color: white; }
 .disclosure { text-align: left; font-size: 14px; padding: 15px; line-height: 1.6; background: #f2f6fc; border-radius: 10px; }
 .disclosure p, [role=alert] { margin: 6px 0; overflow-wrap: anywhere; }
+.disclosure summary { color: var(--blue); margin-bottom: 12px; cursor: pointer; }
 .disclosure div { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 pre { background: white; padding: 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px;
   white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; margin: 12px 0; max-height: 15rem; }

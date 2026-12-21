@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from fractions import Fraction
+from hashlib import sha256
 from io import BytesIO
 import json
 import math
@@ -212,6 +213,27 @@ def _published_lines(registry: dict, *, places: int = 10):
                 yield f"{sid} · {_proof_description(source)}"
 
 
+def _calculation_provenance(root, record, audit):
+    """Show actual nodes and the recorded environment, never the server's current versions."""
+    digests = audit["published_files_sha256"]
+
+    def published(name):
+        data = (root / name).read_bytes()
+        if sha256(data).hexdigest() != digests[name]:
+            raise ValueError("计算记录与发布时不符。")
+        return json.loads(data)
+
+    execution = published("execution_manifest.json")
+    graph = published("execution_plan.json")["graph"]
+    operators = {n["node_id"]: (n["operator_id"], n["operator_version"]) for n in graph["nodes"]}
+    return {
+        "sources": record.source_files,
+        "runtime": published("workspace_runtime.json") if "workspace_runtime.json" in digests else {},
+        "nodes": [[name, *operators[name]] for name in execution["executed_node_ids"]],
+        "manifest_sha256": digests["execution_manifest.json"],
+    }
+
+
 def delivery_summary(task: dict) -> dict:
     root = Path(task["work_dir"])
     result = {
@@ -278,6 +300,7 @@ def delivery_summary(task: dict) -> dict:
             from app.guidance.result_review import review_result
             entry, = registry["verified_results"]
             result["result_review"] = review_result(task, result, sheet, entry["value"], audit)
+            result["calculation_provenance"] = _calculation_provenance(root, record, audit)
     blocked = registry.get("blocked_results", [])
     if blocked:
         spec = json.loads((root / "problem_spec.json").read_bytes())

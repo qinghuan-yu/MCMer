@@ -127,6 +127,15 @@ async def explain(task_id: str, req: ExplainConsent):
         task_manager.cleanup(task_id)
 
 
+@router.get("/calculation.md")
+async def download_calculation(task_id: str, key: str | None = None):
+    _, result = _review(task_id)
+    if key is not None and key != result["result_review"]["key"]:
+        raise HTTPException(409, "复核版本已变化，请刷新后重新下载。")
+    return Response(content=review_markdown(task_id, result, calculation_report=True), media_type="text/markdown",
+                    headers={"Content-Disposition": 'attachment; filename="calculation.md"', "Cache-Control": "no-store"})
+
+
 @router.get("/review.md")
 async def download_review(task_id: str):
     _, result = _review(task_id)
@@ -135,4 +144,4 @@ async def download_review(task_id: str):
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return Response(content=document, media_type="text/markdown",
-                    headers={"Content-Disposition": 'attachment; filename="review.md"'})
+                    headers={"Content-Disposition": 'attachment; filename="review.md"', "Cache-Control": "no-store"})

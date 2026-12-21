@@ -2,10 +2,25 @@
   <article class="review" aria-label="结果复核">
     <header>
       <h2>答案与计算过程</h2>
+      <a :href="url + '/calculation.md?key=' + encodeURIComponent(review.key)"
+        :download="taskId + '-calculation.md'">下载计算报告 MD</a>
       <span :class="review.status">{{ labels[review.status] }}</span>
     </header>
     <FormulaResults v-if="formula" :result="formula" :task-id="taskId" />
+    <ScienceResults v-else-if="science && confirmation.draft.kind === 'numpy'"
+      :result="science" :draft="confirmation.draft" :task-id="taskId" />
     <p v-else class="answer">{{ review.facts.answer }}</p>
+    <details v-if="toolCall" class="tool-receipt">
+      <summary>AI 工具调用已核对 · 第 {{ toolCall.number }} 次请求 · {{ toolCall.total_tokens }} tokens</summary>
+      <p>{{ toolCall.model }} 调用 <code>{{ toolCall.name }}</code>，数值由工作区内的工具计算。</p>
+      <p v-for="(name, i) in toolCall.arguments.operators" :key="toolCall.nodes[i]">
+        {{ toolCall.nodes[i] }} → <code>{{ name }}</code> v{{ toolCall.versions[i] }}
+      </p>
+      <p>请求摘要　<code>{{ toolCall.request_sha256 }}</code></p>
+      <p>执行摘要　<code>{{ toolCall.execution_sha256 }}</code></p>
+      <p>在工作区 code/tool_call.json 和 execution_manifest.json 中核对。</p>
+    </details>
+    <p v-else-if="science" class="reminder">由本机直接执行本版计算步骤，未请求模型调用工具。</p>
     <dl>
       <template v-for="name in review.order.slice(1)" :key="name">
         <dt>{{ headings[name] }}</dt>
@@ -66,12 +81,13 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import type { Fact, ModelConfirmation, Plan, HumanReview, RouteResult, FormulaResult } from '../modelSheet'
+import type { Fact, ModelConfirmation, Plan, HumanReview, RouteResult, FormulaResult, ScienceResult, ToolReceipt } from '../modelSheet'
 import type { ModelBudget } from './ModelBudgetPanel.vue'
 import ReviewRequest from './ReviewRequest.vue'
 import DraftSummary from './DraftSummary.vue'
 import SourceChecks from './SourceChecks.vue'
 import FormulaResults from './FormulaResults.vue'
+import ScienceResults from './ScienceResults.vue'
 
 const props = defineProps<{
   taskId: string
@@ -82,6 +98,8 @@ const props = defineProps<{
   confirmation: ModelConfirmation
   route?: RouteResult
   formula?: FormulaResult
+  science?: ScienceResult
+  toolCall?: ToolReceipt
   loading: boolean
 }>()
 const emit = defineEmits<{
@@ -141,6 +159,7 @@ async function decide(action: 'accept' | 'return') {
 </script>
 
 <style scoped>
+.tool-receipt code { font-size: 13px; overflow-wrap: anywhere; }
 .review { color: var(--text); font-size: 14px; line-height: 1.7; }
 header, .actions, li, .decision { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 header { justify-content: space-between; }

@@ -25,6 +25,7 @@ function component(file: string, fetch?: typeof globalThis.fetch, browser: Recor
     exports, fetch, console, FormData, File, URL, WebSocket: browser.WebSocket, document: browser.document,
     window: { addEventListener() {}, removeEventListener() {}, setTimeout() {}, ...browser },
     require(id: string) {
+      browser.loadedModules?.add(id)
       if (id === 'vue') return {
         ...require('vue'), Transition: (_: any, { slots }: any) => slots.default(),
         vModelText: {}, vModelDynamic: {}, vModelSelect: {},
@@ -34,7 +35,7 @@ function component(file: string, fetch?: typeof globalThis.fetch, browser: Recor
       if (id.endsWith('.css')) return {}
       if (id === 'marked-katex-extension') return { default: require(id) }
       if (id === '../ui/BaseSelect.vue') return { default: component('ui/BaseSelect.vue') }
-      if (id.endsWith('.vue')) return { default: component(id.replace(/^\.\/(components\/)?/, ''), fetch, browser) }
+      if (id.endsWith('.vue')) return { __esModule: true, default: component(id.replace(/^\.\/(components\/)?/, ''), fetch, browser) }
       return require(id)
     },
   })
@@ -311,6 +312,7 @@ function workbench(hash = '', options: {
   const downloads: string[] = []
   const timers = new Set<number>()
   const browser = {
+    loadedModules: new Set<string>(),
     location: { protocol: 'http:', host: 'localhost', pathname: '/', search: '', hash },
     history: { replaceState() {} },
     setInterval() { timers.add(1); return 1 }, clearInterval(id: number) { timers.delete(id) },
@@ -329,11 +331,13 @@ function workbench(hash = '', options: {
   const page = mount(async (url, init) => {
     const path = String(url)
     if (path === '/api/examples/observations.xlsx') return new Response('sample-workbook')
-    if (path.endsWith('/plan/preview') || path.endsWith('/explain/preview')) {
+    if (path.endsWith('/plan/preview') || path.endsWith('/explain/preview') || path.endsWith('/execute/preview')) {
       requests.push({ url: path, body: JSON.parse(String(init?.body)) })
       return Response.json({ available: true, model: 'deepseek/deepseek-flash', input: { purpose: '测试发送范围' },
         request_key: 'b'.repeat(64), destination: 'https://api.deepseek.com', reserved_tokens: 5000,
-        reserved_cny: '0.04', budget: { ...quotedBudget, max_calls: 4 } })
+        ...(path.endsWith('/execute/preview') ? {
+          tools: [{ function: { name: 'run_python_plan' } }], system_prompt: '按批准顺序执行', output_limit: 2048,
+        } : {}), reserved_cny: '0.04', budget: { ...quotedBudget, max_calls: 4 } })
     }
     if (path.includes('/result-review') && options.guidedResult) {
       const body = JSON.parse(String(init?.body))
@@ -372,9 +376,10 @@ function workbench(hash = '', options: {
       if (path.endsWith('/plan')) {
         state.plan = { ...state.plan, origin: 'ai', method: '模拟模型方案', key: '3'.repeat(64) }
       }
-      const confirmed = path.endsWith('/confirm') && body.confirm === true
+      const agent_execution = path.endsWith('/execute') && !options.badDraft
+      const confirmed = (path.endsWith('/confirm') || agent_execution) && body.confirm === true
       options.sheet = {
-        ...state, version: state.version + 1, confirmed, locked: confirmed,
+        ...state, version: state.version + 1, confirmed, locked: confirmed, agent_execution,
         draft: body.draft || state.draft,
         resolutions: body.resolutions ?? state.resolutions,
         ...(path.endsWith('/suggest') ? {
@@ -482,7 +487,7 @@ function workbench(hash = '', options: {
     }) })
     await new Promise(resolve => setImmediate(resolve))
   }
-  return { ...page, requests, sockets, finish, downloads, timers }
+  return { ...page, requests, sockets, finish, downloads, timers, loadedModules: browser.loadedModules }
 }
 
 test('offline examples never submit the regular draft, and rapid double clicks start one task', async () => {
@@ -921,8 +926,10 @@ test('the ZIP download shows its external digest', async () => {
 test('history displays only the verified report and withdraws a stale publication', async () => {
   for (const invalid of [false, true]) {
     const page = workbench('', { invalid })
+    assert.equal(page.loadedModules.has('marked-katex-extension'), false)
     await page.click('项目')
     await page.click('查看方案')
+    assert.equal(page.loadedModules.has('marked-katex-extension'), true)
     if (invalid) {
       assert.match(page.text(), /重新核验/)
       assert.doesNotMatch(page.text(), /下载工作区|在线润色文字/)
@@ -1505,6 +1512,7 @@ test('AI explanation requires a separate preview, only accepted records get a re
   await settle()
   for (const phrase of ['待复核', '4 分钟', '第 2 行', 'Bellman-Ford', '边权固定']) assert.ok(page.text().includes(phrase), phrase)
   assert.doesNotMatch(page.text(), /调整条件重算|下载复核记录/)
+  assert.ok(page.nodes('a').some(n => n.props.href === '/api/tasks/original/calculation.md?key=' + reviewPage().result_review.key))
   await page.click('请 AI 解读')
   assert.equal(page.requests.length, 1)
   assert.match(page.requests[0].url, /result-review\/explain\/preview$/)
@@ -1517,6 +1525,7 @@ test('AI explanation requires a separate preview, only accepted records get a re
   assert.equal(page.requests[2].body.key, 'f'.repeat(64))
   assert.equal(page.requests[2].body.feedback, '核对了原表')
   assert.ok(page.nodes('a').some(n => n.props.href === '/api/tasks/original/review.md'))
+  assert.ok(page.nodes('a').some(n => n.props.href === '/api/tasks/original/calculation.md?key=' + 'f'.repeat(64)))
   assert.match(page.text(), /已采纳/)
   assert.doesNotMatch(page.text(), /退回改方案/)
   assert.equal(page.sockets.length, 0)
@@ -1804,6 +1813,165 @@ test('formula review preserves verified numbers, separates delayed and source va
   await page.click('残差')
   assert.match(page.text(), /-2e-14/)
   assert.ok(page.nodes('span').some(n => n.props.title === '-1e-14' && page.text(n) === '-1e-14'))
+  assert.doesNotMatch(page.text(), /带截距/)
+  assert.equal(page.requests.length, 0)
+  page.app.unmount()
+})
+
+const numpy = { kind: 'numpy', filename: 'power.csv', sheet: '',
+  bindings: [{ name: 't', column: '时间' }, { name: 'u', column: '电压' }, { name: 'i', column: '电流' }],
+  code: 'power = u*i\nenergy_J = np.trapezoid(power,t)', outputs: ['energy_J'] }
+const numpyReview = { key: '2'.repeat(64), hint: '', targets: ['本版科学计算步骤和输出'],
+  items: [{ ...stockCheck, id: 1, source: '求电能。', field: 'numpy', allowed: ['本版科学计算步骤和输出'] }] }
+function numericPlan() {
+  const option = planned()
+  Object.assign(option.sheet, {
+    draft: numpy, suggestion: numpy, tables: [{ filename: numpy.filename, sheet: '', columns: ['时间', '电压', '电流'],
+      count: 4, preview: [['0', '2', '1']] }], review: numpyReview,
+    plan: { ...option.sheet.plan, draft: numpy, method: '分段积分', scope: numpy.code },
+  })
+  return option
+}
+
+test('NumPy example creates an editable three-column review, never an implicit model call', async () => {
+  const page = workbench('', numericPlan())
+  page.nodes('textarea')[0].props['onUpdate:modelValue']('不要发送私有数据')
+  await page.click('用 NumPy 算电能')
+  assert.equal(page.requests.length, 3)
+  const [created, upload, saved] = page.requests
+  assert.doesNotMatch(created.body.question, /私有/)
+  const file = upload.body.get('file')
+  assert.match(await file.text(), /时间,电压,电流/)
+  assert.equal(saved.body.draft.kind, 'numpy')
+  assert.equal(saved.body.draft.filename, file.name)
+  assert.equal(saved.body.draft.bindings.length, 3)
+  assert.match(saved.body.draft.code, /np.trapezoid\(/)
+  assert.equal(saved.body.confirm, undefined)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('NumPy editor maps columns and clears their association on source change, leaving steps editable', async () => {
+  const option = numericPlan()
+  option.preview = async () => Response.json({ ...numpyReview, science_preview: {
+    ready: false, reason: '变量还未绑定', scope: '' } })
+  const page = workbench('#task/original', option)
+  await settle()
+  assert.doesNotMatch(page.text(), /带截距|一元线性回归|拟合直线/)
+  const editor = page.nodes('details').find(n => n.props['aria-label'] === '计算条件')!
+  assert.equal(editor.props.open, false)
+  assert.doesNotMatch(page.text(editor), /求电能。/)
+  assert.ok(page.nodes('select').some(n => n.props['aria-label'] === '原文 1 的处理方式'))
+  assert.match(page.text(), /np\.trapezoid/)
+  assert.ok(page.nodes('select').find(n => n.props['aria-label'] === '原始列 3'))
+  await page.click('添加变量')
+  const alias = page.nodes('input').find(n => n.props['aria-label'] === '变量名 4')
+  assert.ok(alias)
+  alias.props['onUpdate:modelValue']('x')
+  await fill(page, 'Python 数值步骤', numpy.code+'\nr = np.mean(x)')
+  await settle()
+  assert.match(page.text(), /变量还未绑定/)
+  const output = page.nodes('input').find(n => n.props['aria-label'] === '报告变量')!
+  output.props.onInput({ target: { value: 'energy_J， r' } })
+  await settle()
+  assert.deepEqual(page.requests.at(-1)?.body.draft.outputs, ['energy_J', 'r'])
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))!.props.disabled)
+  page.nodes('select').find(n => n.props.id === 'source-table')!.props.onChange({ target: { value: '-1' } })
+  await settle()
+  const last = page.requests.at(-1)?.body.draft
+  assert.ok(last.code.includes('np.mean(x)'))
+  assert.deepEqual(last.bindings.map((b: any) => b.column), ['', '', '', ''])
+  assert.ok(page.requests.every(r => r.url.endsWith('/review')))
+  page.app.unmount()
+})
+
+test('a native tool run requires human mapping, an exact preview and one explicit paid approval', async () => {
+  const page = workbench('#task/original', numericPlan())
+  await settle()
+  const find = (text: string) => page.nodes('button').find(n => page.text(n).includes(text))!
+  assert.ok(find('让 AI 调用工具').props.disabled)
+  page.nodes('select').find(n => n.props['aria-label'] === '原文 1 的处理方式')!.props.onChange({
+    target: { value: numpyReview.targets[0] } })
+  await nextTick()
+  await page.click('让 AI 调用工具')
+  assert.ok(find('确认并计算').props.disabled)
+  assert.ok(find('请 AI 拟方案').props.disabled)
+  assert.match(page.text(), /run_python_plan/)
+  assert.match(page.text(), /按批准顺序执行/)
+  assert.match(page.text(), /0.04 元/)
+  assert.equal(page.requests.length, 1)
+  assert.match(page.requests[0].url, /execute\/preview$/)
+  assert.equal(page.requests[0].body.confirm, undefined)
+  assert.equal(page.requests[0].body.resolutions[0].target, numpyReview.targets[0])
+  assert.deepEqual(page.requests[0].body.draft, numpy)
+  assert.equal(page.requests[0].body.plan_key, 'd'.repeat(64))
+  assert.equal(page.sockets.length, 0)
+  const start = page.action('确认发送并计算')
+  await Promise.all([start(), start()])
+  await settle()
+  assert.equal(page.requests.length, 2)
+  assert.match(page.requests[1].url, /model-sheet\/execute$/)
+  assert.deepEqual(page.requests[1].body, { ...page.requests[0].body, confirm: true, request_key: 'b'.repeat(64) })
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('an edited or rejected tool approval does not start a paid or local computation', async () => {
+  const options = planned()
+  options.badDraft = true
+  const page = workbench('#task/original', options)
+  await settle()
+  await page.click('让 AI 调用工具')
+  await fill(page, '方案修改意见', '换成距离')
+  assert.doesNotMatch(page.text(), /确认发送并计算/)
+  await fill(page, '方案修改意见', '')
+  await page.click('让 AI 调用工具')
+  await page.click('确认发送并计算')
+  assert.match(page.text(), /未收到有效的工具授权/)
+  assert.equal(page.sockets.length, 0)
+  assert.equal(page.requests.length, 3)
+  page.app.unmount()
+})
+
+test('approved tool execution remains visibly billable after reload and can be revoked before starting', async () => {
+  const options = planned()
+  Object.assign(options.sheet, { agent_execution: true, confirmed: true, locked: true })
+  const page = workbench('#task/original', options)
+  await settle()
+  assert.match(page.text(), /启动后.*计费/)
+  assert.match(page.text(), /启动已授权的工具调用/)
+  assert.equal(page.sockets.length, 0)
+  await page.click('返回编辑')
+  assert.doesNotMatch(page.text(), /启动已授权/)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('scientific results expose the real operator receipt, traceable vectors and CSV without a new request', async () => {
+  const result: any = reviewPage()
+  delete result.route
+  result.confirmation = { draft: numpy, suggestion: numpy, edited: false, note: '原表积分' }
+  result.plan = numericPlan().sheet.plan
+  result.science = { kind: 'numpy_steps', columns: { t: [0, 1, 3, 6], u: [2, 4, 3, 2], i: [1, 1, 2, 2] },
+    steps: [{ name: 'power', expression: 'u*i', inputs: ['u', 'i'], value: [2, 4, 6, 4] },
+      { name: 'energy_J', expression: 'np.trapezoid(power,t)', inputs: ['power', 't'], value: 28 }],
+    outputs: ['energy_J'] }
+  result.tool_call = { name: 'run_python_plan', model: 'deepseek/deepseek-flash', status: 'passed', number: 2,
+    arguments: { operators: ['data.read_excel_table', 'science.numpy_steps'] }, versions: ['3.0.0', '1.0.0'],
+    nodes: ['read', 'calculate'], execution_sha256: '1'.repeat(64), total_tokens: 264 }
+  Object.assign(result.result_review.facts, { answer: 'energy_J = 28', calculation: numpy.code })
+  const page = workbench('#task/original', { guidedResult: result })
+  await settle()
+  assert.match(page.text(), /run_python_plan/)
+  assert.match(page.text(), /science.numpy_steps/)
+  assert.match(page.text(), /264 tokens/)
+  assert.match(page.text(), /下载计算报告 MD/)
+  assert.match(page.text(), /下载技术明细 MD/)
+  assert.match(page.text(), /下载计算明细 CSV/)
+  const trace = page.nodes('table').find(n => n.props['aria-label'] === '科学计算明细')
+  assert.ok(trace)
+  assert.match(page.text(trace), /power.*6/)
+  assert.match(page.text(), /energy_J.*28/)
   assert.doesNotMatch(page.text(), /带截距/)
   assert.equal(page.requests.length, 0)
   page.app.unmount()

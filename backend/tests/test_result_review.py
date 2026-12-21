@@ -54,13 +54,15 @@ def test_human_decision_is_bound_to_published_evidence_with_the_correct_route_an
     assert not account
 
 
-@pytest.mark.parametrize("file", ["result_registry.json", "data/roads.csv", "inputs/confirmed/decision.json"])
+@pytest.mark.parametrize("file", ["result_registry.json", "data/roads.csv", "inputs/confirmed/decision.json",
+                                  "workspace_runtime.json", "execution_manifest.json"])
 def test_corrupted_evidence_cannot_be_adopted_or_exported(file, client, account):
     tid = calculated(client)
     decision = delivery(client, tid)["result_review"]
     path = Path(task_manager.get_task(tid)["work_dir"]) / file
     path.write_bytes(path.read_bytes()+b" ")
     assert decide(client, tid, decision).status_code == 409
+    assert client.get(url(tid) + "/calculation.md").status_code == 409
     assert client.get(url(tid) + "/review.md").status_code == 409
     assert client.get(url(tid) + "/delivery").status_code == 409
     assert not account
@@ -83,6 +85,10 @@ def test_return_to_plan_creates_one_pending_revision_and_preserves_spend_and_pre
     parent = delivery(client, tid)
     assert parent["answers"] == first["answers"] and parent["result_review"]["status"] == "returned"
     assert parent["result_review"]["next_task_id"] == child
+    report = client.get(url(tid) + "/calculation.md")
+    assert report.status_code == 200 and "已退回" in report.text and "已采纳" not in report.text
+    assert child in report.text and "改按距离，单位为公里" in report.text and "Bellman-Ford" in report.text
+    assert client.get(url(child) + "/calculation.md").status_code == 409
     assert client.get(url(tid) + "/review.md").status_code == 409
     assert client.get(url(child)).json()["model_budget"]["known_tokens"] == 110
     state = sheet(client, child)

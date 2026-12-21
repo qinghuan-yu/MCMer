@@ -56,6 +56,7 @@ def test_catalog_exposes_only_problem_independent_operator_ids() -> None:
         "regression.additive_formula",
         "regression.basis_least_squares",
         "regression.zero_intercept_grouped",
+        "science.numpy_steps",
     }
     assert not any("traffic" in item or "anchor" in item or "wuyi" in item for item in {item.operator_id for item in build_default_operator_registry().definitions()})
 

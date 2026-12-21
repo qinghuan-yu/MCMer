@@ -4,7 +4,7 @@
       <header class="page-header">
         <div>
           <h1>AI 设置</h1>
-          <p class="page-desc">仅在请 AI 拟方案、修改或解读时需要。本地计算无需设置。</p>
+          <p class="page-desc">请 AI 拟方案、调用计算工具或解读结果时需要配置。本地计算无需密钥。</p>
         </div>
         <button class="page-action" @click="$emit('new-task')">返回首页</button>
       </header>

@@ -5,6 +5,7 @@
     <ResultReview v-else-if="delivery.result_review && delivery.plan && delivery.confirmation"
       :task-id="taskId" :question="delivery.question" :confirmation="delivery.confirmation"
       :route="delivery.route" :formula="delivery.formula" :review="delivery.result_review" :plan="delivery.plan" :parent-id="delivery.parent_task_id"
+      :science="delivery.science" :tool-call="delivery.tool_call"
       :loading="loading || refreshing" @open="emit('open', $event)" @reload="load"
       @budget="(id, next) => emit('budget', id, next)" />
     <template v-else>
@@ -31,6 +32,9 @@
             {{ delivery.confirmation.draft.objective }} · 非负整数</span>
         </div>
         <p class="scope">{{ delivery.confirmation.note }}</p>
+        <p v-if="delivery.tool_call" class="scope">
+          本次已调用 {{ delivery.tool_call.name }}，用量 {{ delivery.tool_call.total_tokens }} tokens。计算未获完整核验，不能采纳。
+        </p>
         <SourceChecks v-if="delivery.confirmation.review" :review="delivery.confirmation.review"
           :resolutions="delivery.confirmation.resolutions ?? []" read-only />
         <div class="recalculate">
@@ -105,7 +109,7 @@ import DraftSummary from './DraftSummary.vue'
 import SourceChecks from './SourceChecks.vue'
 import ResultReview from './ResultReview.vue'
 import type { ModelBudget } from './ModelBudgetPanel.vue'
-import type { ModelConfirmation, HumanReview, Plan, RouteResult, FormulaResult } from '../modelSheet'
+import type { ModelConfirmation, HumanReview, Plan, RouteResult, FormulaResult, ScienceResult, ToolReceipt } from '../modelSheet'
 
 interface Delivery {
   confirmation?: ModelConfirmation
@@ -113,6 +117,8 @@ interface Delivery {
   result_review?: HumanReview
   route?: RouteResult
   formula?: FormulaResult
+  science?: ScienceResult
+  tool_call?: ToolReceipt
   offline_example: string
   example_mode?: 'scripted_repair' | 'recorded_actions'
   example_note?: string

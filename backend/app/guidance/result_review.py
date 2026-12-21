@@ -113,13 +113,20 @@ def _literal(text: str) -> str:
     return "\n".join("    " + line for line in text.splitlines())
 
 
-def review_markdown(task_id, delivery):
+def review_markdown(task_id, delivery, *, calculation_report=False):
     review = delivery["result_review"]
-    if review["status"] != "accepted":
+    accepted = review["status"] == "accepted"
+    if not calculation_report and not accepted:
         raise ValueError("请先核对并采纳本版结果。")
     plan = delivery["plan"]
-    lines = ["# 建模计算与复核记录", f"项目 {task_id}  ·  已采纳  ·  {review['recorded_at']}",
-             "## 确认的计算范围", _literal(plan["scope"])]
+    status = {"pending": "待复核", "returned": "已退回", "accepted": "已采纳"}[review["status"]]
+    lines = ["# 计算报告" if calculation_report else "# 建模计算与复核记录",
+             "  ·  ".join(filter(None, (f"项目 {task_id}", status, review["recorded_at"])))]
+    if review["next_task_id"]:
+        lines.append(_literal(f"请查看修订项目 {review['next_task_id']}。本版结果仅供追溯。"))
+    if parent := delivery.get("parent_task_id"):
+        lines.append(_literal(f"上一版项目 {parent}"))
+    lines.extend(["## 确认的计算范围", _literal(plan["scope"])])
     confirmation = delivery["confirmation"]
     choices = {item["id"]: item for item in confirmation["resolutions"]}
     decisions = []
@@ -135,13 +142,6 @@ def review_markdown(task_id, delivery):
         decisions.append(_literal(item["source"] + "\n" + note))
     if decisions:
         lines.extend(["## 原文与本版的差异", *decisions])
-    if trace := delivery.get("tool_call"):
-        lines.extend(["## 工具调用", _literal(
-            f"{trace['model']} · 第 {trace['number']} 次请求 · {trace['name']}\n"
-            + "\n".join(f"{node} → {op} v{version}" for node, op, version in zip(
-                trace["nodes"], trace["arguments"]["operators"], trace["versions"], strict=True))
-            + f"\n模型用量 {trace['total_tokens']} tokens，数值由本地算子计算。"
-            + f"\n工作区回执 code/tool_call.json\n执行清单摘要 {trace['execution_sha256']}")])
     for key in review["order"]:
         lines.extend(["## " + HEADINGS[key], _literal(review["facts"][key])])
     if calculation := delivery.get("science"):
@@ -163,9 +163,26 @@ def review_markdown(task_id, delivery):
         lines.extend(["## AI 解读与复核提示（未核验）", _literal(review["insight"] + "\n" + review["question"])])
     if review["feedback"]:
         lines.extend(["## 人工复核意见", _literal(review["feedback"])])
-    lines.extend(["## 原始题目", _literal(delivery["question"]), "## 复算材料",
-                  "原件与方案确认记录见工作区 inputs/confirmed/decision.json。数据见 data 目录。"
-                  "执行节点、登记结果与验证记录见 execution_manifest.json、result_registry.json 和 verification_report.json。",
-                  f"方案摘要 {plan['key']}", f"采纳版本 {review['key']}",
-                  "人工采纳表示用户认可这份计算。数学核验仅针对已确认的范围，不证明原题已完整解决。"])
+    lines.extend(["## 原始题目", _literal(delivery["question"]), "## 工具调用"])
+    if trace := delivery.get("tool_call"):
+        lines.append(_literal(
+            f"{trace['model']} · 第 {trace['number']} 次请求 · {trace['name']}\n"
+            f"模型用量 {trace['total_tokens']} tokens，数值由本地算子计算。\n"
+            f"工作区回执 code/tool_call.json\n请求摘要 {trace['request_sha256']}\n"
+            f"执行清单规范化摘要 {trace['execution_sha256']}"))
+    else:
+        lines.append("本机直接执行已确认的步骤，未请求模型调用计算工具。")
+    provenance = delivery["calculation_provenance"]
+    lines.append(_literal("\n".join(f"{node} → {op} v{version}" for node, op, version in provenance["nodes"])))
+    if runtime := provenance["runtime"]:
+        lines.append(_literal("运行环境  " + " · ".join(f"{k} {v}" for k, v in runtime.items())))
+    lines.extend(["## 复算材料", "工作区原件与执行清单的文件 SHA-256",
+                  _literal("\n".join(f"{name}  {digest}" for name, digest in provenance["sources"].items())
+                           + f"\nexecution_manifest.json  {provenance['manifest_sha256']}"),
+                  "方案确认记录见 inputs/confirmed/decision.json。执行步骤、登记结果与验证记录分别见 "
+                  "execution_plan.json、result_registry.json 和 verification_report.json。",
+                  "在 MCMer 的 backend 目录下运行以下命令，替换 ZIP 路径及下载时单独保存的摘要。",
+                  _literal('python -m scripts.verify_workspace "工作区.zip" --sha256 "下载时的SHA256"'),
+                  f"方案摘要 {plan['key']}", f"{'采纳版本' if accepted else '复核版本'} {review['key']}",
+                  "数学核验仅针对已确认的范围，不证明原题已完整解决。"])
     return "\n\n".join(lines) + "\n"

@@ -21,11 +21,18 @@
         <section :key="currentView" class="view-stage">
           <section v-if="currentView === 'new'" class="new-task" data-layout-anchor="new-panel">
             <h1>要解决什么问题？</h1>
-            <p class="intro">已有方案可以直接填写公式，在本机计算。请 AI 拟方案或解读结果时，确认发送后才计费。</p>
+            <p class="intro">和 AI 商讨方案，或填写已有的计算步骤。审核后在本机计算，逐步复核结果。AI 请求逐次确认计费。</p>
             <TaskInput @submit="handleSubmit" :loading="busy" />
             <section class="examples" aria-label="可编辑例题">
               <h2>试一个本地示例</h2>
               <div class="quick-examples">
+                <button class="science-example" :disabled="busy" @click="tryExample('numpy')">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M3 3v18h18M5 16l4-6 5 3 6-9M9 10v8m5-5v5m6-14v14" />
+                  </svg>
+                  <span><strong>用 NumPy 算电能</strong><small>从电压和电流算出功率，逐行核对积分结果</small></span>
+                  <span class="arrow" aria-hidden="true">→</span>
+                </button>
                 <button :disabled="busy" @click="tryExample('formula')">
                   <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <path d="M3 4v17h18M6 16l7-10 8 5M6 18l15-4" />
@@ -195,22 +202,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import ModelSheet from './components/ModelSheet.vue'
 import TaskInput from './components/TaskInput.vue'
 import TaskDelivery from './components/TaskDelivery.vue'
 import ModelBudgetPanel, { type ModelBudget } from './components/ModelBudgetPanel.vue'
 import ChatView from './components/ChatView.vue'
 import HistoryView from './components/HistoryView.vue'
-import PaperView from './components/PaperView.vue'
 import RevisionNotice from './components/RevisionNotice.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import type { WorkflowMode } from './constants/workflowModes'
-import type { Draft, FormulaDraft, SheetState } from './modelSheet'
+import type { Draft, FormulaDraft, ScienceDraft, SheetState } from './modelSheet'
 import type {
   SubproblemCapabilityPayload,
   VerificationLayerPayload,
 } from './verificationLayers'
+
+const PaperView = defineAsyncComponent(() => import('./components/PaperView.vue'))
 
 type TaskType = 'guidance' | 'writing' | 'polish'
 
@@ -406,9 +414,18 @@ async function tryExample(kind: Draft['kind']) {
   loadingExample.value = true
   try {
     const files: File[] = []
-    let initial: FormulaDraft | undefined
+    let initial: FormulaDraft | ScienceDraft | undefined
     let question = '变量 x 和 y 均为非负整数。最大化 x + 10y。\n须同时满足 x + 7y ≤ 17.5 和 x ≤ 3.5。\n求一组最优解和对应目标值。'
-    if (kind === 'formula') {
+    if (kind === 'numpy') {
+      const csv = '时间,电压,电流\n0,2,1\n1,4,1\n3,3,2\n6,2,2\n'
+      files.push(new File([csv], 'power.csv', { type: 'text/csv' }))
+      question = '时间单位为秒，电压单位为伏，电流单位为安。逐行计算功率，用梯形法积分求电能与电荷量，并报告峰值功率与按时长加权的平均功率。'
+      initial = { kind, filename: 'power.csv', sheet: '',
+        bindings: [{ name: 't', column: '时间' }, { name: 'u', column: '电压' }, { name: 'i', column: '电流' }],
+        code: ['power = u * i', 'energy_J = np.trapezoid(power, t)', 'charge_C = np.trapezoid(i, t)',
+          'peak_W = np.max(power)', 'avg_W = energy_J / (np.max(t) - np.min(t))'].join('\n'),
+        outputs: ['energy_J', 'charge_C', 'peak_W', 'avg_W'] }
+    } else if (kind === 'formula') {
       const csv = 't,总量\n0,5.5\n1,7\n2,8.5\n3,10\n4,11.5\n5,11\n6,10.5\n7,10\n8,9.5\n9,9\n'
       files.push(new File([csv], 'series.csv', { type: 'text/csv' }))
       question = '将总量分成基线和趋势。基线为 2+0.5*t，延迟 1 个时间单位，趋势为 a+b*t+c*max(t-k,0)。按 b≥0、c≤0，在整数 1 至 8 中选择折点 k，求两个分量在自身时刻 2 和 7 的值，检查重构误差。'
@@ -732,7 +749,7 @@ async function submitTask(
   body: Record<string, unknown>,
   taskType: TaskType,
   uploads: { file: File; purpose: string }[] = [],
-  initial?: FormulaDraft,
+  initial?: FormulaDraft | ScienceDraft,
 ) {
   if (submitting.value || isRunning.value) return
   submitting.value = true
@@ -765,7 +782,7 @@ async function submitTask(
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ version, source_digest, draft: initial }),
       })
-      if (!saved.ok) throw new Error('未保存示例公式，请在计算条件中重新填写。')
+      if (!saved.ok) throw new Error('未保存示例步骤，请在计算条件中重新填写。')
     }
     if (task.offline_example) {
       startWebSocket(taskId, false, currentView.value === 'new' ? 'new' : 'history', taskType)
@@ -788,7 +805,7 @@ function runExample(example: typeof examples[number]['id'] | typeof publicExampl
   return submitTask('/api/tasks', { task_type: 'guidance', question: '', offline_example: example }, 'guidance')
 }
 
-function handleSubmit(payload: TaskDraftPayload, initial?: FormulaDraft) {
+function handleSubmit(payload: TaskDraftPayload, initial?: FormulaDraft | ScienceDraft) {
   return submitTask('/api/tasks', {
     question: payload.question, task_type: 'guidance', modeling_mode: 'guided',
     review_requests: 4, expect_files: payload.files.length > 0,
@@ -1027,6 +1044,7 @@ h1 { font-size: clamp(26px, 3vw, 35px); line-height: 1.3; font-weight: 680; lett
 .examples { margin-top: 32px; }
 .examples h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 .quick-examples { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quick-examples .science-example { grid-column: 1 / -1; }
 .quick-examples button {
   display: flex; text-align: left; gap: 14px; align-items: center;
   background: white; border: 1px solid var(--line); padding: 17px 14px; border-radius: 12px;
