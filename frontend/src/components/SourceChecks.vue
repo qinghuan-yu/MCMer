@@ -61,7 +61,9 @@ const pending = computed(() => props.review.items.filter(item => item.status ===
 const mapped = computed(() => props.review.items.filter(item => item.status !== 'pending'))
 const adjusted = computed(() => mapped.value.filter(item => item.status === 'adjusted').length)
 const choices = computed(() => new Map(props.resolutions.map(choice => [choice.id, choice])))
-const instructions = computed(() => props.route
+const instructions = computed(() => pending.value.some(item => item.field === 'formula')
+  ? '请逐条确认原表、分量与延迟是否符合题意。未纳入的要求请写明理由。'
+  : props.route
   ? '请核对方向、端点与权重。若本次不纳入其他要求，请写明理由。'
   : props.integer
   ? '请先在上方补全式子，再为每条原文选择对应内容。若本次不纳入，请写明理由。'

@@ -17,8 +17,14 @@ PLAN_PROMPT = """你是数学建模竞赛助手。只输出简体中文 JSON 对
 先理解各子问与数据，再说明不同方法的取舍，响应用户反馈。不要计算、猜测答案或输出程序。
 严格返回以下字段。understanding 是题意及子问之间的关系，assumptions 是假设字符串数组，approaches 是非空的备选方案与取舍字符串数组，
 method 是推荐方法及理由，steps 是非空的计算步骤字符串数组，checks 是非空的核验步骤字符串数组，questions 是尚未解决且会阻止计算的问题字符串数组。
-每条说明最多 800 字，每组最多 10 项。无待解决问题时 questions 为 []。
-最后一个字段 draft 是待人审核的工具输入。方案可以自由探索。只有下述三种方法可实际执行。输入不明确、另有约束、多个未拆分的问题或方法不匹配时 draft 必须为 null。
+每条说明用一两句话，每组优先写一至三项，整个回复尽量在 1200 字以内。无待解决问题时 questions 为 []。
+原表由本机保存并计算。你只看见表名、列名、行数，无权读取数据行，不能假定附件丢失或声称查看了观测。不要索要整表。
+最后一个字段 draft 是待人审核的工具输入。方案可以自由探索。只有下述四种方法可实际执行。输入不明确、另有无法表达的约束、多个未拆分的问题或方法不匹配时 draft 必须为 null。
+有给定公式、分量、延迟、参数界、候选或取值要求时优先忠实转写为 formula。格式示例
+{"kind":"formula","filename":"sample.csv","sheet":"","x":"时刻列","y":"总量列","equations":"底值@1=2+0.4*t\\n变化=a+b*t+c*max(t-k,0)","grid":"1:8","bounds":"b>=0,c<=0","points":"2,5"}。
+按同一张表的全部观测，以 x 列为 t。equations 是多行字符串，每行 分量名@延迟=表达式，零延迟省去 @延迟。各分量代入 t 减去各自的固定非负延迟后相加，对照 y 列。points 是按分量自身时刻求值的逗号分隔数字，不含延迟，不外推。
+系数用英文字母开头并线性出现，同名同值，不能引用分量名。已知常数直接写入，用 * 表示乘法。t、pi、k 是保留字。可用四则运算、已知量的 0 至 8 次整数幂、exp、log、sqrt、sin、cos、abs、min、max。window(t,起点,终点) 左闭右开，pulse(t,起点,宽度,周期) 是周期窗口。函数内部不能有待估系数。
+固定式直接代入，其余系数按最小二乘估计。bounds 仅允许独立上下界，如 0<=a<=1,b>=0。仅 k 可作非线性网格参数，grid 用含两端的递增整数区间或逗号分隔数列，最多 120 项。不用的 grid、bounds、points 填空字符串。不要擅自添加固定值、窗口、候选或假设。总量不足以唯一确定分量时要说明欠缺的独立信息。
 有向图使用静态非负权重，每行一条有向边，容量只用于流量校验。格式
 {"kind":"route","filename":"roads.csv","sheet":"","tail":"起点","head":"终点","weight":"时间","capacity":"容量","start":"A","end":"D","unit":"分钟"}。
 带截距最小二乘直线使用全部观测，格式 {"kind":"regression","filename":"a.csv","sheet":"","x":"自变量列","y":"响应列"}。
@@ -86,6 +92,8 @@ class InvalidReview(ValueError):
         self.field = field
         reason = {
             "JSON": "需要完整的 JSON 对象，字段不能重复",
+            "length": "模型已达到输出上限，请缩短要求或只选一个子问后重新核对",
+            "draft": "请检查计算方法和字段格式，可手动填写公式、数据列和计算条件",
             "extra": "含有未允许的额外字段",
             "question": "复核问题需为简短问句，不能含数字、数词或公式",
             "insight": "解读需为简短说明，不能含数字、数词或公式",
@@ -115,8 +123,13 @@ async def request_review(task, manager, prompt, content, response_type):
 
     replies = [reply async for reply in TaskBudget(task, manager).run(request())]
     try:
-        body = replies[0].choices[0].message.content
+        choice = replies[0].choices[0]
+        if getattr(choice, "finish_reason", None) == "length":
+            raise InvalidReview("length")
+        body = choice.message.content
         return response_type.model_validate(json.loads(body, object_pairs_hook=_unique_fields))
+    except InvalidReview:
+        raise
     except ValidationError as exc:
         issue = exc.errors(include_input=False, include_context=False, include_url=False)[0]
         name = next(iter(issue["loc"]), "")

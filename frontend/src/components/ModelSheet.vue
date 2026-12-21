@@ -12,7 +12,9 @@
       </details>
       <section v-if="state.plan" class="plan">
         <div class="group-head">
-          <h2>题意理解</h2>
+          <h2>{{ edited ? '保存时的题意理解' : '题意理解' }}</h2>
+          <button v-if="!state.locked && draft.kind !== 'formula'" class="link shortcut"
+            :disabled="disabled" @click="openFormula">已有方案，填写公式</button>
           <span>{{ state.plan.origin === 'ai' ? 'AI 提议 · 请核对' : budget?.calls_total ? '本地整理' : '本地草案 · 未调用 AI' }}</span>
         </div>
         <p>{{ state.plan.understanding }}</p>
@@ -22,7 +24,7 @@
           <strong>{{ edited ? '上次保存的范围' : '本次计算范围' }}</strong>
           <p>{{ state.plan.scope }}</p>
         </div>
-        <aside v-if="state.plan.questions.length || state.plan.reason" class="unresolved">
+        <aside v-if="!edited && (state.plan.questions.length || state.plan.reason)" class="unresolved">
           <strong>{{ state.plan.reason }}</strong>
           <p v-for="q in state.plan.questions" :key="q">{{ q }}</p>
         </aside>
@@ -39,13 +41,18 @@
         </details>
         <p v-if="state.plan.feedback" class="note">已提交的修改意见　{{ state.plan.feedback }}</p>
         <p v-if="state.return_feedback && state.return_feedback !== state.plan.feedback" class="note">上版退回意见　{{ state.return_feedback }}</p>
-        <div v-if="!state.locked" class="refine">
+        <details v-if="!state.locked" class="refine"
+          :open="draft.kind !== 'formula' || !!state.return_feedback || state.ai.status === 'running'">
+          <summary>修改意见与 AI 辅助</summary>
+          <button v-if="draft.kind === 'formula' && state.return_feedback && !feedback.trim()"
+            class="link" :disabled="disabled" @click="feedback = state.return_feedback">将退回意见填入修改框</button>
           <textarea aria-label="方案修改意见" v-model="feedback" maxlength="1500" :disabled="disabled" rows="2"
             :placeholder="draft.kind === 'route' ? '有修改意见？例如「改按距离，单位为公里」或「从 A 到 C」' : '补充对题目的理解、假设或想比较的方法…'" />
           <div class="refine-actions">
             <small v-if="operation === 'plan' || state.ai.status === 'running'">
               正在生成方案　<button class="link" @click="stopSuggestion">停止请求</button>
             </small>
+            <small v-else-if="draft.kind === 'formula'">可直接在本机计算。请 AI 修改时会预览已保存的公式。</small>
             <small v-else>可多次修改。使用 AI 前先预览费用和材料。</small>
             <button v-if="draft.kind === 'route' && feedback.trim()" class="secondary" :disabled="disabled || dirty"
               @click="applyFeedback">本地修改</button>
@@ -55,13 +62,14 @@
               @received="receivePlan" @failed="requestFailed"
               @budget="(id, next) => emit('budget', id, next)" />
           </div>
-        </div>
+        </details>
       </section>
-      <details class="editor" aria-label="计算条件" :open="showEditor">
+      <details ref="editor" class="editor" aria-label="计算条件" :open="showEditor">
         <summary v-if="state.plan">{{ state.plan.draft ? '查看或修改计算条件' : '手动选择已支持的计算方法' }}
           <small v-if="missing">还需核对 {{ missing }} 条原文</small>
         </summary>
         <div class="mode" role="group" aria-label="模型类型">
+          <button :aria-pressed="draft.kind === 'formula'" :disabled="disabled" @click="selectKind('formula')">按公式计算</button>
           <button :aria-pressed="draft.kind === 'integer'" :disabled="disabled" @click="selectKind('integer')">整数规划</button>
           <button :aria-pressed="draft.kind === 'regression'" :disabled="disabled" @click="selectKind('regression')">一元回归</button>
           <button :aria-pressed="draft.kind === 'route'" :disabled="disabled" @click="selectKind('route')">有向最短路</button>
@@ -123,14 +131,14 @@
                 <label class="group">权重单位<input v-model.trim="draft.unit" aria-label="权重单位" :disabled="disabled" /></label>
               </div>
               <div v-else class="column-choice">
-                <label class="group">自变量 x
+                <label class="group">自变量 {{ draft.kind === 'formula' ? 't' : 'x' }}
                   <select v-model="draft.x" :disabled="disabled" aria-label="自变量">
                     <option value="">请选择列</option>
                     <option v-for="name in table.columns" :key="name" :value="name">{{ name }}</option>
                   </select>
                 </label>
                 <button class="swap" :disabled="disabled" @click="swap">⇄ 交换</button>
-                <label class="group">响应变量 y
+                <label class="group">{{ draft.kind === 'formula' ? '观测总量 y' : '响应变量 y' }}
                   <select v-model="draft.y" :disabled="disabled" aria-label="响应变量">
                     <option value="">请选择列</option>
                     <option v-for="name in table.columns" :key="name" :value="name">{{ name }}</option>
@@ -138,18 +146,21 @@
                 </label>
               </div>
               <div class="group">
-                <h2>数据预览 <small>前 {{ table.preview.length }} 行，共 {{ table.count }} 行</small></h2>
-                <div class="preview" tabindex="0">
-                  <table>
-                    <thead><tr><th v-for="name in table.columns" :key="name">{{ name }}</th></tr></thead>
-                    <tbody>
-                      <tr v-for="(row, i) in table.preview" :key="i">
-                        <td v-for="(cell, j) in row" :key="j">{{ cell }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+                <details :open="draft.kind !== 'formula'">
+                  <summary>数据预览 <small>前 {{ table.preview.length }} 行，共 {{ table.count }} 行</small></summary>
+                  <div class="preview" tabindex="0">
+                    <table>
+                      <thead><tr><th v-for="name in table.columns" :key="name">{{ name }}</th></tr></thead>
+                      <tbody>
+                        <tr v-for="(row, i) in table.preview" :key="i">
+                          <td v-for="(cell, j) in row" :key="j">{{ cell }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
                 <small v-if="draft.kind === 'route'">每行一条有向边。容量供流量核验，选路只按权重累加。</small>
+                <small v-else-if="draft.kind === 'formula'">使用两列的全部数值行。各分量按延迟相加，与原表总量比较。</small>
                 <small v-else>按所选两列的全部观测，用普通最小二乘法拟合带截距直线。数据须为完整数值。</small>
               </div>
             </template>
@@ -162,6 +173,43 @@
               <input type="file" accept=".csv,.xlsx" :disabled="disabled" @change="addTable" aria-label="添加数据表" />
             </label>
           </div>
+          <template v-if="draft.kind === 'formula'">
+            <label class="group">分量公式
+              <small>每行一个分量，未知系数用英文字母表示。用 * 写乘号。</small>
+              <textarea aria-label="分量公式" class="equations" v-model="draft.equations" rows="4"
+                maxlength="3200" spellcheck="false" :disabled="disabled"
+                :placeholder="'底值@1 = 2+0.5*t\n趋势 = a+b*t+c*max(t-k,0)'" />
+            </label>
+            <div class="options">
+              <label class="group">候选参数 k
+                <input aria-label="候选参数 k" :disabled="disabled" spellcheck="false" v-model="draft.grid"
+                  maxlength="1000" placeholder="1:8 或 0.2,0.4" />
+              </label>
+              <label class="group">系数边界
+                <input aria-label="系数边界" :disabled="disabled" spellcheck="false" v-model="draft.bounds"
+                  maxlength="1000" placeholder="b>=0,c<=0" />
+              </label>
+              <label class="group">取值点
+                <input aria-label="取值点" :disabled="disabled" spellcheck="false" v-model="draft.points"
+                  maxlength="400" placeholder="2,5" />
+              </label>
+            </div>
+            <div class="help">
+              <p>后三项按需填写。分量名后加 @1 表示延迟一个 t 单位，汇总时用 t−1，取值点按分量自身时刻计算。</p>
+              <details>
+                <summary>公式写法与计算限制</summary>
+                <p>固定式直接代入，例如 <code>底值 = 2+0.5*t</code>。未知系数须线性出现，例如 <code>响应 = a*exp(-k*t)+b</code>，同名系数会共享。不能把两个未知系数相乘或互相引用分量。</p>
+                <p>可用四则运算、已知量的 0 至 8 次整数幂、pi、abs、min、max、sin、cos、exp、log、sqrt。函数内只用 t、k 和已知常数。</p>
+                <p><code>window(t,起点,终点)</code> 在左闭右开区间内为 1。<code>pulse(t,起点,宽度,周期)</code> 将窗口周期重复。延迟也会作用于首行，请核对起始时刻前的公式是否成立。</p>
+                <p>最多 16 个分量、32 个待估系数、24 个取值点。k 只能从给定的至多 120 个候选中选择，1:8 包含两端。边界按系数分别指定，例如 <code>0&lt;=a&lt;=2</code>。不支持外推或任意脚本。</p>
+              </details>
+            </div>
+            <aside v-if="formulaPreview" :class="formulaPreview.ready ? 'scope' : 'unresolved'" role="status">
+              <strong>{{ formulaPreview.ready ? '待保存的计算范围' : '请修改计算条件' }}</strong>
+              <p class="equations">{{ formulaPreview.reason || formulaPreview.scope }}</p>
+              <small v-if="formulaPreview.ready">只检查了输入。确认计算时再检验参数能否唯一确定。</small>
+            </aside>
+          </template>
           <p v-if="checking" class="required" role="status">正在重新核对原文…</p>
           <p v-else-if="previewError" role="alert">
             {{ previewError }} <button v-if="!stale" class="link" :disabled="busy" @click="scheduleReview">重新核对</button>
@@ -175,7 +223,10 @@
           </aside>
           <div class="boundary">
             <p>{{ changeNote }}请核对是否遗漏条件。结果只适用于你确认的模型。</p>
-            <button v-if="!state.locked && changed && state.origin === 'local'" class="link" :disabled="disabled" @click="adopt">恢复本地建议</button>
+            <button v-if="!state.locked && edited && state.draft.kind === 'formula'" class="link"
+              :disabled="disabled" @click="resetDraft(state.draft)">恢复已保存的公式</button>
+            <button v-else-if="!state.locked && draft.kind !== 'formula' && changed && state.origin === 'local'"
+              class="link" :disabled="disabled" @click="adopt">恢复本地建议</button>
           </div>
         </div>
       </details>
@@ -225,7 +276,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import type { Draft, Resolution, SheetState, SourceReview, TableSample } from '../modelSheet'
 import DraftSummary from './DraftSummary.vue'
 import ModelBudgetPanel, { type ModelBudget } from './ModelBudgetPanel.vue'
@@ -243,6 +294,7 @@ const emit = defineEmits<{
 const url = '/api/tasks/' + encodeURIComponent(props.taskId)
 const state = ref<SheetState>()
 const draft = ref<Draft>()
+const editor = ref<HTMLDetailsElement>()
 const comparison = ref<SourceReview>()
 const resolutions = ref<Resolution[]>([])
 const checking = ref(false)
@@ -261,6 +313,7 @@ const busy = computed(() => !!operation.value || state.value?.ai.status === 'run
 const disabled = computed(() => busy.value || !!state.value?.locked || stale.value)
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(state.value?.suggestion))
 const edited = computed(() => !!state.value && JSON.stringify(draft.value) !== JSON.stringify(state.value.draft))
+const formulaPreview = computed(() => edited.value ? comparison.value?.formula_preview : undefined)
 const dirty = computed(() => edited.value || JSON.stringify(resolutions.value) !== JSON.stringify(state.value?.resolutions ?? []))
 const unsaved = computed(() => dirty.value || !!feedback.value.trim())
 const savedLabel = computed(() => {
@@ -269,7 +322,8 @@ const savedLabel = computed(() => {
   if (stale.value) return '版本已改变'
   return unsaved.value ? '草稿未保存' : '项目已保存'
 })
-const changeNote = computed(() => changed.value ? '模型与初始建议不同。' :
+const changeNote = computed(() => draft.value?.kind === 'formula' && changed.value ? '按手填公式计算。' :
+  changed.value ? '模型与初始建议不同。' :
   state.value?.origin === 'ai' ? '内容来自 AI 建议。' : '内容由本地规则提取。')
 const tableIndex = computed(() => {
   const current = draft.value
@@ -289,10 +343,11 @@ const requiredInput = computed(() => {
     if (!item.start || !item.end || item.start === item.end || !item.unit) return '请指定不同的起点、终点和权重单位。'
     return ''
   }
-  if (item.kind === 'regression') {
+  if (item.kind === 'regression' || item.kind === 'formula') {
     if (!table.value) return state.value?.tables.length ? '请选择数据表。' : '请先添加数据表。'
     if (!table.value.columns.includes(item.x) || !table.value.columns.includes(item.y)) return '请选择自变量和响应变量。'
     if (item.x === item.y) return '请选择两个不同的列。'
+    if (item.kind === 'formula' && !item.equations.trim()) return '请填写至少一个分量公式。'
     return ''
   }
   if (!item.variables.length) return '请填写决策变量。'
@@ -326,13 +381,25 @@ function addRow() {
 function removeRow(index: number) {
   if (draft.value?.kind === 'integer') draft.value.constraints.splice(index, 1)
 }
-function blankTable(kind: 'regression' | 'route', table?: TableSample): Draft {
+function blankTable(kind: 'regression' | 'route' | 'formula', table?: TableSample): Draft {
   const ref = { filename: table?.filename || '', sheet: table?.sheet || '' }
+  if (kind === 'formula') {
+    const current = draft.value?.kind === 'formula' ? draft.value : { equations: '', grid: '', bounds: '', points: '' }
+    return { ...current, ...ref, kind, x: '', y: '' }
+  }
   return kind === 'route'
     ? { ...ref, kind, tail: '', head: '', weight: '', capacity: '', start: '', end: '', unit: '' }
     : { ...ref, kind, x: '', y: '' }
 }
 const alternate: Partial<Record<Draft['kind'], Draft>> = {}
+async function openFormula() {
+  selectKind('formula')
+  await nextTick()
+  if (editor.value) {
+    editor.value.open = true
+    editor.value.querySelector?.<HTMLElement>('select, input, textarea')?.focus()
+  }
+}
 function selectKind(kind: Draft['kind']) {
   if (!draft.value || draft.value.kind === kind || !state.value) return
   alternate[draft.value.kind] = draft.value
@@ -349,7 +416,7 @@ function selectTable(event: Event) {
 }
 function swap() {
   const item = draft.value
-  if (item?.kind === 'regression') [item.x, item.y] = [item.y, item.x]
+  if (item?.kind === 'regression' || item?.kind === 'formula') [item.x, item.y] = [item.y, item.x]
 }
 function adopt() {
   if (!state.value || (dirty.value && !window.confirm('使用建议替换当前未保存的条件？'))) return
@@ -412,7 +479,9 @@ function review(payload: SheetState) {
   cancelPreview()
   const first = !state.value
   state.value = payload
-  if (first && payload.version === 0 && !payload.locked) feedback.value = payload.return_feedback ?? ''
+  if (first && payload.version === 0 && !payload.locked && payload.draft.kind !== 'formula') {
+    feedback.value = payload.return_feedback ?? ''
+  }
   for (const kind of Object.keys(alternate)) delete alternate[kind as Draft['kind']]
   comparison.value = payload.review
   resolutions.value = payload.resolutions ?? []
@@ -531,8 +600,13 @@ async function addTable(event: Event) {
   } finally {
     operation.value = ''
   }
-  const kind = draft.value?.kind
-  if (await call('') && kind && kind !== 'integer' && state.value?.draft.kind === 'integer') selectKind(kind)
+  const before = draft.value
+  if (!await call('') || !before || before.kind === 'integer') return
+  if (before.kind === 'formula') {
+    const tables = state.value.tables.filter(t => t.filename === file.name)
+    resetDraft({ ...before, filename: tables.length === 1 ? file.name : '', sheet: tables.length === 1 ? tables[0].sheet : '',
+      x: '', y: '' })
+  } else if (state.value.draft.kind === 'integer') selectKind(before.kind)
 }
 function guard(event: BeforeUnloadEvent) {
   if (!unsaved.value) return
@@ -615,11 +689,21 @@ td { border-top: 1px solid var(--line); }
 .plan h2:not(:first-child), .plan h3 { margin-top: 12px; }
 .plan h3 { font-size: 14px; }
 .plan .group-head span, .plan .note { font-size: 13px; color: var(--muted); }
+.plan .group-head { flex-wrap: wrap; gap: 4px 12px; }
+.shortcut { margin-right: auto; }
+.equations { font-family: Consolas, 'Microsoft YaHei', monospace; white-space: pre-wrap; }
+.options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.help { color: var(--muted); font-size: 13px; }
+.help details, .help details p { margin-top: 6px; }
+.help code { color: var(--text); }
+.body .scope { margin: 0; }
+.body textarea:disabled { background: #f4f7fb; }
 .plan .note, .plan details, .plan .unresolved { margin-top: 12px; }
 .plan ul, .plan ol { padding-left: 21px; }
 .scope { background: #f0f5ff; color: #173e7c; padding: 11px 15px; border-radius: 8px; margin: 14px 0; }
 .scope p { font-size: 15px; }
 .refine { padding-top: 14px; border-top: 1px solid var(--line); margin-top: 14px; }
+.refine summary { margin-bottom: 6px; }
 textarea { width: 100%; padding: 9px 12px; resize: vertical; background: white; color: var(--text);
   border: 1px solid #c9d2e0; border-radius: 8px; font-size: 14px; line-height: 1.5; vertical-align: top; }
 .refine-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -632,7 +716,8 @@ textarea { width: 100%; padding: 9px 12px; resize: vertical; background: white; 
   .plan { padding: 14px; }
   .refine-actions small { width: 100%; }
   .refine-actions textarea, textarea { font-size: 16px; }
-  .mode { flex-wrap: wrap; gap: 12px; }
+  .mode { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 12px; }
+  .options { grid-template-columns: minmax(0,1fr); }
   .editor > summary { padding: 12px 14px; }
 }
 @media (max-width: 600px) {

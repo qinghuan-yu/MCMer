@@ -27,7 +27,15 @@ export interface RouteDraft {
   unit: string
 }
 
-export type Draft = IntegerDraft | LineDraft | RouteDraft
+export interface FormulaDraft extends Omit<LineDraft, 'kind'> {
+  kind: 'formula'
+  equations: string
+  grid: string
+  bounds: string
+  points: string
+}
+
+export type Draft = IntegerDraft | LineDraft | RouteDraft | FormulaDraft
 
 export interface Plan {
   key: string
@@ -71,6 +79,22 @@ export interface RouteResult {
   total: number
 }
 
+export interface FormulaResult {
+  kind: 'additive_formula'
+  selected: number | null
+  parameters: Record<string, number>
+  rank: number
+  x: number[]
+  observed: number[]
+  predicted: number[]
+  residuals: number[]
+  components: Record<string, number[]>
+  points: { x: number; values: Record<string, number> }[]
+  metrics: { rmse: number; mae: number; max_abs_residual: number }
+  baseline_metrics: { rmse: number; max_abs_residual: number }
+  scores: { k: number; rmse: number }[]
+}
+
 export interface SourceCheck {
   id: number
   source: string
@@ -86,6 +110,7 @@ export interface SourceReview {
   items: SourceCheck[]
   targets: string[]
   hint: string
+  formula_preview?: Pick<Plan, 'ready' | 'reason' | 'scope'>
 }
 
 export type Resolution = { id: number; key: string } & (

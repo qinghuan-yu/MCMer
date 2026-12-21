@@ -1624,3 +1624,170 @@ test('the same returned feedback is only shown once after it has taken effect', 
   assert.doesNotMatch(page.text(), /未调用 AI/)
   page.app.unmount()
 })
+
+const formula = { kind: 'formula', filename: 'test.csv', sheet: '', x: 't', y: 'y',
+  equations: '基值@1=2+0.5*t\n变化=a+b*t+c*max(t-k,0)', grid: '1:3', bounds: 'b>=0', points: '1,2' }
+const formulaReview = { key: '1'.repeat(64), hint: '', targets: ['本版全部公式及取值条件'],
+  items: [{ ...stockCheck, id: 1, source: '按给定公式分解。', field: 'formula', allowed: ['本版全部公式及取值条件'] }] }
+const seriesTable = { filename: 'test.csv', sheet: '', columns: ['t', 'y'], count: 5, preview: [['0','3']] }
+function formulas() {
+  const options = planned()
+  Object.assign(options.sheet, {
+    draft: formula, suggestion: formula, origin: 'ai', tables: [seriesTable], review: formulaReview,
+    plan: { ...options.sheet.plan, draft: formula, origin: 'ai', method: '联合拟合', scope: formula.equations },
+  })
+  return options
+}
+
+test('formula demo saves only the editable example and its CSV without execution or model traffic', async () => {
+  const page = workbench('', formulas())
+  page.nodes('textarea')[0].props['onUpdate:modelValue']('不要使用私有内容')
+  await page.click('试算分段公式')
+  assert.equal(page.requests.length, 3)
+  const [create, upload, saved] = page.requests
+  assert.equal(create.body.modeling_mode, 'guided')
+  assert.doesNotMatch(JSON.stringify(create.body), /私有/)
+  assert.equal(saved.body.draft.kind, 'formula')
+  assert.equal(saved.body.draft.filename, upload.body.get('file').name)
+  assert.match(saved.body.draft.equations, /max\(t-k,0\)/)
+  assert.match(saved.url, /model-sheet$/)
+  assert.equal(saved.body.confirm, undefined)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('formula editor offers local checks, clear delay semantics and preserves formulas on a new sheet', async () => {
+  const option = planned()
+  option.sheet.review = { ...formulaReview, items: [] }
+  option.sheet.tables = [seriesTable]
+  option.preview = async (draft: any) => Response.json({ ...formulaReview,
+    formula_preview: { ready: false, reason: '待估参数只能线性出现', scope: draft.equations } })
+  const page = workbench('#task/original', option)
+  await settle()
+  await page.click('填写公式')
+  assert.match(page.text(), /分量.*延迟/)
+  assert.doesNotMatch(page.text(), /带截距的直线|拟合带截距直线/)
+  const set = (tag: string, label: string, value: string) => {
+    const input = page.nodes(tag).find(n => n.props['aria-label'] === label)
+    assert.ok(input, label)
+    input.props['onUpdate:modelValue'](value)
+  }
+  set('select', '自变量', 't')
+  set('select', '响应变量', 'y')
+  set('input', '候选参数 k', '1:3')
+  set('input', '系数边界', 'a>=0')
+  set('input', '取值点', '1,2')
+  await fill(page, '分量公式', '曲线=a*b*t')
+  await settle()
+  assert.match(page.text(), /待估参数只能线性出现/)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))?.props.disabled)
+  assert.equal(page.requests.at(-1)?.body.draft.x, 't')
+  await page.click('交换')
+  await settle()
+  assert.equal(page.requests.at(-1)?.body.draft.x, 'y')
+  page.nodes('select').find(n => n.props.id === 'source-table')!.props.onChange({ target: { value: '-1' } })
+  await settle()
+  assert.deepEqual(page.requests.at(-1)?.body.draft, { ...formula, x: '', y: '', filename: '',
+    equations: '曲线=a*b*t', bounds: 'a>=0' })
+  assert.ok(page.requests.every(r => r.url.endsWith('/review')))
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('formula proposals from AI require explicit human mapping and the current plan key', async () => {
+  const page = workbench('#task/original', formulas())
+  await settle()
+  assert.match(page.text(), /AI 提议/)
+  assert.doesNotMatch(page.text(), /带截距/)
+  assert.ok(page.nodes('textarea').find(n => n.props['aria-label'] === '分量公式'))
+  const start = page.nodes('button').find(n => page.text(n).includes('确认并计算'))!
+  assert.ok(start.props.disabled)
+  const select = page.nodes('select').find(n => n.props['aria-label'] === '原文 1 的处理方式')!
+  select.props.onChange({ target: { value: formulaReview.targets[0] } })
+  await nextTick()
+  await page.click('确认并计算')
+  assert.deepEqual(page.requests[0].body.draft, formula)
+  assert.equal(page.requests[0].body.plan_key, 'd'.repeat(64))
+  assert.equal(page.requests[0].body.resolutions[0].target, formulaReview.targets[0])
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('a saved formula can be restored without silently switching to the original linear model', async () => {
+  const option = formulas()
+  const line = { kind: 'regression', filename: 'test.csv', sheet: '', x: 't', y: 'y' }
+  Object.assign(option.sheet, { origin: 'local', suggestion: line })
+  option.sheet.plan.origin = 'local'
+  const page = workbench('#task/original', option)
+  await settle()
+  assert.doesNotMatch(page.text(), /恢复本地建议/)
+  assert.match(page.text(), /已保存的公式/)
+  await fill(page, '分量公式', '临时=3*t')
+  await settle()
+  await page.click('恢复已保存的公式')
+  assert.ok(page.nodes('textarea').find(n => n.props['aria-label'] === '分量公式'))
+  assert.match(page.text(), /项目已保存/)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
+test('returned formulas keep the note visible without treating it as a new unsent model request', async () => {
+  const option = formulas()
+  Object.assign(option.sheet, { version: 0, return_feedback: '复核第三秒' })
+  option.preview = async () => Response.json(formulaReview)
+  const page = workbench('#task/original', option)
+  await settle()
+  assert.match(page.text(), /上版退回意见.*复核第三秒/)
+  assert.doesNotMatch(page.text(), /修改意见尚未应用|草稿未保存/)
+  const points = page.nodes('input').find(n => n.props['aria-label'] === '取值点')!
+  points.props['onUpdate:modelValue']('1,3')
+  await settle()
+  page.nodes('select').find(n => n.props['aria-label'] === '原文 1 的处理方式')!
+    .props.onChange({target: {value: formulaReview.targets[0]}})
+  await nextTick()
+  await page.click('保存草稿')
+  await settle()
+  assert.match(page.text(), /上版退回意见.*复核第三秒/)
+  assert.equal(page.requests.length, 2)
+  assert.equal(page.sockets.length, 0)
+  assert.ok(!page.nodes('button').find(n => page.text(n).includes('确认并计算'))?.props.disabled)
+  await page.click('确认并计算')
+  assert.equal(page.requests.at(-1)?.body.draft.points, '1,3')
+  assert.equal(page.sockets.length, 1)
+  page.app.unmount()
+})
+
+test('formula review preserves verified numbers, separates delayed and source values, and shows all candidates', async () => {
+  const result = reviewPage() as any
+  delete result.route
+  result.confirmation = { draft: formula, suggestion: formula, edited: false, note: '以标定值为条件' }
+  result.plan = formulas().sheet.plan
+  result.formula = {
+    kind: 'additive_formula', parameters: { a: 1, b: 1, c: -2 }, selected: 2, rank: 3,
+    scores: [{ k: 1, rmse: 0.301 }, { k: 2, rmse: 1e-14 }, { k: 3, rmse: 0.302 }],
+    x: [0, 1, 2, 3, 4], observed: [2.5, 4, 5.5, 5, 4.5], predicted: [2.5, 4, 5.5, 5, 4.5],
+    residuals: [0, 0, 0, 0, -2e-14], components: { 基值: [1.5, 2, 2.5, 3, 3.5], 变化: [1,2,3,2,1] },
+    points: [{ x: 1, values: { 基值: 2.5, 变化: 2 } }, { x: 2, values: { 基值: 3, 变化: 3 } }],
+    metrics: { rmse: 1.2345678912345e-14, mae: 4e-15, max_abs_residual: 2e-14 }, baseline_metrics: { rmse: 1.05 },
+  }
+  Object.assign(result.result_review.facts, { answer: 'k = 2', method: '从原表重建', calculation: formula.equations,
+    verification: '全部候选均复算', limits: '无法证明分量是真值' })
+  const page = workbench('#task/original', { guidedResult: result })
+  await settle()
+  const find = (label: string) => page.nodes('table').find(n => n.props['aria-label'] === label)!
+  assert.ok(find('逐行复算'), 'every observation must be available for review')
+  assert.match(page.text(find('逐行复算')), /1\.5.*-2e-14/)
+  assert.match(page.text(find('分量原时刻取值')), /2\.5/)
+  assert.match(page.text(find('候选误差')), /0\.301.*1e-14.*0\.302/)
+  assert.match(page.text(), /下载逐行数据 CSV/)
+  assert.match(page.text(), /按延迟|延迟后/)
+  assert.match(page.text(), /b>=0/)
+  const rmse = page.nodes('dd').find(n => n.props.title === '1.2345678912345e-14')!
+  assert.equal(page.text(rmse), '1.23457e-14')
+  await page.click('残差')
+  assert.match(page.text(), /-2e-14/)
+  assert.ok(page.nodes('span').some(n => n.props.title === '-1e-14' && page.text(n) === '-1e-14'))
+  assert.doesNotMatch(page.text(), /带截距/)
+  assert.equal(page.requests.length, 0)
+  page.app.unmount()
+})

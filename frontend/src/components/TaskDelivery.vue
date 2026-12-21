@@ -4,7 +4,7 @@
     <p v-else-if="!delivery">正在读取本次交付…</p>
     <ResultReview v-else-if="delivery.result_review && delivery.plan && delivery.confirmation"
       :task-id="taskId" :question="delivery.question" :confirmation="delivery.confirmation"
-      :route="delivery.route" :review="delivery.result_review" :plan="delivery.plan" :parent-id="delivery.parent_task_id"
+      :route="delivery.route" :formula="delivery.formula" :review="delivery.result_review" :plan="delivery.plan" :parent-id="delivery.parent_task_id"
       :loading="loading || refreshing" @open="emit('open', $event)" @reload="load"
       @budget="(id, next) => emit('budget', id, next)" />
     <template v-else>
@@ -105,13 +105,14 @@ import DraftSummary from './DraftSummary.vue'
 import SourceChecks from './SourceChecks.vue'
 import ResultReview from './ResultReview.vue'
 import type { ModelBudget } from './ModelBudgetPanel.vue'
-import type { ModelConfirmation, HumanReview, Plan, RouteResult } from '../modelSheet'
+import type { ModelConfirmation, HumanReview, Plan, RouteResult, FormulaResult } from '../modelSheet'
 
 interface Delivery {
   confirmation?: ModelConfirmation
   plan?: Plan
   result_review?: HumanReview
   route?: RouteResult
+  formula?: FormulaResult
   offline_example: string
   example_mode?: 'scripted_repair' | 'recorded_actions'
   example_note?: string

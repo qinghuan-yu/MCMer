@@ -4,7 +4,8 @@
       <h2>答案与计算过程</h2>
       <span :class="review.status">{{ labels[review.status] }}</span>
     </header>
-    <p class="answer">{{ review.facts.answer }}</p>
+    <FormulaResults v-if="formula" :result="formula" :task-id="taskId" />
+    <p v-else class="answer">{{ review.facts.answer }}</p>
     <dl>
       <template v-for="name in review.order.slice(1)" :key="name">
         <dt>{{ headings[name] }}</dt>
@@ -65,11 +66,12 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import type { Fact, ModelConfirmation, Plan, HumanReview, RouteResult } from '../modelSheet'
+import type { Fact, ModelConfirmation, Plan, HumanReview, RouteResult, FormulaResult } from '../modelSheet'
 import type { ModelBudget } from './ModelBudgetPanel.vue'
 import ReviewRequest from './ReviewRequest.vue'
 import DraftSummary from './DraftSummary.vue'
 import SourceChecks from './SourceChecks.vue'
+import FormulaResults from './FormulaResults.vue'
 
 const props = defineProps<{
   taskId: string
@@ -79,6 +81,7 @@ const props = defineProps<{
   plan: Plan
   confirmation: ModelConfirmation
   route?: RouteResult
+  formula?: FormulaResult
   loading: boolean
 }>()
 const emit = defineEmits<{

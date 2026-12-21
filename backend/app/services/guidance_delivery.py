@@ -277,6 +277,12 @@ def delivery_summary(task: dict) -> dict:
         blocked_ids = {entry["subproblem_id"] for entry in blocked}
         for entry in blocked:
             sid = entry["subproblem_id"]
+            if "confirmation" in result and entry.get("failed_operator_id") == "regression.additive_formula":
+                reason = (entry.get("reason") or "").removeprefix("ValueError: ")
+                if not any("\u4e00" <= c <= "\u9fff" for c in reason):
+                    reason = "请检查公式定义域、参数边界和各列量级。"
+                result["missing"].append(f"未发布公式结果。{reason}可点“调整条件重算”保留原表并重新审核。")
+                continue
             if "confirmation" in result and entry.get("failed_operator_id") == "optimization.milp":
                 if entry.get("reason") == "ValueError: MILP model is infeasible":
                     result["missing"].append("求解器未找到满足全部约束的非负整数解。请核对约束方向和右端数值，再点“调整条件重算”。")

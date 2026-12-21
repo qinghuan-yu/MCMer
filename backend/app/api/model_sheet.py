@@ -158,7 +158,8 @@ class PlanConsent(Consent, PlanRequest):
 def _disclosed_plan(task_id, req):
     task, digest = _current(task_id, req)
     state = _state(task, digest)
-    previous = state["plan"] if req.feedback.strip() or task.get("model_plan") else None
+    include_plan = req.feedback.strip() or task.get("model_plan") or state["draft"]["kind"] == "formula"
+    previous = state["plan"] if include_plan else None
     content = review_ai.proposal_input(state["question"], state["tables"], previous, req.feedback)
     return task, digest, review_ai.preflight(task, review_ai.PLAN_PROMPT, content)
 
@@ -231,7 +232,12 @@ def _preview(task, digest, draft):
 @router.post("/review")
 async def review_sheet(task_id: str, req: Save):
     task, digest = _current(task_id, req)
-    return _preview(task, digest, req.draft)
+    review = _preview(task, digest, req.draft)
+    if req.draft.kind == "formula":
+        # Only the saved plan can be approved. A typing preview has no plan key.
+        plan = make_plan(Path(task["work_dir"]), digest, req.draft.model_dump(), guidance_question_text(task))
+        return {**review.model_dump(), "formula_preview": plan.model_dump(include={"ready", "reason", "scope"})}
+    return review
 
 
 @router.put("")

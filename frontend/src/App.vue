@@ -21,11 +21,19 @@
         <section :key="currentView" class="view-stage">
           <section v-if="currentView === 'new'" class="new-task" data-layout-anchor="new-panel">
             <h1>要解决什么问题？</h1>
-            <p class="intro">先审核方案，再在本机计算。请 AI 拟方案或解读结果时，确认发送后才计费。</p>
+            <p class="intro">已有方案可以直接填写公式，在本机计算。请 AI 拟方案或解读结果时，确认发送后才计费。</p>
             <TaskInput @submit="handleSubmit" :loading="busy" />
             <section class="examples" aria-label="可编辑例题">
               <h2>试一个本地示例</h2>
               <div class="quick-examples">
+                <button :disabled="busy" @click="tryExample('formula')">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M3 4v17h18M6 16l7-10 8 5M6 18l15-4" />
+                    <circle cx="13" cy="6" r="2" fill="white" />
+                  </svg>
+                  <span><strong>试算分段公式</strong><small>估计折点，核对各分量和残差</small></span>
+                  <span class="arrow" aria-hidden="true">→</span>
+                </button>
                 <button :disabled="busy" @click="tryExample('route')">
                   <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <path d="M5 11 10 5m4 0 5 6m0 3-5 5m-4 0-5-5" />
@@ -198,6 +206,7 @@ import PaperView from './components/PaperView.vue'
 import RevisionNotice from './components/RevisionNotice.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import type { WorkflowMode } from './constants/workflowModes'
+import type { Draft, FormulaDraft, SheetState } from './modelSheet'
 import type {
   SubproblemCapabilityPayload,
   VerificationLayerPayload,
@@ -392,13 +401,20 @@ const sheetChanged = ref(false)
 const loadingExample = ref(false)
 const busy = computed(() => submitting.value || isRunning.value || loadingExample.value)
 
-async function tryExample(kind: 'integer' | 'regression' | 'route') {
+async function tryExample(kind: Draft['kind']) {
   if (busy.value) return
   loadingExample.value = true
   try {
     const files: File[] = []
+    let initial: FormulaDraft | undefined
     let question = '变量 x 和 y 均为非负整数。最大化 x + 10y。\n须同时满足 x + 7y ≤ 17.5 和 x ≤ 3.5。\n求一组最优解和对应目标值。'
-    if (kind === 'route') {
+    if (kind === 'formula') {
+      const csv = 't,总量\n0,5.5\n1,7\n2,8.5\n3,10\n4,11.5\n5,11\n6,10.5\n7,10\n8,9.5\n9,9\n'
+      files.push(new File([csv], 'series.csv', { type: 'text/csv' }))
+      question = '将总量分成基线和趋势。基线为 2+0.5*t，延迟 1 个时间单位，趋势为 a+b*t+c*max(t-k,0)。按 b≥0、c≤0，在整数 1 至 8 中选择折点 k，求两个分量在自身时刻 2 和 7 的值，检查重构误差。'
+      initial = { kind, filename: 'series.csv', sheet: '', x: 't', y: '总量',
+        equations: '基线@1 = 2+0.5*t\n趋势 = a+b*t+c*max(t-k,0)', grid: '1:8', bounds: 'b>=0,c<=0', points: '2,7' }
+    } else if (kind === 'route') {
       const edges = '起点,终点,时间,距离,容量\nA,B,2,4,10\nB,D,2,4,10\nA,C,4,1,10\nC,D,2,2,10\n'
       files.push(new File([edges], 'roads.csv', { type: 'text/csv' }))
       question = '在有向路网中，从 A 到 D 找出总时间最短的路径，时间单位为分钟。'
@@ -409,7 +425,7 @@ async function tryExample(kind: 'integer' | 'regression' | 'route') {
       question = '附件 observations.xlsx 的工作表 observations 含有 11 对观测。x1 是自变量，y1 是响应变量。\n请用全部观测做带截距的一元线性回归，报告截距和斜率。'
     }
     if (currentView.value === 'new') {
-      await handleSubmit({ question, files, primarySource: '' })
+      await handleSubmit({ question, files, primarySource: '' }, initial)
     }
   } catch (error) {
     window.alert(error instanceof Error ? error.message : '无法加载示例。')
@@ -716,6 +732,7 @@ async function submitTask(
   body: Record<string, unknown>,
   taskType: TaskType,
   uploads: { file: File; purpose: string }[] = [],
+  initial?: FormulaDraft,
 ) {
   if (submitting.value || isRunning.value) return
   submitting.value = true
@@ -739,6 +756,17 @@ async function submitTask(
     for (const { file, purpose } of uploads) {
       await uploadTaskFile(taskId, file, purpose)
     }
+    if (initial) {
+      const url = '/api/tasks/' + encodeURIComponent(taskId) + '/model-sheet'
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('无法读取示例原表，请重新核对。')
+      const { version, source_digest }: SheetState = await response.json()
+      const saved = await fetch(url, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version, source_digest, draft: initial }),
+      })
+      if (!saved.ok) throw new Error('未保存示例公式，请在计算条件中重新填写。')
+    }
     if (task.offline_example) {
       startWebSocket(taskId, false, currentView.value === 'new' ? 'new' : 'history', taskType)
     } else {
@@ -760,13 +788,13 @@ function runExample(example: typeof examples[number]['id'] | typeof publicExampl
   return submitTask('/api/tasks', { task_type: 'guidance', question: '', offline_example: example }, 'guidance')
 }
 
-function handleSubmit(payload: TaskDraftPayload) {
+function handleSubmit(payload: TaskDraftPayload, initial?: FormulaDraft) {
   return submitTask('/api/tasks', {
     question: payload.question, task_type: 'guidance', modeling_mode: 'guided',
     review_requests: 4, expect_files: payload.files.length > 0,
   }, 'guidance', payload.files.map(file => ({
     file, purpose: file.name === payload.primarySource ? 'question_source' : 'supplementary_data',
-  })))
+  })), initial)
 }
 
 function handleRemodel(taskId: string, question: string, file?: File) {
@@ -998,7 +1026,7 @@ h1 { font-size: clamp(26px, 3vw, 35px); line-height: 1.3; font-weight: 680; lett
 .intro { color: #535f73; font-size: 15px; line-height: 1.7; margin: 11px 0 24px; }
 .examples { margin-top: 32px; }
 .examples h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
-.quick-examples { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.quick-examples { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .quick-examples button {
   display: flex; text-align: left; gap: 14px; align-items: center;
   background: white; border: 1px solid var(--line); padding: 17px 14px; border-radius: 12px;
