@@ -203,9 +203,15 @@ async def request_plan(task_id: str, req: PlanConsent):
     plan = make_plan(Path(task["work_dir"]), digest, draft, preview["input"]["question"],
                      ai=suggested, feedback=req.feedback)
     proposal = {"source_digest": digest, "draft": draft} if draft else None
-    saved = {**proposal, "resolutions": []} if proposal else None
+    # A discussion without an executable draft must not erase the team's
+    # formula. It remains editable, with no decisions or authority to run.
+    previous = task.get("model_draft") or {}
+    retained = previous.get("draft") if previous.get("source_digest") == digest else None
+    saved = proposal
+    if not proposal and retained and retained["kind"] == "formula":
+        saved = {"source_digest": digest, "draft": retained}
     return _save(task, digest, model_plan=plan.model_dump(), model_suggestion=proposal,
-                 model_draft=saved, suggestion_status="returned")
+                 model_draft={**saved, "resolutions": []} if saved else None, suggestion_status="returned")
 
 
 @router.post("/plan/edit")

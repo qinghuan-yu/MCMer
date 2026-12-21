@@ -1731,6 +1731,23 @@ test('a saved formula can be restored without silently switching to the original
   page.app.unmount()
 })
 
+test('a discussion-only reply leaves an explicit route back to the editable formula without confirming it', async () => {
+  const option = formulas()
+  Object.assign(option.sheet.plan, { draft: null, questions: ['还要比较什么？'], ready: false })
+  const page = workbench('#task/original', option)
+  await settle()
+  assert.match(page.text(), /保留了上次的公式/)
+  assert.ok(page.nodes('details').find(n => n.props['aria-label'] === '计算条件')?.props.open)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('确认并计算'))?.props.disabled)
+  await page.click('按保留的公式更新方案')
+  assert.equal(page.requests.length, 1)
+  assert.deepEqual(page.requests[0].body.draft, formula)
+  assert.ok(page.requests[0].url.endsWith('/model-sheet'))
+  assert.equal(page.requests[0].body.confirm, undefined)
+  assert.equal(page.sockets.length, 0)
+  page.app.unmount()
+})
+
 test('returned formulas keep the note visible without treating it as a new unsent model request', async () => {
   const option = formulas()
   Object.assign(option.sheet, { version: 0, return_feedback: '复核第三秒' })

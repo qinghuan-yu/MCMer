@@ -88,6 +88,27 @@ def test_unidentifiable_branches_give_an_actionable_reason_and_no_review(client,
     assert not account
 
 
+def test_discussion_only_reply_keeps_the_teams_formula_but_never_reuses_approval(client, account, monkeypatch):
+    tid, state = pending(client)
+    saved = client.put(sheet_url(tid), json={**token(state), "draft": FORMULA}).json()
+    first = saved["review"]
+    choice = dict(id=1, action="link", target="本版全部公式及取值条件", key=first["key"])
+    saved = client.put(sheet_url(tid), json={**token(saved), "draft": FORMULA, "resolutions": [choice]}).json()
+    mock_replies(monkeypatch, account, [propose(None, questions=["希望改用哪一种新的标定方法？"])])
+    response = send(client, tid, saved, preview(client, tid, saved, "讨论替代标定方案。"))
+    assert response.status_code == 200
+    task_manager.cleanup(tid)
+    current = sheet(client, tid)
+    assert current["plan"]["draft"] is None and not current["plan"]["ready"]
+    assert current["draft"] == FORMULA and current["resolutions"] == []
+    assert consent(client, tid, current).status_code == 400
+    restored = client.put(sheet_url(tid), json={**token(current), "draft": FORMULA}).json()
+    assert restored["plan"]["origin"] == "local" and restored["plan"]["ready"]
+    assert consent(client, tid, restored).status_code == 400
+    assert consent(client, tid, restored, resolutions=[choice]).status_code == 200
+    assert len(account) == 1
+
+
 def test_truncated_response_cannot_replace_a_saved_plan_even_when_json_parses(client, account, monkeypatch):
     tid, state = pending(client)
 

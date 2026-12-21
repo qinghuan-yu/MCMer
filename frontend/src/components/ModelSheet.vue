@@ -27,6 +27,7 @@
         <aside v-if="!edited && (state.plan.questions.length || state.plan.reason)" class="unresolved">
           <strong>{{ state.plan.reason }}</strong>
           <p v-for="q in state.plan.questions" :key="q">{{ q }}</p>
+          <p v-if="keptFormula">保留了上次的公式。可在下方修改，或按原公式更新本地方案后重新核对。</p>
         </aside>
         <details>
           <summary>假设、备选方法与核验步骤</summary>
@@ -52,6 +53,7 @@
             <small v-if="operation === 'plan' || state.ai.status === 'running'">
               正在生成方案　<button class="link" @click="stopSuggestion">停止请求</button>
             </small>
+            <small v-else-if="keptFormula">当前 AI 方案只含讨论。要让 AI 看到保留的公式，请先用它更新本地方案。</small>
             <small v-else-if="draft.kind === 'formula'">可直接在本机计算。请 AI 修改时会预览已保存的公式。</small>
             <small v-else>可多次修改。使用 AI 前先预览费用和材料。</small>
             <button v-if="draft.kind === 'route' && feedback.trim()" class="secondary" :disabled="disabled || dirty"
@@ -266,6 +268,7 @@
       <button v-if="!state || stale" @click="load" class="secondary" :disabled="busy">重新读取</button>
       <template v-else-if="draft">
         <button v-if="state.locked" class="secondary" :disabled="busy" @click="unlock">返回编辑</button>
+        <button v-else-if="keptFormula && !edited" class="secondary" :disabled="disabled" @click="save">按保留的公式更新方案</button>
         <button v-else-if="dirty || !state.plan" class="secondary" :disabled="disabled || !dirty" @click="save">保存草稿</button>
         <button class="primary" :disabled="busy || !canStart" @click="confirm">
           {{ state.confirmed ? '开始计算' : '确认并计算' }}
@@ -314,6 +317,7 @@ const disabled = computed(() => busy.value || !!state.value?.locked || stale.val
 const changed = computed(() => JSON.stringify(draft.value) !== JSON.stringify(state.value?.suggestion))
 const edited = computed(() => !!state.value && JSON.stringify(draft.value) !== JSON.stringify(state.value.draft))
 const formulaPreview = computed(() => edited.value ? comparison.value?.formula_preview : undefined)
+const keptFormula = computed(() => state.value?.plan?.draft === null && state.value.draft.kind === 'formula')
 const dirty = computed(() => edited.value || JSON.stringify(resolutions.value) !== JSON.stringify(state.value?.resolutions ?? []))
 const unsaved = computed(() => dirty.value || !!feedback.value.trim())
 const savedLabel = computed(() => {
@@ -360,7 +364,7 @@ const requiredInput = computed(() => {
 // Opening the editor must not depend on text entry. Otherwise the first keystroke can hide the focused input.
 const showEditor = computed(() => {
   const plan = state.value?.plan
-  return !plan || edited.value || !!plan.draft && (!plan.ready || !!requiredInput.value ||
+  return !plan || edited.value || keptFormula.value || !!plan.draft && (!plan.ready || !!requiredInput.value ||
     !!comparison.value?.items.some(item => item.status === 'pending'))
 })
 const canStart = computed(() => state.value?.locked ? state.value.confirmed : !inspecting.value &&
