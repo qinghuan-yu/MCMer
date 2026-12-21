@@ -88,8 +88,28 @@ class PlannedConfirmation(ReviewedConfirmation):
         self.plan.check_binding(digest, self.draft)
 
 
+class ToolRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    model: Literal["deepseek/deepseek-flash"]
+    revision: int = Field(ge=0)
+    number: int = Field(ge=1, le=4)
+    payload_sha256: str = Field(pattern="^[a-f0-9]{64}$")
+    budget_sha256: str = Field(pattern="^[a-f0-9]{64}$")
+    request_key: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class ToolConfirmation(PlannedConfirmation):
+    version: Literal["4"] = "4"
+    tool_request: ToolRequest
+
+    def check_review(self, root: Path, digest: str):
+        super().check_review(root, digest)
+        from app.guidance.calculation_tools import check_request
+        check_request(self)
+
+
 # Keep already published packages byte-identical, including their model IDs.
-CONFIRMATION = TypeAdapter(Annotated[Confirmation | ReviewedConfirmation | PlannedConfirmation,
+CONFIRMATION = TypeAdapter(Annotated[Confirmation | ReviewedConfirmation | PlannedConfirmation | ToolConfirmation,
                                     Field(discriminator="version")])
 
 
@@ -161,6 +181,8 @@ def pending_confirmation(task: dict) -> Confirmation:
     record = CONFIRMATION.validate_python(task["model_confirmation"])
     if not isinstance(record, ReviewedConfirmation):
         raise ValueError("未核对原始条件。")
+    if isinstance(record, ToolConfirmation) and task.get("sheet_version") != record.tool_request.revision + 1:
+        raise ValueError("工具授权已过期，请重新确认。")
     if task.get("model_plan") or isinstance(record, PlannedConfirmation):
         if not isinstance(record, PlannedConfirmation) or record.plan.model_dump() != task.get("model_plan"):
             raise ValueError("审核方案已失效。")

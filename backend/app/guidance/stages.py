@@ -408,11 +408,13 @@ class CalculationStage:
                 work_dir=work_dir,
             )
             return output_path
-        self.executor.execute(
-            execution_plan=compilation.execution_plan,
-            model_ir=approved.approved_model_ir,
-            work_dir=work_dir,
-        )
+        calculation = dict(execution_plan=compilation.execution_plan,
+                           model_ir=approved.approved_model_ir, work_dir=work_dir)
+        if (task.get("model_confirmation") or {}).get("version") == "4":
+            from app.guidance.calculation_tools import execute_approved
+            await execute_approved(task=task, executor=self.executor, **calculation)
+        else:
+            self.executor.execute(**calculation)
         return output_path
 
 def _validate_model_ir_coverage(problem_spec: ProblemSpec, model_ir: ModelIR) -> None:

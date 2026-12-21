@@ -54,6 +54,13 @@ def reserve_tokens(history, tools, max_tokens: int) -> int:
     return len(json.dumps(model_input, ensure_ascii=False).encode("utf-8")) + max_tokens + 1024
 
 
+def tool_payload_digest(messages, tools, max_tokens: int) -> str:
+    """Bind the approved transfer, including function schemas and the output ceiling."""
+    raw = json.dumps([messages, tools, max_tokens], ensure_ascii=False, sort_keys=True,
+                     separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def _target(model, base):
     if model == FLASH:
         base = base or os.environ.get("DEEPSEEK_API_BASE") or OFFICIAL
@@ -219,12 +226,22 @@ class TaskBudget:
             self._halt("MODEL_LEDGER_ERROR")
         self.summary, self.calls = summary, calls
 
+    def _confirmed_request(self, kwargs):
+        decision = self.task.get("model_confirmation") or {}
+        approval = decision.get("tool_request") or {}
+        return (decision.get("version") == "4" and self.task.get("status") == "running"
+                and approval.get("number") == len(self.calls)+1 and approval.get("model") == FLASH
+                and _target(kwargs["model"], kwargs.get("api_base"))[0] == FLASH
+                and kwargs.get("num_retries") == 0 and kwargs.get("tool_choice") == "auto"
+                and approval.get("payload_sha256") == tool_payload_digest(
+                    kwargs["messages"], kwargs.get("tools"), kwargs["max_tokens"]))
+
     def _reserve(self, kwargs: dict):
         if self.stop:
             raise self.stop
         policy = self.summary
         if (self.task.get("modeling_mode") == "guided" and self.task.get("suggestion_status") != "running"
-                and self.task.get("explanation_status") != "running"):
+                and self.task.get("explanation_status") != "running" and not self._confirmed_request(kwargs)):
             self._halt("MODEL_USAGE_UNSUPPORTED")
         if not policy or self.task.get("offline_example"):
             self._halt("MODEL_CONFIG_CHANGED")

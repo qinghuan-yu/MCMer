@@ -132,6 +132,13 @@ def review_markdown(task_id, delivery):
         decisions.append(_literal(item["source"] + "\n" + note))
     if decisions:
         lines.extend(["## 原文与本版的差异", *decisions])
+    if trace := delivery.get("tool_call"):
+        lines.extend(["## 工具调用", _literal(
+            f"{trace['model']} · 第 {trace['number']} 次请求 · {trace['name']}\n"
+            + "\n".join(f"{node} → {op} v{version}" for node, op, version in zip(
+                trace["nodes"], trace["arguments"]["operators"], trace["versions"], strict=True))
+            + f"\n模型用量 {trace['total_tokens']} tokens，数值由本地算子计算。"
+            + f"\n工作区回执 code/tool_call.json\n执行清单摘要 {trace['execution_sha256']}")])
     for key in review["order"]:
         lines.extend(["## " + HEADINGS[key], _literal(review["facts"][key])])
     origin = "AI 方案" if plan["origin"] == "ai" else "本地草案"

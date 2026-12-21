@@ -133,6 +133,7 @@ def _state(task, digest):
         "resolutions": (decision or saved).get("resolutions", []), "draft": draft or proposal,
         "suggestion": proposal, "origin": "ai" if use_ai else "local",
         "locked": bool(decision), "confirmed": confirmed(task),
+        "agent_execution": (decision or {}).get("version") == "4",
         "ai": sheet_suggestion.preview(task, sheet_suggestion.messages(task, tables)),
     }
 
@@ -266,8 +267,15 @@ async def edit_sheet(task_id: str, req: Revision):
     return _save(task, digest, model_confirmation=None)
 
 
-@router.post("/confirm")
-async def confirm_model(task_id: str, req: Confirm):
+class ToolPreview(Save):
+    plan_key: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class ToolConsent(Consent, ToolPreview):
+    request_key: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+def _decision(task_id, req):
     task, digest = _current(task_id, req)
     draft = req.draft.model_dump()
     plan = None
@@ -283,8 +291,34 @@ async def confirm_model(task_id: str, req: Confirm):
         record = confirm_sheet(task, draft, digest, req.resolutions, plan=plan)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return _save(task, digest, model_confirmation=record, model_draft=req.saved(),
-                 model_plan=plan.model_dump() if plan else None)
+    return task, digest, record
+
+
+def _lock(task, digest, record):
+    saved = {"source_digest": digest, "draft": record["draft"], "resolutions": record["resolutions"]}
+    return _save(task, digest, model_confirmation=record, model_draft=saved, model_plan=record.get("plan"))
+
+
+@router.post("/confirm")
+async def confirm_model(task_id: str, req: Confirm):
+    return _lock(*_decision(task_id, req))
+
+
+@router.post("/execute/preview")
+async def preview_execution(task_id: str, req: ToolPreview):
+    from app.guidance.calculation_tools import prepare_request
+    task, _, decision = _decision(task_id, req)
+    return prepare_request(task, decision)[0]
+
+
+@router.post("/execute")
+async def authorize_execution(task_id: str, req: ToolConsent):
+    from app.guidance.calculation_tools import prepare_request
+    task, digest, decision = _decision(task_id, req)
+    preview, record = prepare_request(task, decision)
+    if not preview["available"] or req.request_key != preview["request_key"]:
+        raise HTTPException(409, preview["reason"] or "计算授权已变化，请重新核对发送内容。")
+    return _lock(task, digest, record)
 
 
 @router.post("/suggest")

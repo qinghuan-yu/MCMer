@@ -293,11 +293,18 @@ def verify_workspace(path: Path, *, expected_sha256: str | None = None, check_ca
                                files_checked=len(manifest.files), guidance_sha256=manifest.guidance_sha256)
                 model, results = _check_publication(root, manifest)
                 calculations = _calculations(root, model, results)
+                from app.guidance.calculation_tools import TRACE, check_receipt
+                from app.guidance.confirmation import ToolConfirmation, load_confirmation
+                if (root/TRACE).exists() and not model.model_id.startswith("confirmed_"):
+                    raise ValueError("unexpected tool receipt without an approved plan")
                 if model.model_id.startswith("confirmed_"):
-                    from app.guidance.confirmation import load_confirmation
                     record, _ = load_confirmation(root)
                     if record.task_id != manifest.task_id:
                         raise ValueError("confirmation belongs to a different task")
+                    if isinstance(record, ToolConfirmation):
+                        receipt["tool_call"] = check_receipt(root, record)
+                    elif (root/TRACE).exists():
+                        raise ValueError("unexpected tool receipt without authorization")
                     receipt["confirmed_model"] = {"kind": record.draft.kind, "edited": record.edited,
                                                   "proposal_origin": record.proposal_origin, "scope": record.note}
                 if check_case is not None:

@@ -69,10 +69,10 @@ def _reason(task, budget, reserved):
     return ""
 
 
-def preflight(task, prompt, content):
+def preflight(task, prompt, content, *, tools=None, max_tokens=OUTPUT_LIMIT):
     budget = task["model_budget"]
     messages = _payload(prompt, content)
-    reserved = reserve_tokens(messages, None, OUTPUT_LIMIT)
+    reserved = reserve_tokens(messages, tools, max_tokens)
     reason = _reason(task, budget, reserved)
     rate = budget.get("rate_cny_per_million")
     return {
