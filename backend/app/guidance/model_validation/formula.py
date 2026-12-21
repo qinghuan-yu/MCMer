@@ -57,7 +57,7 @@ def _components(spec, xs, k, params, *, source=False):
 def _reference(spec, xs, ys, k):
     """Probe zero and all unit vectors. Solve independently by pivoted QR or trust-region bounds."""
     if not spec.names:
-        return {}
+        return {}, {}
     n = len(spec.names)
     probes = np.vstack([np.zeros(n), np.eye(n)])
     values = _components(spec, xs[None, :], k, {key: probes[:, i:i+1] for i, key in enumerate(spec.names)})
@@ -71,18 +71,35 @@ def _reference(spec, xs, ys, k):
     sol, _, rank, _ = lstsq(a, b, lapack_driver="gelsy")
     if rank != n or np.linalg.cond(a) > 1e8:
         raise ValueError("无法从原表稳定地唯一确定系数。")
-    limits = np.array([spec.bounds[key] for key in spec.names]).T * scale
-    lo, hi = limits
+    limits = np.array([spec.bounds[key] for key in spec.names]).T
+    lo, hi = limits * scale
+    unit = float(np.linalg.norm(b))
     if np.any(sol < lo) or np.any(sol > hi):
-        ref = lsq_linear(a, b, bounds=limits, method="trf", tol=1e-14, max_iter=500)
+        size = unit or 1.
+        ref = lsq_linear(a, b/size, bounds=(lo/size, hi/size), method="trf", tol=1e-14, max_iter=500)
         if not ref.success:
             raise ValueError("原表边界复算未收敛。")
-        sol = ref.x
+        # The trust-region iterate is strictly interior. Identify the limiting
+        # face by a projected step and refit the free variables on that face.
+        sol = ref.x*size
+        projected = np.clip(sol - a.T@(a@sol-b), lo, hi)
+        fixed = (projected == lo) | (projected == hi)
+        sol[fixed] = projected[fixed]
+        if not fixed.all():
+            rhs = b - a[:, fixed]@sol[fixed]
+            sol[~fixed] = lstsq(a[:, ~fixed], rhs, lapack_driver="gelsy")[0]
     # Projected gradient is zero at the constrained minimum of a convex quadratic.
     grad = a.T@(a@sol-b)
-    if np.max(abs(sol-np.clip(sol-grad, lo, hi))) > 1e-8*max(np.linalg.norm(b), 1.):
+    unit = max(unit, float(np.linalg.norm(a@sol)))
+    if np.max(abs(sol-np.clip(sol-grad, lo, hi))) > 1e-10*unit:
         raise ValueError("最小二乘一阶最优性未通过。")
-    return dict(zip(spec.names, (sol/scale).tolist(), strict=True))
+    result = np.clip(sol/scale, *limits)
+    result[sol == lo] = limits[0, sol == lo]
+    result[sol == hi] = limits[1, sol == hi]
+    # Convert the uncertainty of the response back to each coefficient's units.
+    tolerances = 1e-10*unit/scale
+    return (dict(zip(spec.names, result.tolist(), strict=True)),
+            dict(zip(spec.names, tolerances.tolist(), strict=True)))
 
 
 def _metrics(errors):
@@ -90,31 +107,56 @@ def _metrics(errors):
             "max_abs_residual": float(max(abs(errors)))}
 
 
-def _compare(actual, expected, path="fit"):
+def _compare(actual, expected, path="fit", *, atol=0., rtol=1e-9):
     if isinstance(expected, dict):
         if isinstance(actual, dict) and actual.keys() == expected.keys():
             for key, value in expected.items():
-                _compare(actual[key], value, f"{path}.{key}")
+                _compare(actual[key], value, f"{path}.{key}", atol=atol, rtol=rtol)
             return
     elif isinstance(expected, list):
         if isinstance(actual, list) and len(actual) == len(expected):
             for i, value in enumerate(expected):
-                _compare(actual[i], value, f"{path}[{i}]")
+                _compare(actual[i], value, f"{path}[{i}]", atol=atol, rtol=rtol)
             return
     elif type(expected) is float:
         exact = path.endswith((".k", ".x", ".selected"))
         if finite_number(actual) and (actual == expected or (
-                not exact and math.isclose(actual, expected, rel_tol=1e-8, abs_tol=1e-9))):
+                not exact and math.isclose(actual, expected, rel_tol=rtol, abs_tol=atol))):
             return
     elif type(actual) is type(expected) and actual == expected:
         return
     raise ValueError(f"原表和公式复算不符：{path}")
 
 
+def _check_recorded(spec, xs, ys, value):
+    """Check internal arithmetic separately from solver-to-solver uncertainty."""
+    params = value["parameters"]
+    reread = _components(spec, xs, value["selected"], params)
+    source = _components(spec, np.array(spec.points), value["selected"], params, source=True)
+    for name, arr in reread.items():
+        # Compare each component on its own scale, including small signals on a
+        # large background. Affine expansion may change the operation order.
+        tol = 1e-12 * float(max(abs(arr)))
+        _compare(value["components"][name], arr.tolist(), f"components.{name}", atol=tol, rtol=1e-12)
+        for i, point in enumerate(value["points"]):
+            _compare(point["values"][name], float(source[name][i]), f"points[{i}].{name}", atol=tol, rtol=1e-12)
+    summed = sum(np.asarray(value["components"][term.name]) for term in spec.terms)
+    _compare(value["predicted"], summed.tolist(), "predicted", rtol=0.)
+    errors = ys - summed
+    _compare(value["residuals"], errors.tolist(), "residuals", rtol=0.)
+    metrics = _metrics(errors)
+    metrics["mae"] = math.fsum(abs(errors))/len(errors)
+    _compare(value["metrics"], metrics, "metrics", rtol=32*np.finfo(float).eps)
+    if value["scores"]:
+        chosen = min(value["scores"], key=lambda row: row["rmse"])
+        if chosen["k"] != value["selected"] or chosen["rmse"] != value["metrics"]["rmse"]:
+            raise ValueError("选定的候选与登记误差不一致。")
+
+
 def _verify_numbers(spec, xs, ys, value):
     scores, best = [], None
     for k in spec.grid or (None,):
-        params = _reference(spec, xs, ys, k)
+        params, tolerances = _reference(spec, xs, ys, k)
         components = _components(spec, xs, k, params)
         pred = sum(components.values())
         errors = ys-pred
@@ -123,6 +165,7 @@ def _verify_numbers(spec, xs, ys, value):
         if k is not None:
             scores.append({"k": k, "rmse": metrics["rmse"]})
         if best is None or metrics["rmse"] < best["metrics"]["rmse"]:
+            best_tolerances = tolerances
             best = dict(kind="additive_formula", selected=k, parameters=params, rank=len(params),
                         components={key: v.tolist() for key, v in components.items()},
                         predicted=pred.tolist(), residuals=errors.tolist(), metrics=metrics)
@@ -134,11 +177,24 @@ def _verify_numbers(spec, xs, ys, value):
     points = [{"x": x, "values": {key: float(v[i]) for key, v in source.items()}} for i,x in enumerate(spec.points)]
     best.update(x=xs.tolist(), observed=ys.tolist(), points=points, scores=scores,
                 baseline_metrics=_metrics(ys-math.fsum(ys)/len(ys)))
-    _compare(value, best)
-    # Reject a close parameter perturbation whose effect on the stated components is large.
-    reread = _components(spec, xs, value["selected"], value["parameters"])
-    _compare(value["components"], {name: arr.tolist() for name,arr in reread.items()})
-    _compare(value["predicted"], sum(reread.values()).tolist())
+    # A unit-independent absolute tolerance would accept wholesale changes to
+    # small observations. Only the comparison between two solves needs slack.
+    amplitude = max(max(abs(ys)), max(map(abs, best["predicted"])))
+    if not isinstance(value, dict) or value.keys() != best.keys():
+        raise ValueError("公式结果字段不完整。")
+    for key, expected in best.items():
+        if key != "parameters":
+            _compare(value[key], expected, f"fit.{key}", atol=1e-11*amplitude)
+    params = value["parameters"]
+    if not isinstance(params, dict) or params.keys() != best["parameters"].keys():
+        raise ValueError("登记系数与公式不一致。")
+    for name, param in best["parameters"].items():
+        actual = params[name]
+        _compare(actual, param, f"parameters.{name}", atol=best_tolerances[name])
+        lo, hi = spec.bounds[name]
+        if not lo <= actual <= hi:
+            raise ValueError(f"登记系数 {name} 超出确认的边界。")
+    _check_recorded(spec, xs, ys, value)
     return {"observations": len(xs), "parameters": best["parameters"], "selected": best["selected"],
             "candidate_count": len(scores), "metrics": best["metrics"], "points": points}
 

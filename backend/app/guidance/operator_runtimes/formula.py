@@ -89,16 +89,22 @@ def _estimate(spec, x, y, k):
         target = y-total[""]
         limits = np.array([spec.bounds[key] for key in spec.names]).T
         if np.isfinite(limits).any():
-            fit = lsq_linear(scaled, target, bounds=limits*scale, method="bvls", tol=1e-12)
+            # BVLS uses an absolute optimality tolerance. Keep its target and
+            # constraints in the same dimensionless units even for tiny signals.
+            unit = float(max(abs(target))) or 1.
+            fit = lsq_linear(scaled, target/unit, bounds=limits*scale/unit, method="bvls", tol=1e-12)
             if not fit.success:
                 raise ValueError("含边界的最小二乘未收敛。")
-            estimate = fit.x
+            estimate = np.clip(fit.x*unit/scale, *limits)
+            for side, mask in zip(limits, (-1, 1), strict=True):
+                active = fit.active_mask == mask
+                estimate[active] = side[active]
         else:
             fit = fit_design(scaled, target)
             if fit["rank"] != len(spec.names):
                 raise ValueError("设计矩阵不满秩，无法唯一确定系数。")
-            estimate = np.asarray(fit["coefficients"])
-        coeff = dict(zip(spec.names, (estimate/scale).tolist(), strict=True))
+            estimate = np.asarray(fit["coefficients"])/scale
+        coeff = dict(zip(spec.names, estimate.tolist(), strict=True))
     values = _values(parts, coeff, x)
     pred = sum(values.values())
     residuals = y-pred

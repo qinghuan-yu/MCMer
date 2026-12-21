@@ -1,0 +1,58 @@
+{
+  "traffic2": {
+    "question": "仅按给定标定和离散周期窗口计算表2。前两条支路延迟一个采样间隔，支路一固定为 10。估计其余系数和周期，核对 t=15、45 时各支路自身的值及全部残差。",
+    "draft": {
+      "kind": "formula",
+      "filename": "附件(Attachment).xlsx",
+      "sheet": "表2 (Table 2)",
+      "x": "时间 t (Time t)",
+      "y": "主路5的车流量 (Traffic flow on the Main road 5)",
+      "equations": "支路一@1=10\n支路二@1=a+b*min(t+1,25)+c*max(t-37,0)\n支路三=10+d*min(t,17)\n支路四=7.5+e*(pulse(t,6,8,k)+pulse(t,18,8,k))+f*pulse(t,14,4,k)",
+      "grid": "24:32",
+      "bounds": "b>=0,c>=0,d>=0",
+      "points": "15,45"
+    }
+  },
+  "traffic3": {
+    "question": "仅按给定的折点和逐个绿灯窗口计算表3。前两条支路延迟一个采样间隔。绿灯从 t=4 开始计入五个采样点，每九个采样点重复，允许切换时跳变。只复核离散流量和 t=15、45 自身时刻的取值。",
+    "draft": {
+      "kind": "formula",
+      "filename": "附件(Attachment).xlsx",
+      "sheet": "表3 (Table 3)",
+      "x": "时间 t (Time t)",
+      "y": "主路4的车流量 (Traffic flow on the Main road 4)",
+      "equations": "支路一@1=(a*(min(24,max(8,t+1))-8)+b*(min(24,max(8,t+1))^2-64)+c*(min(24,max(8,t+1))^3-512))*min(1,max((42-t)/10,0))\n支路二@1=d+e*min(t+1,36)+f*max(t-47,0)\n支路三=(g0+h0*(t-4))*window(t,4,9)+(g1+h1*(t-13))*window(t,13,18)+(g2+h2*(t-22))*window(t,22,27)+(g3+h3*(t-31))*window(t,31,36)+(g4+h4*(t-40))*window(t,40,45)+(g5+h5*(t-49))*window(t,49,54)+(g6+h6*(t-58))*window(t,58,63)",
+      "grid": "",
+      "bounds": "",
+      "points": "15,45"
+    }
+  },
+  "traffic4": {
+    "question": "仅计算表4的条件拟合。前两条支路延迟一格，固定到达时刻的梯形折点为 10、30、40、50，首个有效绿灯采样点为 2。每个绿窗独立拟合直线，允许切换跳变。检查样本内误差与 t=15、45 的支路取值，不搜索折点或相位。",
+    "draft": {
+      "kind": "formula",
+      "filename": "附件(Attachment).xlsx",
+      "sheet": "表4 (Table 4)",
+      "x": "时间 t (Time t)",
+      "y": "主路4的车流量 (Traffic flow on the Main road 4)",
+      "equations": "支路一@1=p*(min(1,max(0,(t-9)/20))-min(1,max(0,(t-39)/10)))\n支路二@1=a+b*min(t+1,18)+c*max(t-35,0)\n支路三=(g0+h0*(t-2))*window(t,2,7)+(g1+h1*(t-11))*window(t,11,16)+(g2+h2*(t-20))*window(t,20,25)+(g3+h3*(t-29))*window(t,29,34)+(g4+h4*(t-38))*window(t,38,43)+(g5+h5*(t-47))*window(t,47,52)+(g6+h6*(t-56))*window(t,56,61)",
+      "grid": "",
+      "bounds": "p>=0,a>=0,b>=0,c<=0",
+      "points": "15,45"
+    }
+  },
+  "cars": {
+    "question": "用 cars 全表按给定的过原点二次式描述速度和停车距离的关系。两项系数均非负。给出速度为 10 和 20 时的拟合值及全表误差。",
+    "draft": {
+      "kind": "formula",
+      "filename": "cars.csv",
+      "sheet": "",
+      "x": "speed",
+      "y": "dist",
+      "equations": "停车距离=a*t+b*t^2",
+      "bounds": "a>=0,b>=0",
+      "grid": "",
+      "points": "10,20"
+    }
+  }
+}
