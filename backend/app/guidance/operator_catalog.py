@@ -17,6 +17,7 @@ from app.guidance.operator_runtimes import (
     output_contracts,
     plotting,
     regression,
+    science,
 )
 from app.guidance.operators import (
     OperatorDefinition,
@@ -102,6 +103,14 @@ def build_default_operator_registry() -> OperatorRegistry:
             params.ExcelParameters,
             artifact_io.read_excel_table,
             output_contracts.mapping_output_validator("table"),
+        ),
+        (
+            "science.numpy_steps",
+            {"table": _port("table")},
+            {"calculation": _port("artifact")},
+            params.ScienceParameters,
+            science.numpy_steps,
+            output_contracts.mapping_output_validator("calculation"),
         ),
         (
             "regression.zero_intercept_grouped",
@@ -251,7 +260,8 @@ def build_default_operator_registry() -> OperatorRegistry:
     return registry
 
 
-# Reconstruct only recorded pre-formula catalogs, with no executors. The full digest remains mandatory.
+# Reconstruct recorded catalogs without executors. The full digest remains mandatory.
+_FORMULA_CATALOG = "81337c106c5663f5b5be5b1a8e8512ec95c7899c8847e972d5bcb56647b9d981"
 _RECORDED_VERSIONS = {
     "dc2117cdbd5d9db0f7a1fc0360745820f24f9a1edf94d3e87b3c397a68adf8d1": {},
     "3156ec5315a6813510ae8072760aae9c85847d447cff3812e97d818dc74e21e3": {
@@ -269,6 +279,9 @@ def compilation_registry(contract_sha256: str) -> OperatorRegistry:
     versions = _RECORDED_VERSIONS.get(contract_sha256, {})
     snapshot = OperatorRegistry()
     for item in build_default_operator_registry().definitions():
+        if item.operator_id == "science.numpy_steps" and (
+                contract_sha256 == _FORMULA_CATALOG or contract_sha256 in _RECORDED_VERSIONS):
+            continue
         if contract_sha256 in _RECORDED_VERSIONS and item.operator_id == "regression.additive_formula":
             continue
         version = versions.get(item.operator_id, item.version)

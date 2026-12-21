@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.guidance.formula_sheet import formula_scope
+from app.guidance.science_sheet import science_scope
 from app.guidance.model_sheet import DraftModel, review_draft
 from app.guidance.recovery import canonical_digest
 from app.guidance.route_model import route_summary
@@ -51,6 +52,8 @@ class Plan(Proposal):
 def scope(draft):
     if not draft:
         return "只讨论方案，尚未指定可用的计算工具。"
+    if draft["kind"] == "numpy":
+        return science_scope(draft)
     if draft["kind"] == "formula":
         return formula_scope(draft)
     if draft["kind"] == "route":
@@ -64,6 +67,15 @@ def scope(draft):
 
 
 def _local(draft, question):
+    if draft["kind"] == "numpy":
+        return dict(
+            understanding="从选定列按原始行序计算，返回指定变量，保留每一步的中间量。",
+            assumptions=["使用全部原始记录，不自动删行、排序、填补或换算单位。"],
+            approaches=["用 Python 标量逐项复算，与 NumPy 或 SciPy 的批量计算对照。"],
+            method="在工作区按签认的变量映射和数值表达式计算。",
+            steps=["读取已选的原始列。", "按顺序求值，保留每一步的输入、计算式和结果。"],
+            checks=["从原表重算每一步。", "人工核对单位、公式、坐标顺序和输出含义。"],
+        )
     if draft["kind"] == "formula":
         return dict(
             understanding="按所给公式逐行计算各分量及其总和，对照响应变量。指定点按分量自身时刻取值。",

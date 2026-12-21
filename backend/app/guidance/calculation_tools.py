@@ -36,6 +36,7 @@ OPERATORS = {
     "regression": ("data.read_excel_table", "regression.basis_least_squares"),
     "route": ("data.read_excel_table", "graph.shortest_path_max_flow"),
     "formula": ("data.read_excel_table", "regression.additive_formula"),
+    "numpy": ("data.read_excel_table", "science.numpy_steps"),
 }
 
 

@@ -215,6 +215,13 @@ def _read_pairs(root: Path, table: ExecutionNode, x: str, y: str, text: str) -> 
 
 def original_line_pairs(root: Path, source_ref: str, params: dict, x: str, y: str, text: str):
     """Read all paired observations, preserving original order, precision and column identity."""
+    rows, title, source_name = original_numeric_rows(root, source_ref, params, [x, y], text)
+    _check_explicit_instructions(text, source_name, title, x, y, len(rows))
+    return rows
+
+
+def original_numeric_rows(root: Path, source_ref: str, params: dict, columns: list[str], text=""):
+    """Read the original cells independently of the registered table runtime."""
     source = workspace_path(source_ref, root)
     sheet = params.get("sheet", 0)
     header = params.get("header_row", 0)
@@ -253,9 +260,9 @@ def original_line_pairs(root: Path, source_ref: str, params: dict, x: str, y: st
     if not 3 <= len(rows) <= MAX_OBSERVATIONS + 1:
         raise ValueError("a descriptive line requires 2 to 1000 original observations")
     names = rows[0]
-    if names.count(x) != 1 or names.count(y) != 1:
+    if not columns or any(names.count(name) != 1 for name in columns):
         raise ValueError("line fit column names must be unique in the original header")
-    positions = [names.index(x), names.index(y)]
+    positions = [names.index(name) for name in columns]
     count = len(rows) - 1
     if params.get("row_limit") is not None and params["row_limit"] < count:
         raise ValueError("line fit row limit drops original observations")
@@ -264,7 +271,6 @@ def original_line_pairs(root: Path, source_ref: str, params: dict, x: str, y: st
         if not (left <= min(positions) + 1 <= max(positions) + 1 <= right
                 and start <= header + 1 and end >= header + len(rows)):
             raise ValueError("line fit cell range excludes original observations")
-    _check_explicit_instructions(text, source.name, title, x, y, count)
 
     def number(value, row: int) -> Fraction:
         try:
@@ -275,12 +281,12 @@ def original_line_pairs(root: Path, source_ref: str, params: dict, x: str, y: st
         except (InvalidOperation, ValueError, OverflowError) as exc:
             raise ValueError(f"invalid or missing observation in source row {row}") from exc
 
-    pairs = []
+    observations = []
     for index, row in enumerate(rows[1:], start=header + 2):
         if len(row) != len(names):
             raise ValueError(f"incomplete source row {index}")
-        pairs.append((number(row[positions[0]], index), number(row[positions[1]], index)))
-    return pairs
+        observations.append(tuple(number(row[p], index) for p in positions))
+    return observations, title, source.name
 
 
 def check_line_fit(*, root: Path, nodes: list[ExecutionNode], node: ExecutionNode, fit: dict) -> dict[str, Fraction]:

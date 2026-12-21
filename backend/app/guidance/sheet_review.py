@@ -137,12 +137,14 @@ def compare_sheet(question: str, tables: list[dict], digest: str, draft: dict | 
     notes, clauses = [], []
     local = suggest_draft(question, tables, notes=notes, clauses=clauses)
     draft = draft or local
-    if draft["kind"] == "formula":
+    if draft["kind"] in {"formula", "numpy"}:
         # Preserve complete source lines. Never infer that a free-form instruction matches an equation.
-        targets = ["本版全部公式及取值条件", "所选原表及列"]
-        targets.extend(f"分量 · {line.strip()}" for line in draft["equations"].splitlines()
+        numeric = draft["kind"] == "numpy"
+        targets = ["本版科学计算步骤和输出" if numeric else "本版全部公式及取值条件", "所选原表及列"]
+        label, code = ("步骤", draft["code"]) if numeric else ("分量", draft["equations"])
+        targets.extend(f"{label} · {line.strip()}" for line in code.splitlines()
                        if line.strip() and len(line) <= 600)
-        items = [Check(id=i, source=line, field="formula", expected="", current="", status="pending", allowed=targets)
+        items = [Check(id=i, source=line, field=draft["kind"], expected="", current="", status="pending", allowed=targets)
                  for i, line in enumerate(filter(None, map(str.strip, question.splitlines())), 1)]
         key = canonical_digest({"source_digest": digest, "draft": draft})
         return local, [], Review(key=key, items=items, targets=targets, hint="")
@@ -232,7 +234,7 @@ def _uncovered_route_parts(question, local, covered):
 def compare_plan(question: str, tables: list[dict], digest: str, draft: dict | None = None, *, ai=False):
     """V3 links tool outputs and table counts. V2 decisions retain their original comparison rules."""
     local, notes, review = compare_sheet(question, tables, digest, draft, ai=ai)
-    if local["kind"] == "route" and (draft or local)["kind"] != "formula":
+    if local["kind"] == "route" and (draft or local)["kind"] not in {"formula", "numpy"}:
         covered = {item.source for item in review.items if item.field == "unknown"}
         for part in _uncovered_route_parts(question, local, covered):
             if part not in covered:

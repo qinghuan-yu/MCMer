@@ -13,6 +13,7 @@ from app.guidance.model_sheet import (
 )
 from app.guidance.recovery import canonical_digest, file_snapshots
 from app.guidance.formula_sheet import FormulaSheet
+from app.guidance.science_sheet import ScienceSheet
 from app.guidance.route_model import RouteSheet
 from app.guidance.review_plan import Plan
 from app.guidance.sheet_review import Resolution, Review, compare_plan, compare_sheet, validate_choices
@@ -198,8 +199,8 @@ def pending_confirmation(task: dict) -> Confirmation:
     return record
 
 
-def conditions(record: Confirmation, sheet: IntegerSheet | LineSheet | RouteSheet | FormulaSheet) -> str:
-    if isinstance(sheet, (RouteSheet, FormulaSheet)):
+def conditions(record: Confirmation, sheet: IntegerSheet | LineSheet | RouteSheet | FormulaSheet | ScienceSheet) -> str:
+    if isinstance(sheet, (RouteSheet, FormulaSheet, ScienceSheet)):
         return sheet.conditions
     draft = record.draft
     if isinstance(draft, IntegerDraft):
@@ -228,12 +229,14 @@ def prepare_confirmed_task(task: dict):
     (root / CATALOG_COPY).write_bytes((root / "input_catalog.json").read_bytes())
     (root / DECISION).write_bytes(record.model_dump_json(indent=2).encode())
     (root / CONDITIONS).write_bytes(text.encode())
+    if isinstance(sheet, ScienceSheet):
+        sheet.preserve_program(root)
     build_input_catalog(root / CONDITIONS, work_dir=root, extracted_text=text)
     return {**task, "question": text, "source_question": text, "source_question_text": text,
             "source_question_file": str(root / CONDITIONS), "pasted_question_sha256": ""}
 
 
-def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineSheet | RouteSheet | FormulaSheet]:
+def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineSheet | RouteSheet | FormulaSheet | ScienceSheet]:
     record = CONFIRMATION.validate_json((root / DECISION).read_bytes())
     raw = (root / CATALOG_COPY).read_bytes()
     original = InputCatalog.model_validate_json(raw)
@@ -243,6 +246,8 @@ def load_confirmation(root: Path) -> tuple[Confirmation, IntegerSheet | LineShee
             or record.source_files.get(original.source_file) != original.source_sha256):
         raise ValueError("确认记录与原始题面或附件不一致。")
     sheet = review_draft(root, record.draft.model_dump())
+    if isinstance(sheet, ScienceSheet):
+        sheet.check_program(root)
     text = conditions(record, sheet)
     current = InputCatalog.model_validate_json((root / "input_catalog.json").read_bytes())
     if (current.source_file != CONDITIONS or current.source_sha256 != hashlib.sha256(text.encode()).hexdigest()

@@ -387,6 +387,12 @@ def _registered_subproblem_modeling_lines(
                     lines.append(header)
                     if params:
                         lines.append(params)
+                    if operator["operator_id"] == "science.numpy_steps" and operator["node_id"] in executed_nodes:
+                        lines.extend([
+                            "- 按原始列和行序读取数据。使用 Python、NumPy 及所需的 SciPy 数值函数逐步求值。",
+                            "- 从原表另用标量方法核对每一步和全部输出。数值通过不能证明公式、单位或采样合理。",
+                            "- 已批准的算式见 code/numpy_steps.py.txt，完整序列和依赖见 result_registry.json。",
+                        ])
                     if operator["operator_id"] == "regression.additive_formula" and operator["node_id"] in executed_nodes:
                         lines.extend([
                             "- 逐行将 t 减去对应延迟后代入分量公式，再加总与原表响应比较。固定式直接计算，未知系数按最小二乘估计。",

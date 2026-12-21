@@ -257,6 +257,11 @@ def delivery_summary(task: dict) -> dict:
         if "confirmation" in result:
             lines = (line.removeprefix("confirmed · ") for line in lines)
         result["answers"] = list(dict.fromkeys(lines))
+        if "confirmation" in result and record.draft.kind == "numpy":
+            from app.guidance.guidance_rendering.science import answer_lines
+            row, = registry["verified_results"]
+            result["science"] = row["value"]
+            result["answers"] = list(answer_lines(row["value"]))
         if "confirmation" in result and record.draft.kind == "formula":
             from app.guidance.guidance_rendering.formula import answer_lines
             row, = registry["verified_results"]
@@ -280,6 +285,12 @@ def delivery_summary(task: dict) -> dict:
         blocked_ids = {entry["subproblem_id"] for entry in blocked}
         for entry in blocked:
             sid = entry["subproblem_id"]
+            if "confirmation" in result and entry.get("failed_operator_id") == "science.numpy_steps":
+                reason = (entry.get("reason") or "").removeprefix("ValueError: ")
+                if not any("\u4e00" <= c <= "\u9fff" for c in reason):
+                    reason = "请检查各列、变量维度、函数定义域与计算精度。"
+                result["missing"].append(f"未发布科学计算结果。{reason}可调整条件后重新审核。")
+                continue
             if "confirmation" in result and entry.get("failed_operator_id") == "regression.additive_formula":
                 reason = (entry.get("reason") or "").removeprefix("ValueError: ")
                 if not any("\u4e00" <= c <= "\u9fff" for c in reason):

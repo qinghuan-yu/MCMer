@@ -19,7 +19,11 @@ PLAN_PROMPT = """你是数学建模竞赛助手。只输出简体中文 JSON 对
 method 是推荐方法及理由，steps 是非空的计算步骤字符串数组，checks 是非空的核验步骤字符串数组，questions 是尚未解决且会阻止计算的问题字符串数组。
 每条说明用一两句话，每组优先写一至三项，整个回复尽量在 1200 字以内。无待解决问题时 questions 为 []。
 原表由本机保存并计算。你只看见表名、列名、行数，无权读取数据行，不能假定附件丢失或声称查看了观测。不要索要整表。
-最后一个字段 draft 是待人审核的工具输入。方案可以自由探索。只有下述四种方法可实际执行。输入不明确、另有无法表达的约束、多个未拆分的问题或方法不匹配时 draft 必须为 null。
+最后一个字段 draft 是待人审核的工具输入。方案可以自由探索。仅能执行下列方法。输入不明确、另有无法表达的约束、多个未拆分的问题或方法不匹配时 draft 必须为 null。
+已给出逐列计算、数值积分或统计要求时，可用 numpy。bindings 只选择原表中会使用的数值列，保留原始顺序和全部行。格式
+{"kind":"numpy","filename":"测量.csv","sheet":"","bindings":[{"name":"x","column":"位置"},{"name":"f","column":"力"}],"code":"work_J = np.trapezoid(f,x)\\npeak_N = np.max(f)","outputs":["work_J","peak_N"]}。
+code 仅为审核用的多行数值表达式字符串，每行 新变量 = 算式，最多 20 步、每行 300 字符。变量名用英文字母开头，可含数字与下划线，不得覆盖已有变量或使用关键字。最多绑定 12 列。每步必须使用原始列或前序变量。outputs 为待报告的步骤名数组，所有步骤都必须用于这些输出。可以用变量名后缀标明已知单位。
+只用 + - * / **（正整数次幂 1 至 8）、np.pi、np.abs/sqrt/log/log10/exp/sin/cos、np.min/max/sum/mean/median/std/var（总体标准差和方差）、np.cumsum/diff、np.linalg.norm、np.minimum(a,b)、np.maximum(a,b)、np.percentile(a,q)、np.dot(a,b)、np.gradient(y,x)、np.trapezoid(y,x)、scipy.integrate.cumulative_trapezoid(y,x)。积分和梯度要求坐标严格递增。diff 和累积梯形积分少一项。只允许位置参数、标量和等长向量。不用导入、下标、注释、分号、关键字参数或文件操作。
 有给定公式、分量、延迟、参数界、候选或取值要求时优先忠实转写为 formula。格式示例
 {"kind":"formula","filename":"sample.csv","sheet":"","x":"时刻列","y":"总量列","equations":"底值@1=2+0.4*t\\n变化=a+b*t+c*max(t-k,0)","grid":"1:8","bounds":"b>=0,c<=0","points":"2,5"}。
 按同一张表的全部观测，以 x 列为 t。equations 是多行字符串，每行 分量名@延迟=表达式，零延迟省去 @延迟。各分量代入 t 减去各自的固定非负延迟后相加，对照 y 列。points 是按分量自身时刻求值的逗号分隔数字，不含延迟，不外推。

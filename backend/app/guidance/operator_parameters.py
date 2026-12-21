@@ -28,6 +28,13 @@ class EmptyParameters(OperatorParameters):
     """不接受可调参数。"""
 
 
+class ScienceParameters(OperatorParameters):
+    """对人工确认的数值表按顺序计算 Python 数值表达式。每行一次赋值，输出引用已定义变量。仅支持 science 逐步原表核验。"""
+    contract_version: ClassVar[str] = "1.0.0"
+    code: str = Field(min_length=1, max_length=4000)
+    outputs: list[Annotated[str, Field(max_length=40)]] = Field(min_length=1, max_length=20)
+
+
 PositiveSize = Annotated[Number, Field(gt=0, le=10**9)]
 ChangeCharge = Annotated[Number, Field(ge=0, le=10**9)]
 CuboidDimensions = Annotated[list[PositiveSize], Field(min_length=3, max_length=3)]

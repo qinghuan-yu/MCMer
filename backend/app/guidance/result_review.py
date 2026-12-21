@@ -58,6 +58,9 @@ class Decision(BaseModel):
 def facts_for(delivery, sheet, value) -> dict[str, str]:
     answers = delivery["answers"]
     draft = delivery["confirmation"]["draft"]
+    if draft["kind"] == "numpy":
+        from app.guidance.guidance_rendering.science import science_facts
+        return science_facts(delivery, sheet, value)
     if draft["kind"] == "formula":
         from app.guidance.guidance_rendering.formula import formula_facts
         return formula_facts(delivery, sheet, value)
@@ -141,6 +144,15 @@ def review_markdown(task_id, delivery):
             + f"\n工作区回执 code/tool_call.json\n执行清单摘要 {trace['execution_sha256']}")])
     for key in review["order"]:
         lines.extend(["## " + HEADINGS[key], _literal(review["facts"][key])])
+    if calculation := delivery.get("science"):
+        from app.guidance.guidance_rendering.science import output_fields
+        lines.extend(["## 数值步骤与复算位置",
+                      "经确认的表达式见 code/numpy_steps.py.txt，逐步数值及来源见 result_registry.json。"
+                      "运行环境见 workspace_runtime.json。"])
+        for name, field in output_fields(calculation):
+            if isinstance(field, list):
+                lines.extend([f"### 输出序列 {name}", _literal("\n".join(
+                    f"{index}    {number}" for index, number in enumerate(field, 1)))])
     origin = "AI 方案" if plan["origin"] == "ai" else "本地草案"
     lines.extend([f"## {origin}的题意理解与假设（未核验）", _literal(plan["understanding"]),
                   _literal(plan["method"])])

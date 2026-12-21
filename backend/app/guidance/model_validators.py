@@ -9,6 +9,7 @@ from collections.abc import (
 from typing import Any
 
 from app.guidance.formula import OPERATOR as FORMULA
+from app.guidance.science import OPERATOR as SCIENCE
 from app.guidance.model_validation import (
     cuboid,
     dynamics,
@@ -20,6 +21,7 @@ from app.guidance.model_validation import (
     optimization,
     regression,
     robustness,
+    science,
 )
 from app.guidance.model_validation.contracts import (
     ModelValidationAssessment,
@@ -151,6 +153,14 @@ class ModelValidatorRegistry:
                     raise ValueError("路网确认版本不匹配。")
                 sheet.verify(value)
             assessment = self.assess(family="graph", candidate_roles=roles, evidence=[value])
+        elif node.operator_id == SCIENCE:
+            if not {"baseline", "recommended"} <= roles:
+                raise ValueError("缺少数值方案或原表对照。")
+            science.check_science(root=root, model=model, nodes=nodes, node=node, value=value)
+            assessment = ModelValidationAssessment(status="passed", checks={
+                "source_rows": passed_check("selected columns and all rows checked against original cells"),
+                "scalar_replay": passed_check("each expression, intermediate value and output independently recomputed"),
+            })
         elif node.operator_id == FORMULA:
             if not {"baseline", "recommended"} <= roles:
                 raise ValueError("缺少原表均值对照及公式方案。")
@@ -188,6 +198,8 @@ class ModelValidatorRegistry:
 
 
 def solution_family(node) -> str | None:
+    if node.operator_id == SCIENCE:
+        return "science"
     if node.operator_id == "graph.shortest_path_max_flow":
         return "graph"
     if node.operator_id == "optimization.cuboid_cut_sequence":
@@ -203,6 +215,8 @@ def validate_output_identity(node, value, *, projected=False):
     """Specialized answer rendering requires the complete, verified output of its own solver."""
     if not isinstance(value, dict):
         return
+    if value.get("kind") == "numpy_steps" and (projected or node.operator_id != SCIENCE):
+        raise ValueError("科学计算结果必须来自完整的已核验步骤。")
     if value.get("kind") == "additive_formula" and (projected or node.operator_id != FORMULA):
         raise ValueError("公式解必须直接来自经过核验的完整公式计算。")
     if isinstance(value.get("shortest_path"), dict) and "edges" in value:
@@ -234,6 +248,7 @@ def validate_solution_reference(producer, evidence_ids, nodes) -> None:
 def build_default_model_validator_registry() -> ModelValidatorRegistry:
     registry = ModelValidatorRegistry()
     registry.register_family_methods("cuboid_cutting", ["optimization.cuboid_cut_sequence"])
+    registry.register_family_methods("science", [SCIENCE])
     for family in ("regression", "forecast"):
         registry.register(family, "baseline_comparison", regression.regression_baseline)
         registry.register(family, "residual_recompute", regression.residual_recompute)

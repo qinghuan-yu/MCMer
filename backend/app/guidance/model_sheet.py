@@ -16,6 +16,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from app.guidance.formula_sheet import FormulaDraft, FormulaSheet
+from app.guidance.science_sheet import ScienceDraft, ScienceSheet
 from app.guidance.model_validation.integer_proof import EmptyBox, EnumerationLimit, integer_domain_size
 from app.guidance.model_validation.regression import MAX_OBSERVATIONS, MAX_SOURCE_COLUMNS, check_line_scope, original_line_pairs
 from app.guidance.provenance import SourceConfirmationRequired
@@ -45,7 +46,7 @@ class LineDraft(Draft):
     y: str = Field(max_length=100)
 
 
-DraftModel = Annotated[IntegerDraft | LineDraft | RouteDraft | FormulaDraft, Field(discriminator="kind")]
+DraftModel = Annotated[IntegerDraft | LineDraft | RouteDraft | FormulaDraft | ScienceDraft, Field(discriminator="kind")]
 DRAFT = TypeAdapter(DraftModel)
 
 
@@ -130,11 +131,11 @@ def _integer(draft: IntegerDraft) -> IntegerSheet:
 
 def _preview(path: Path, sheet: str, rows):
     names = next(rows, ())
-    if not 2 <= len(names) <= MAX_SOURCE_COLUMNS:
+    if not 1 <= len(names) <= MAX_SOURCE_COLUMNS:
         return
     columns = [name for name in names if isinstance(name, str) and name.strip() == name and name
                and len(name) <= 100 and names.count(name) == 1]
-    if len(columns) < 2:
+    if len(columns) < min(2, len(names)):
         return
     positions = [names.index(name) for name in columns]
     preview, count = [], 0
@@ -175,16 +176,18 @@ def table_options(root: Path) -> list[dict]:
     return tables
 
 
-def review_draft(root: Path, raw: dict) -> IntegerSheet | LineSheet | RouteSheet | FormulaSheet:
+def review_draft(root: Path, raw: dict) -> IntegerSheet | LineSheet | RouteSheet | FormulaSheet | ScienceSheet:
     draft = DRAFT.validate_python(raw)
     if isinstance(draft, IntegerDraft):
         return _integer(draft)
     table = next((t for t in table_options(root)
                   if (draft.filename, draft.sheet) == (t["filename"], t["sheet"])), None)
     if not table:
-        raise ValueError("请从已上传的 CSV 或 XLSX 中选择可读取的表，第一行为列名，包含 2 至 1,000 对观测。")
+        raise ValueError("请从已上传的 CSV 或 XLSX 中选择可读取的表，第一行为列名，包含 2 至 1,000 行观测。")
     if isinstance(draft, RouteDraft):
         return review_route(root, draft, table)
+    if isinstance(draft, ScienceDraft):
+        return ScienceSheet.review(root, draft, table)
     if draft.x == draft.y or not {draft.x, draft.y} <= set(table["columns"]):
         raise ValueError("请选择两个不同的原始列，列名不能重复。")
     if any(re.search(r'[\r\n"“”|\x60]', v) for v in (draft.filename, draft.sheet, draft.x, draft.y)):
@@ -329,6 +332,9 @@ def _line_parts(question, draft, tables, notes):
 def suggest_draft(question: str, tables: list[dict], *, notes: list[str] | None = None,
                   clauses: list[SourceClause] | None = None) -> dict:
     """Extract complete explicit expressions only. A suggestion is never a confirmed interpretation."""
+    # Single-series tables are available to numerical recipes, but cannot change
+    # the inferred pair/route in a previously confirmed workspace.
+    tables = [t for t in tables if len(t["columns"]) >= 2]
     text = _normalize(question)
     if notes is None:
         notes = []

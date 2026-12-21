@@ -349,6 +349,7 @@ class ValidationPlan(IRModel):
             "optimization",
             "mixed_integer_linear_optimization",
             "cuboid_cutting",
+            "science",
             "evaluation",
             "simulation",
             "inverse_problem",

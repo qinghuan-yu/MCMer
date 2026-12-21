@@ -159,7 +159,7 @@ class PlanConsent(Consent, PlanRequest):
 def _disclosed_plan(task_id, req):
     task, digest = _current(task_id, req)
     state = _state(task, digest)
-    include_plan = req.feedback.strip() or task.get("model_plan") or state["draft"]["kind"] == "formula"
+    include_plan = req.feedback.strip() or task.get("model_plan") or state["draft"]["kind"] in {"formula", "numpy"}
     previous = state["plan"] if include_plan else None
     content = review_ai.proposal_input(state["question"], state["tables"], previous, req.feedback)
     return task, digest, review_ai.preflight(task, review_ai.PLAN_PROMPT, content)
@@ -209,7 +209,7 @@ async def request_plan(task_id: str, req: PlanConsent):
     previous = task.get("model_draft") or {}
     retained = previous.get("draft") if previous.get("source_digest") == digest else None
     saved = proposal
-    if not proposal and retained and retained["kind"] == "formula":
+    if not proposal and retained and retained["kind"] in {"formula", "numpy"}:
         saved = {"source_digest": digest, "draft": retained}
     return _save(task, digest, model_plan=plan.model_dump(), model_suggestion=proposal,
                  model_draft={**saved, "resolutions": []} if saved else None, suggestion_status="returned")
@@ -240,10 +240,11 @@ def _preview(task, digest, draft):
 async def review_sheet(task_id: str, req: Save):
     task, digest = _current(task_id, req)
     review = _preview(task, digest, req.draft)
-    if req.draft.kind == "formula":
+    if req.draft.kind in {"formula", "numpy"}:
         # Only the saved plan can be approved. A typing preview has no plan key.
         plan = make_plan(Path(task["work_dir"]), digest, req.draft.model_dump(), guidance_question_text(task))
-        return {**review.model_dump(), "formula_preview": plan.model_dump(include={"ready", "reason", "scope"})}
+        key = "science_preview" if req.draft.kind == "numpy" else "formula_preview"
+        return {**review.model_dump(), key: plan.model_dump(include={"ready", "reason", "scope"})}
     return review
 
 

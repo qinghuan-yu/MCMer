@@ -59,6 +59,9 @@ def registered_answer_rows(result_registry):
             continue
         if isinstance(value, dict) and value.get("kind") == "additive_formula":
             fields = dict(formula_fields(value))
+        elif isinstance(value, dict) and value.get("kind") == "numpy_steps":
+            from app.guidance.guidance_rendering.science import output_fields
+            fields = dict(output_fields(value))
         elif isinstance(value, dict) and isinstance(value.get("shortest_path"), dict) and "edges" in value:
             path = value["shortest_path"]
             fields = {"路径节点编号": path["path"], "累计权重": path["distance"]}
