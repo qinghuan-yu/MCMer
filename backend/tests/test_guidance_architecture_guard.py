@@ -1,7 +1,29 @@
+from importlib.util import find_spec
 from pathlib import Path
 
 
 GUIDANCE_PACKAGE = Path(__file__).parents[1] / "app" / "guidance"
+
+
+def test_retired_paper_generation_is_not_an_alternate_workflow():
+    from app.core import agents, prompts
+    from app.polish import workflow as polish
+    from app.schemas import A2A
+
+    # Existing document revisions still use the writer. New guidance uses ModelIR.
+    assert polish.WriterAgent is agents.WriterAgent
+    assert prompts.POLISH_STAGE_SYSTEM_PROMPTS["wording"]
+    retired = (
+        "app.core.flows",
+        "app.core.agents.coordinator_agent",
+        "app.core.agents.modeler_agent",
+        "app.core.skills.figure_gate",
+    )
+    assert [name for name in retired if find_spec(name)] == []
+    assert not {"CoordinatorAgent", "ModelerAgent"}.intersection(vars(agents))
+    assert not {"CoordinatorToModeler", "ModelerToCoder"}.intersection(vars(A2A))
+    assert not {"coordinator", "modeler", "writing"}.intersection(prompts._templates)
+    assert not {"COORDINATOR_PROMPT", "MODELER_PROMPT", "WRITING_STAGE_SYSTEM_PROMPTS"}.intersection(vars(prompts))
 
 
 def test_production_guidance_has_no_whole_problem_template_entrypoints() -> None:
