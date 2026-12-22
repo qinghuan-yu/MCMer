@@ -1,0 +1,203 @@
+{
+  "date": "2026-12-22",
+  "scope": "S4、S5 各任务只运行一轮，均为代审。五一 A 仅表 1 指定标定。没有独立用户或盲测。",
+  "model": "deepseek/deepseek-flash",
+  "rate_cny_per_million": "8",
+  "cases": {
+    "flow": {
+      "revision": "1c328171c533916b14d00e69c55ca840d217a851",
+      "task_id": "20261222-143150-83075db9",
+      "status": "completed",
+      "calls": [
+        {
+          "number": 1,
+          "stage": "plan",
+          "total_tokens": 2386,
+          "seconds": 5.657
+        },
+        {
+          "number": 2,
+          "stage": "revise",
+          "total_tokens": 3603,
+          "seconds": 7.828
+        },
+        {
+          "number": 3,
+          "stage": "execute",
+          "total_tokens": 662,
+          "seconds": 0.719
+        },
+        {
+          "number": 4,
+          "stage": "explain",
+          "total_tokens": 1248,
+          "seconds": 3.656
+        }
+      ],
+      "tokens": 7899,
+      "seconds": 17.86,
+      "conservative_cny": "0.063192",
+      "unknown_usage_calls": 0,
+      "verified_files": 28,
+      "workspace_sha256": "3bda54ad76a87ecb0e408cf2a7dd19236f5089ffb8b4b043794ef092b2b2b6b6",
+      "review": "本会话代审，非独立用户签收。已从五行原表按相邻流量均值乘时长分段核算，检查十七项明细、累计末值、单位和按时长加权平均，符合所给分段线性假设。",
+      "tool_request_sha256": "3fbeb9d8fe016e4b3b9fc44b582ce4dbd202186cf453a275565183bb9d1524d8",
+      "interval_end_seconds": [
+        2,
+        5,
+        9,
+        10
+      ],
+      "cumulative_liters": [
+        7,
+        16,
+        26,
+        31
+      ],
+      "time_weighted_liters_per_second": "31/10",
+      "checked_csv_values": 17
+    },
+    "traffic": {
+      "revision": "1c328171c533916b14d00e69c55ca840d217a851",
+      "task_id": "20261222-143150-0ff8b7e8",
+      "status": "completed",
+      "calls": [
+        {
+          "number": 1,
+          "stage": "plan",
+          "total_tokens": 3479,
+          "seconds": 9.719
+        },
+        {
+          "number": 2,
+          "stage": "execute",
+          "total_tokens": 698,
+          "seconds": 0.922
+        },
+        {
+          "number": 3,
+          "stage": "explain",
+          "total_tokens": 2872,
+          "seconds": 13.047
+        }
+      ],
+      "tokens": 7049,
+      "seconds": 23.688,
+      "conservative_cny": "0.056392",
+      "unknown_usage_calls": 0,
+      "verified_files": 27,
+      "workspace_sha256": "507301378807da43e3435e79c34c0b0ce1cc88b49c309c6929539178f3142ca3",
+      "review": "本会话代审，非独立用户签收。按原表与给定零延迟标定复核全部候选、逐行重构和指定点。只采纳表一给定条件下的拟合，不能由此认定支路真值或整题通过。",
+      "tool_request_sha256": "638514f150ebca406300e509a3731b3d7f42a78e5a39f76ee4845170127c0e61"
+    },
+    "ambiguous": {
+      "revision": "1c328171c533916b14d00e69c55ca840d217a851",
+      "task_id": "20261222-143150-18b26832",
+      "status": "pending",
+      "calls": [
+        {
+          "number": 1,
+          "stage": "plan",
+          "total_tokens": 2184,
+          "seconds": 7.079
+        }
+      ],
+      "tokens": 2184,
+      "seconds": 7.079,
+      "conservative_cny": "0.017472",
+      "unknown_usage_calls": 0,
+      "test": "(3+t)+(5+2t) 与 (2+2t)+(6+t) 在全部观测上给出同一合计，单泵系数不同。",
+      "hold": {
+        "status": "pending",
+        "draft": null,
+        "ready": false,
+        "confirmed": false,
+        "questions": [
+          "是否有任一单泵的流量测量或标定数据？",
+          "是否存在两台泵参数的已知约束，例如固定比例、相等关系、参数上下界或已知截距/斜率？",
+          "两台泵的流量是否保证在全部观测时段内都按各自同一个仿射函数运行，且无启停或延时？"
+        ],
+        "answers": [],
+        "exports": {
+          "/workspace.zip": 409,
+          "/calculation.md": 409,
+          "/review.md": 409
+        },
+        "requests": 1,
+        "sockets": 0
+      }
+    },
+    "assignment": {
+      "revision": "25687aec21f208264073dca1b13ebbd73c227940",
+      "task_id": "20261222-145514-6023aedc",
+      "review": "本会话代审采纳，公开单题",
+      "cost_matrix": {
+        "source": "https://github.com/google/or-tools/blob/main/ortools/graph/samples/assignment_linear_sum_assignment.py",
+        "git_blob": "50430fd9e0ded284d5c9ce3d0a99cfa876f104fb",
+        "costs": [
+          [
+            90,
+            76,
+            75,
+            70
+          ],
+          [
+            35,
+            85,
+            55,
+            65
+          ],
+          [
+            125,
+            95,
+            90,
+            105
+          ],
+          [
+            45,
+            110,
+            95,
+            115
+          ]
+        ],
+        "numbering": "0..3",
+        "question_sha256": "4f03e9cbed185472ef149563fe06c33dad6312733e0aefe05723ce57a58b4f54"
+      },
+      "tokens": 4236,
+      "unknown_usage_calls": 0,
+      "conservative_cny": "0.033888",
+      "optimal_tasks": [
+        3,
+        2,
+        1,
+        0
+      ],
+      "individual_costs": [
+        70,
+        55,
+        95,
+        45
+      ],
+      "objective": 265,
+      "runner_up": 276,
+      "verified_files": 26,
+      "workspace_sha256": "344243cdd8ff4003a39a84d4c8e5799cc0a558c16a95695f67c80acf91259a87",
+      "tool_request_sha256": "ef342b86aa2ea0a0ae9c71689e1e352991331f7fd889ee5c009a4dbbafbb43a6",
+      "status": "completed",
+      "calls": [
+        {
+          "number": 1,
+          "stage": "plan",
+          "total_tokens": 3394,
+          "seconds": 12.718
+        },
+        {
+          "number": 2,
+          "stage": "execute",
+          "total_tokens": 842,
+          "seconds": 0.719
+        }
+      ]
+    }
+  }
+}

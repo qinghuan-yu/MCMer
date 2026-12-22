@@ -1,10 +1,29 @@
-# MCMer 数学建模工作台 · 实验版
+# MCMer 数学建模与科学计算工作台
 
-面向数学建模竞赛和实际建模需求，AI 可以解释题意、比较方案、根据反馈修订，再解读经工具核算的结果。**你决定算什么，复核结果，自己写论文。** 新项目统一走一条流程。旧任务可以从「项目」回看和导出。
+从题面和数据出发，与 AI 讨论方案，逐条核对假设，再用本机工具计算。你可以追溯每个结果用到的原始列、公式和中间值，下载工作区离线复算，最后采纳结果或退回修改。论文由你撰写。
 
-**两分钟试用，无需密钥。** 启动后点 **试算最短路 → 确认并计算**。原题按时间找最快路线，应得到 **A → B → D，4 分钟**。在复核意见里写 `改按距离，单位为公里`，点 **退回改方案 → 本地修改**，检查权重改成距离后重新确认。新版应得到 **A → C → D，3 公里**。检查原表第 4、5 行后，可点 **采纳结果 → 下载复核记录 MD**。旧版保留原题和原结果。
+[启动工作台](#启动工作台) · [用自己的题目试算](#用自己的题目试算) · [模型外发范围](#何时会发送给-ai) · [公开数据与复算](#公开数据与复算) · [验收记录](docs/compute_first_guidance_plan.md)
 
-**验证范围。** 方案可讨论多种方法。当前能实际计算的是有向最短路、小型非负整数线性规划和带截距的一元回归。工具按已确认条件求解与复算，无法判定一份方案涵盖了题目的全部要求。方法不支持或仍需澄清时，项目停在方案阶段。不会执行 AI 生成的程序。参见[真实路网试验和离线对照](#公开数据与复算)及[验收记录](docs/compute_first_guidance_plan.md)。
+## 真实模型实测
+
+2026 年 12 月 22 日，使用官方 DeepSeek Flash 对四个限定任务各运行一轮。**三个任务经审核后实际调用了计算工具，三个原始工作区均通过离线复算，共核对 81 份文件。** 另一个任务缺少可唯一确定答案的条件，停在澄清阶段。
+
+| 任务与原始工作区 | 实测结果 | 独立核对 | 请求数 | tokens |
+| --- | --- | --- | ---: | ---: |
+| [四人四任务指派](backend/tests/fixtures/reviewed_live/assignment.zip) | 员工 0 至 3 依次做任务 3、2、1、0，最低总成本 **265** | 枚举 24 种分配，最优解唯一，次优 276 | 2 | 4,236 |
+| [非等距水站流量](backend/tests/fixtures/reviewed_live/flow.zip) | 按反馈增加累计量，依次为 7、16、26、**31 L**，时间加权平均 3.1 L/s | 从 5 行原表逐段积分，核对 17 项明细 | 4 | 7,899 |
+| [2025 五一 A 表 1](backend/tests/fixtures/reviewed_live/traffic.zip) | 给定支路标定和模型形式，拟合折点 **k = 30** | 对 60 行原始数据逐一比较 58 个候选折点 | 3 | 7,049 |
+| [双泵合计流量](backend/tests/fixtures/reviewed_live/receipts.json) | 仅凭合计无法区分两台泵，模型要求补充标定，未发布答案 | 两组不同参数产生同一合计，报告和 ZIP 均拒绝导出 | 1 | 2,184 |
+
+10 次请求共 **21,368 tokens**，均有用量回执。按每百万 tokens 8 元保守估算 **0.170944 元**，实际费用以服务商账单为准。[逐次用量与包外摘要](backend/tests/fixtures/reviewed_live/receipts.json) · [离线验算代码](backend/tests/test_reviewed_live_trials.py)
+
+这些公开题和自制样例由 Codex 代审，尚未做独立用户盲测或跨机器验收。五一 A 只复核了表 1 的指定条件，既往整题正式交付仍为 **0/5**。样例结果不能推算陌生题的成功率。
+
+## 无需密钥试算
+
+[启动工作台](#启动工作台)后，点 **用 NumPy 算电能**。核对时间、电压和电流三列，在原文的处理方式中选 **本版科学计算步骤和输出**，点 **确认并计算 · 本地**。应得到电能 **28 J**、电荷量 **10 C**、峰值功率 **6 W** 和平均功率 **约 4.67 W**。展开计算过程可核对功率序列和积分步骤。
+
+当前支持受限的 NumPy 与 SciPy 数值计算、多分量公式拟合、有向最短路、小型非负整数线性规划和带截距的一元回归。核验器按已确认的条件重读原表、复算数值。**公式是否符合题意、假设是否成立、单位是否一致，仍需你判断。**
 
 ## 启动工作台
 
@@ -56,12 +75,34 @@ $env:LITELLM_LOCAL_MODEL_COST_MAP = 'True'
 1. 在 **新建** 中输入题面，或点 **添加附件** 上传 TXT、Markdown、DOCX 或有可提取文字的 PDF。多份题面中选一份主原件，另贴的文字会保留为补充要求。可一并上传 CSV 或 XLSX。
 2. 点 **查看方案**，先看原文、题意理解、建议方法和本次计算范围。展开 **假设、备选方法与核验步骤** 比较思路。需要 AI 探索时，点 **请 AI 拟方案**，预览后自行决定是否发送。也可以直接审核本地草案。
 3. 在修改意见中写明希望调整的假设或方法，再次请 AI 拟方案。也可以展开 **查看或修改计算条件** 手动编辑。手动改动后点 **保存草稿**，重新核对范围。遇到未覆盖的原文，先补齐模型并逐条关联。若仅试算部分条件，需要说明哪些要求被排除以及原因。
-4. 点 **确认并计算** 才会启动本地工具。可以中途从 **项目 → 继续核对** 恢复。修改条件或更换原件后，需要重新核对原文。过期的审核记录不能用于计算。
+4. 选择 **确认并计算 · 本地** 可直接运行本机工具。也可以点 **让 AI 调用工具**，检查预览后点 **确认发送并计算**，授权一次计费请求。两种方式都只执行已批准的步骤。中途可从 **项目 → 继续核对** 恢复。修改条件或更换原件后要重新核对。
 5. 在 **答案与计算过程** 下核对结果、证据和适用范围。按需点 **请 AI 解读**。留下复核意见后可 **退回改方案** 或 **采纳结果**。退回会保留本版并新建关联版本，修改意见随新版本带入。采纳只记录你的判断，不会改写数值和计算包。
+
+### NumPy 与 SciPy 科学计算
+
+点 **填写计算步骤**，把原表列映射到变量，每行填写一次赋值，再用逗号分隔要报告的变量名。在电路示例中，`t` 为秒，`u` 为伏，`i` 为安。四个时刻为 0、1、3、6 秒，逐行功率为 2、4、6、4 瓦。
+
+```python
+power = u * i
+energy_J = np.trapezoid(power, t)
+charge_C = np.trapezoid(i, t)
+peak_W = np.max(power)
+avg_W = energy_J / (np.max(t) - np.min(t))
+```
+
+三段电能分别是 3、10、15 焦耳。按总时长 6 秒计算平均功率。采样间隔不同，直接取四个功率值的算术平均会得到错误的结果。
+
+- 每次从一张表绑定 1 至 12 列，接受 2 至 1,000 行完整观测。表达式最多 20 步、4,000 字符，可以引用前面的结果。
+- 编辑器列出了允许的函数，包括梯形积分、累积积分、梯度和统计量。禁止导入模块、访问文件和网络或执行任意 Python 程序。
+- 核验器从原表重新计算各步，保存中间向量及指定输出。按题意检查时间顺序、采样单位和缺失数据，再批准计算。
+
+### 多分量公式拟合
+
+点 **试算分段公式** 查看分量表达式、延迟、系数边界和折点范围。用自己的表时点 **填写公式**，核对自变量、观测总量、各分量公式和指定求值点。仅有总量时，多种分解可能同样符合观测。先核实标定依据，再解读各分量。
 
 ### 有向最短路
 
-用[示例原表](backend/tests/fixtures/reviewed_route/roads.csv)和题面“在有向路网中，从 A 到 D 找出总时间最短的路径，时间单位为分钟。”即可复现首页的路网例题。若要尝试其他端点，可在修改意见中输入 `从 A 到 C`，点 **本地修改**。
+点 **试算最短路**，或使用[示例原表](backend/tests/fixtures/reviewed_route/roads.csv)和题面“在有向路网中，从 A 到 D 找出总时间最短的路径，时间单位为分钟。”原题应得到 **A → B → D，4 分钟**。复核时写下 `改按距离，单位为公里`，点 **退回改方案 → 本地修改**。核对新权重后重新确认，应得到 **A → C → D，3 公里**。两版结果分别保留。
 
 - 每行一条有向边，2 至 200 条。指定起点列、终点列、权重列和容量列，以及两个不同的端点。容量供流量校验使用，不限制选路。
 - 权重和容量应为静态非负数，最多 10 位整数、6 位小数，不能有公式、空行或缺失。按原值求和，填写新单位不会换算数值。表头有明确单位时需与所填单位一致。
@@ -107,12 +148,13 @@ x 和 y 分别为甲、乙两种产品的生产件数。
 
 ### 何时会发送给 AI
 
-每次点击 **请 AI 拟方案** 或 **请 AI 解读** 都先在本机生成预览。检查目标主机、数据、预留费用和剩余额度后，点 **确认发送并计费** 才会外发。可以直接取消。打开项目、浏览方案和本地计算无需密钥。
+拟方案、修订、调用工具和解读都先在本机生成预览。核对目标主机、数据、预留费用和剩余额度后，再点 **确认发送并计费** 或 **确认发送并计算**。可以直接取消。打开项目、查看方案和本地计算无需密钥。
 
 | 环节 | 除对应指令外，模型能看到的内容 |
 |---|---|
 | 拟方案 | 题面及补充文字，候选表的文件名、工作表名、列名和行数。首次无反馈时不发本地草案 |
 | 修订 | 以上内容、前一版方案和本次意见。前一版方案可能包含你填写的公式、表名和列名 |
+| 调用工具 | 审核范围 `scope` 和算子顺序 `operators`，另有系统提示与函数定义。请求不附数据表的观测行。模型只能按顺序调用一次 `run_python_plan`，数据与参数由已批准的工作区提供 |
 | 解读 | 已核验的答案、方法、计算过程、核验依据、适用范围和本次复核意见。其中可能有题目中的名称、行号与数值 |
 
 方案请求不附整份数据表。请检查题面、表头、意见和结果本身是否含敏感信息。没有已支持的计算方式时，AI 可以提出其他思路和待澄清的问题。解读只能调整展示次序并补充说明和复核问题。**AI 的文字解释未经数学核验**，回复校验失败时保留之前的结果和已发生的用量，不自动重试。
@@ -137,7 +179,7 @@ x 和 y 分别为甲、乙两种产品的生产件数。
 
 ## 配置在线模型
 
-新项目的方案、修订和解读都使用 **拆题模型**，本实验版仅支持官方 `deepseek/deepseek-flash`。请在新建项目前完成配置。
+新项目的拟方案、修订、工具调用和解读都使用 **拆题模型**，本实验版仅支持官方 `deepseek/deepseek-flash`。请在新建项目前完成配置。
 
 1. 在 **设置 → DeepSeek 密钥** 填入密钥，点 **保存 API Key**。在 **方案与解读** 中查看当前拆题模型。若有 **选择 DeepSeek Flash** 按钮，点选后再点 **保存模型设置**。快捷选择只更改 `COORDINATOR_MODEL`。需要切换默认模型或旧项目配置时再展开下方设置。
 2. 也可在启动前设置 `backend/.env.dev` 的 `DEEPSEEK_API_KEY` 和 `COORDINATOR_MODEL=deepseek/deepseek-flash`。模型优先级从高到低为网页专用模型、网页默认模型、环境专用模型、环境默认模型。网页配置保存在 `backend/.local/runtime_config.json`。请勿公开密钥或将配置提交到仓库。[环境配置示例](backend/.env.example) · [运行时配置示例](backend/runtime_config.example.json)
@@ -145,7 +187,7 @@ x 和 y 分别为甲、乙两种产品的生产件数。
 
 网页新建项目最多 **4 次模型请求**。按[示例配置](backend/.env.example)，上限同时包括 250,000 tokens、累计模型请求时间 720 秒和估算费用 2 元，取更严格的配置。退回改方案沿用已发生的用量。系统按输入、完整输出上限和封装余量预留，收到回执后按实际 tokens 重计。官方 Flash 至少按每百万 tokens 8 元保守估算，实际扣费以服务商为准。用量未知会暂停请求，不能通过重复点击清零。
 
-旧的自动建模和文档润色接口为已有项目保留，旧任务可能使用不同服务商、上限和外发范围。新建页面不再提供这两条入口。
+旧项目仍可从 **项目** 回看和导出。旧客户端传入的 `writing` 类型归入 Guidance，已清理旧整篇论文生成流程的专用代理和模板。历史自动建模和文档润色仍有独立的配置与外发范围，新建页面不提供这些入口。
 
 ## 确认建模接口
 
@@ -167,10 +209,12 @@ Content-Type: application/json
 | 保存 | `PUT /model-sheet` 提交版本、原件摘要、`draft` 和当前 `resolutions`，允许未填完的草稿。 |
 | 核对页补表 | `POST /upload` 用 multipart 提交 `file`、`purpose=supplementary_data` 和 `sheet_revision`。最后一项是包含版本与摘要的 JSON 字符串。上传后重新读取。 |
 | 本地修订 | `POST /model-sheet/plan/edit` 带版本、摘要和 `feedback`，支持明确的路网权重及单位或端点修改。 |
-| 确认或解锁 | `POST /model-sheet/confirm` 带版本、摘要、已核对的 `draft`、当前 `resolutions`、`plan_key: plan.key` 与 `confirm: true`。尚未启动时可用 `POST /model-sheet/edit` 带版本与摘要解锁。 |
-| 运行 | 确认后连接 `/ws/{task_id}`。未确认会拒绝启动。终态通过 `GET /delivery` 读取已确认方案、答案、依据和 `result_review`。 |
+| 本地确认 | `POST /model-sheet/confirm` 带版本、摘要、已核对的 `draft`、当前 `resolutions`、`plan_key: plan.key` 与 `confirm: true`。 |
+| 工具预览 | 选择模型调用时，向 `POST /model-sheet/execute/preview` 提交 `version`、`source_digest`、`draft`、`resolutions` 和 `plan_key`。核对请求内容、函数定义及预算。 |
+| 授权一次调用 | 预览可用且用户同意后，向 `POST /model-sheet/execute` 提交原预览请求并加上 `request_key` 和 `confirm: true`。此时仅锁定授权。 |
+| 运行或撤回 | 两种确认方式选其一。连接 `/ws/{task_id}` 才启动对应计算，未确认会拒绝启动。启动前可用 `POST /model-sheet/edit` 带版本与摘要解锁并撤回授权。结束后用 `GET /delivery` 读取已确认方案、答案、依据和 `result_review`。 |
 | 复核 | `POST /result-review` 提交 `key: result_review.key`、`action: "accept"` 或 `"return"`、`feedback` 和 `confirm: true`。退回须写意见，通过 `next_task_id` 打开新版本。 |
-| 导出 | 采纳后用 `GET /review.md` 下载本版复核记录。计算报告和 ZIP 可在结果已核验时单独下载。 |
+| 导出 | 已核验结果可用 `GET /calculation.md?key=<result_review.key>` 与 `GET /workspace.zip` 下载。采纳后另用 `GET /review.md` 下载本版复核记录。 |
 
 对 `review.items` 中每条 `status="pending"` 的原文，按下列格式为 `resolutions` 数组填写一项。`key` 使用最新的 `review.key`，`id` 取自原文项。关联时 `target` 必须逐字取自该项的 `allowed`。以下是两种不同处理方式的示例。
 
@@ -181,13 +225,13 @@ Content-Type: application/json
 ]
 ```
 
-这里的第二项会排除库存要求，不能用来回答原库存题。实际库存题应将它改为 `"action":"link","target":"约束 3 · x + y <= 4"` 并去掉 `reason`。无需处理的任务可不传 `resolutions`。服务端会从原件和当前草稿重建核对清单，拒绝漏项、重复、错误关联或过期决定。工作区的 `inputs/confirmed/decision.json` 保存原文对照和逐条决定，新记录使用第 3 版。历史第 1、2 版记录仍按原规则复算。
+这里的第二项会排除库存要求，不能用来回答原库存题。实际库存题应将它改为 `"action":"link","target":"约束 3 · x + y <= 4"` 并去掉 `reason`。无需处理的任务可不传 `resolutions`。服务端会从原件和当前草稿重建核对清单，拒绝漏项、重复、错误关联或过期决定。工作区的 `inputs/confirmed/decision.json` 保存原文对照和逐条决定，带方案的本地确认使用第 3 版，授权模型调用工具使用第 4 版。历史第 1、2 版记录仍按原规则复算。
 
 拟方案用 `POST /model-sheet/plan/preview`，传版本、摘要与 `feedback`。解读用 `POST /result-review/explain/preview`，传当前复核 `key` 和 `feedback`。只有 `available` 为真且用户明确同意本次内容和费用后，才向去掉 `/preview` 的对应路径提交原请求、`request_key` 和 `confirm: true`。响应后重新读取方案或交付版本。请勿自动重试。
 
 ## 查看结果与导出
 
-在 **验证与审核详情** 中查看运行和证据。**下载 MD 报告** 获取计算报告，对应 `GET /api/tasks/{task_id}/guidance.md`。**下载复核记录 MD** 则另存已采纳的范围、原文差异、排除理由、方法和计算事实，单独标明未核验的假设与 AI 解读。报告和复核记录都可供你撰写论文时参考。
+在 **答案与计算过程** 中查看输入、计算步骤、核验依据和适用范围。科学计算和公式拟合支持导出 CSV 明细。**下载计算报告 MD** 可在采纳前使用，绑定当前复核版本。采纳后，**下载复核记录 MD** 会另存你的判断、原文差异、排除理由和计算事实，区分待核实的假设和 AI 解读。工作区内的 `guidance.md` 仍可从 `GET /api/tasks/{task_id}/guidance.md` 获取。
 
 **下载工作区 ZIP** 对应 `GET /api/tasks/{task_id}/workspace.zip`。无图任务也可下载。包内的 `workspace_manifest.json` 列出任务状态、运行时版本、报告摘要及各文件的路径、大小和 SHA-256。请将页面显示的本次 ZIP 摘要另存到包外，接口也会通过 `X-Workspace-SHA256` 返回它。同一任务、文件与运行环境未改变时，重复下载的 ZIP 摘要应一致。另建任务会产生新的摘要。包内含原始题面和数据，分享前请先检查。
 
@@ -208,7 +252,7 @@ Pop-Location
 ..\.venv\Scripts\python.exe -B -X utf8 -m scripts.check_public_case pails "D:\复核\任务-workspace.zip" --sha256 "另存的64位十六进制摘要"
 ```
 
-核验器不运行包内程序或 Notebook。它检查原件与清单、模型、执行记录和报告，从工作簿或 CSV 复算有向最短路或带截距直线，也能枚举有限的纯整数模型。请同时查阅 `passed`、`external_digest_checked` 和 `calculations`。确认任务的 `confirmed_model` 还会说明建议来源和是否编辑过。省略 `--sha256` 时无法确认与原下载字节一致。包外摘要应来自可信的下载记录。
+核验器不运行包内程序或 Notebook。它检查原件与清单、确认版本、模型、执行记录和报告，按任务复算科学计算步骤、分量公式、最短路或带截距直线，也能枚举有限的纯整数模型。请同时查阅 `passed`、`external_digest_checked` 和 `calculations`。`confirmed_model` 说明建议来源和是否编辑过，使用模型工具时还会核对 `tool_call`。省略 `--sha256` 时无法确认与原下载字节一致。包外摘要应来自可信的下载记录。
 
 当前整包复算要求任务为 `completed`。整数枚举最多 10 万个候选点，并受运算量限制。回归支持 2 至 1,000 对完整观测，原始表最多 1,024 列。动态生成的整数系数、超范围问题、部分交付和阻断诊断不计作整包核验通过。核验器与应用共用部分验证代码，能核对明确表达的算式和表格要求，无法保证任意自然语言的建模解释正确。
 
@@ -233,6 +277,7 @@ Pop-Location
 | 人工确认了什么 | `inputs/confirmed/decision.json` 保存原文对照、人工决定、建议和确认稿，`conditions.txt` 是计算采用的条件。此时 `input_catalog.json` 对应确认条件 |
 | 哪些条件和数据进入了建模 | `input_catalog.json`、`evidence_profile.json`、`problem_spec.json` |
 | 模型用了哪些变量、假设、目标和约束，审核通过了哪些子题 | `model_ir.json`、`model_review.json`、`approved_model_ir.json` |
+| 工具实际调用与数值步骤 | 由模型调用时查看 `code/tool_call.json`，使用科学计算步骤时查看 `code/numpy_steps.py.txt` |
 | 哪些计算真正执行，数值对应哪个结果 | `execution_manifest.json`、`result_registry.json`，以及运行时生成的 `notebook.ipynb` |
 | 为什么可以发布，下载文本是否与复核版本一致 | `verification_report.json`、`guidance_audit_report.json`、`guidance.md`。审计回执含 `publication_status` 和报告 SHA-256 |
 
@@ -242,9 +287,28 @@ Pop-Location
 
 ## 公开数据与复算
 
-### 实验版的证据
+### 复算 12 月 22 日的三个工作区
 
-**单次授权的路网示例。** 官方 DeepSeek Flash 第一次选对时间列，但把路径误称为连续问题。第二次根据反馈改为按距离选路并纠正表述。模拟审核明确排除了原时间目标，工具核算出 3 公里。第三次解读被格式检查拒绝，具体字段无留档。修订格式说明后，第四次解读通过检查，计算包保持不变。共 8,250 tokens，模型请求合计 22.891 秒，保守估算 0.066 元。额度已关闭。该实验由程序模拟方案确认，留待用户复核结果，不计入盲测。
+完成 [Windows 本地依赖安装](#windows-本地运行)后，在仓库根目录执行。第一条 Python 命令单独复算指派题，第二条按[回执](backend/tests/fixtures/reviewed_live/receipts.json)内保存的 SHA-256 逐包检查，并核对双泵的阻断记录和四项用量。全程无需模型密钥。
+
+```powershell
+$env:LITELLM_LOCAL_MODEL_COST_MAP = 'True'
+Push-Location backend
+..\.venv\Scripts\python.exe -B -X utf8 -m scripts.verify_workspace tests/fixtures/reviewed_live/assignment.zip --sha256 344243cdd8ff4003a39a84d4c8e5799cc0a558c16a95695f67c80acf91259a87
+..\.venv\Scripts\python.exe -B -X utf8 -m pytest -q -p no:cacheprovider tests/test_reviewed_live_trials.py
+Pop-Location
+```
+
+单包输出应有 `passed: true` 和 `external_digest_checked: true`。三份下载包保留原题、批准记录、工具回执和计算结果。离线复算能检查这些材料是否一致，无法重现模型下一次会如何选方案。
+
+- **指派题**取自 [Google OR-Tools 公开算例](https://github.com/google/or-tools/blob/main/ortools/graph/samples/assignment_linear_sum_assignment.py)。模型只收到中文题面和原成本，首稿直接批准，由 SciPy/HiGHS 求解。工作台报告列出决策变量和总成本。代审时按原矩阵查得四项成本 70、55、95、45，与报告总和一致。
+- **水站**按相邻观测间流量线性变化积分。模型根据修改意见补充了分段累计量，末值与总量相同。三份工作区均保留模型拟案，审批时未手改算式。
+- **五一 A 表 1**假设无延迟，甲已标定为 `2+0.4*t`，乙为 `a+b*t+c*max(t-k,0)`。在整数 1 至 58 中选择折点，得到 `(a,b,c) = (5,1.1,−2)`。这组结果依赖给定标定，无法据此认定真实支路流量。
+- **双泵**中，`(3+t)+(5+2*t)` 和 `(2+2*t)+(6+t)` 都等于 `8+3*t`。现有观测无法区分这两种分解。只保留澄清问题和拒绝导出的记录，没有可复算工作区。
+
+### 早期路网实测与离线对照
+
+**2026 年 12 月 20 日的路网示例。** 官方 DeepSeek Flash 第一次选对时间列，但把路径误称为连续问题。第二次根据反馈改为按距离选路并纠正表述。模拟审核明确排除了原时间目标，工具核算出 3 公里。第三次解读被格式检查拒绝，具体字段无留档。修订格式说明后，第四次解读通过检查，计算包保持不变。共 8,250 tokens，模型请求合计 22.891 秒，保守估算 0.066 元。额度已关闭。该实验由程序模拟方案确认，留待用户复核结果，不计入盲测。
 
 [原表](backend/tests/fixtures/reviewed_route/roads.csv) · [脱敏回执](backend/tests/fixtures/reviewed_route/receipt.json) · [实测计算包](backend/tests/fixtures/reviewed_route/trial.zip) · [穷举和篡改测试](backend/tests/test_reviewed_route_trial.py)
 
@@ -300,7 +364,7 @@ $env:LITELLM_LOCAL_MODEL_COST_MAP = 'True'
 
 [数据来源和完整分数](backend/tests/fixtures/guided_benchmarks/sources.json) · [逐题回执和 ZIP 摘要](backend/tests/fixtures/guided_benchmarks/receipts.json) · [原始下载包](backend/tests/fixtures/guided_benchmarks/workspaces) · [核验测试](backend/tests/test_guided_benchmarks.py)
 
-另将第一批[三道旧题](backend/tests/fixtures/guided_benchmarks/previous/attempts.json)用原件走一次确认建模，与上表分开记录。[NIST Norris](backend/tests/fixtures/guided_benchmarks/previous/norris.zip) 直接确认后，两个系数均与认证值相符。[Milk Pails](backend/tests/fixtures/guided_benchmarks/previous/pails.zip) 的初稿为空，测试时补写非负整数目标 `最大化 26s + 783m` 及约束 `26s + 783m <= 882` 后，得到 `s = 3、m = 1` 和 861。当前版本还要逐段核对原文，再次手填复算仍为 861。《截断切割》仍没有可确认的模型或报告。前两个包可用下文的 `scripts.check_public_case` 分别按 `norris`、`pails` 核对。这次未调用在线模型，原实测 0/3 的记录保留。
+另将第一批[三道旧题](backend/tests/fixtures/guided_benchmarks/previous/attempts.json)用原件走一次确认建模，与上表分开记录。[NIST Norris](backend/tests/fixtures/guided_benchmarks/previous/norris.zip) 直接确认后，两个系数均与认证值相符。[Milk Pails](backend/tests/fixtures/guided_benchmarks/previous/pails.zip) 的初稿为空，测试时补写非负整数目标 `最大化 26s + 783m` 及约束 `26s + 783m <= 882` 后，得到 `s = 3、m = 1` 和 861。当前版本还要逐段核对原文，再次手填复算仍为 861。《截断切割》仍没有可确认的模型或报告。前两个包可用上文的 `scripts.check_public_case` 分别按 `norris`、`pails` 核对。这次未调用在线模型，原实测 0/3 的记录保留。
 
 在装好依赖的仓库根目录执行以下命令。79 项检查包含来源与摘要 1 项、上述 9 个任务、[60 组固定合成对照](backend/tests/fixtures/guided_benchmarks/controls.json)以及 9 份下载包复算。复算包中有 5 份来自本轮、4 份来自此前浏览器试算。合成对照含 36 个整数规划和 24 组回归，全部通过。各项存在重复，不用于估计陌生题目的正确率。
 
@@ -346,6 +410,6 @@ SciPy 例题用穷举核对最优解，`(1, 2)` 和 `(2, 2)` 都使目标 y 达�
 
 ## 项目与许可证
 
-`main` 为数学建模工作台。原主分支保存为 [main-before-modeling-workbench-20261120](https://github.com/qinghuan-yu/MCMer/tree/main-before-modeling-workbench-20261120)。感谢 MathModelAgent 对本项目早期方向的启发。
+当前说明对应 [codex/reviewed-workbench](https://github.com/qinghuan-yu/MCMer/tree/codex/reviewed-workbench) 实验分支。`main` 为数学建模工作台。原主分支保存为 [main-before-modeling-workbench-20261120](https://github.com/qinghuan-yu/MCMer/tree/main-before-modeling-workbench-20261120)。感谢 MathModelAgent 对本项目早期方向的启发。
 
 MCMer 采用 GPL-3.0-only 许可证。[许可证全文](LICENSE)
