@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Optional
 from starlette.background import BackgroundTask
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api import model_sheet, result_review
 from app.api.ws import REPLAY_ERROR, cancel_and_notify, replay_issues, replay_messages, workflow_failure
@@ -21,34 +21,26 @@ from app.services.redis_manager import redis_manager
 from app.core.workflow_budget import DEFAULT_WORKFLOW_MODE, SUPPORTED_WORKFLOW_MODES, normalize_workflow_mode
 from app.core.llm.budget import reconcile_usage, review_model_settings
 from app.services.source_ingest import (
-    PAPER_SOURCE_EXTENSIONS,
     QUESTION_SOURCE_EXTENSIONS,
     SUPPLEMENTARY_EXTENSIONS,
     SourceIngestError,
-    ingest_paper_source,
     pending_inputs,
-    purpose_for_upload,
     save_question_upload,
     upload_path,
     validate_question_text,
 )
 from app.core.workflow import run_workflow
-from app.artifacts.document_validation import guidance_wording_options
 from app.artifacts.workspace_archive import (
     WorkspaceArchiveIncompleteError,
     build_workspace_archive,
     guidance_revision,
+    is_document_archive,
     revision_bytes,
     unpublished_guidance,
     validate_publication,
-    validate_revision_source,
 )
 from app.schemas.enums import TaskStatus
-from app.schemas.response import (
-    HistoryTaskInfo,
-    PaperContent,
-    RevisionRequest,
-)
+from app.schemas.response import PaperContent
 from app.utils.log_util import logger
 
 router = APIRouter()
@@ -58,7 +50,7 @@ router.include_router(result_review.router)
 
 class UploadIntent(BaseModel):
     filename: str
-    purpose: Literal["question_source", "paper_source", "supplementary_data", "data"]
+    purpose: Literal["question_source", "supplementary_data", "data"]
 
 
 def _expected_uploads(items: list[UploadIntent], kind: str) -> list[dict]:
@@ -70,11 +62,11 @@ def _expected_uploads(items: list[UploadIntent], kind: str) -> list[dict]:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         extensions = ALLOWED_EXTENSIONS
-        if item.purpose in {"question_source", "paper_source"}:
+        if item.purpose == "question_source":
             sources += 1
-            if kind == "remodel" or (kind == "polish") != (item.purpose == "paper_source") or sources > 1:
+            if kind == "remodel" or sources > 1:
                 raise HTTPException(status_code=400, detail="请确认本任务的唯一主原件及其用途。")
-            extensions = QUESTION_SOURCE_EXTENSIONS if item.purpose == "question_source" else PAPER_SOURCE_EXTENSIONS
+            extensions = QUESTION_SOURCE_EXTENSIONS
         if path.suffix.lower() not in extensions or item.filename.casefold() in names:
             raise HTTPException(status_code=400, detail=f"文件类型不匹配或文件名重复：{item.filename}")
         names.add(item.filename.casefold())
@@ -82,15 +74,15 @@ def _expected_uploads(items: list[UploadIntent], kind: str) -> list[dict]:
 
 
 class CreateTaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     review_requests: int | None = Field(default=None, strict=True, ge=1, le=4)
     modeling_mode: Literal["automatic", "guided"] = "automatic"
     offline_example: Literal["integer", "regression", "missing", "pails", "norris", "cutting", ""] = ""
     question: str = ""
-    task_type: str = "writing"
+    task_type: Literal["guidance"] = "guidance"
     workflow_mode: str = "standard"
     source_question: str = ""
-    paper_content: str = ""
-    polishing_requirements: str = ""
     expect_files: bool = False
     expected_uploads: list[UploadIntent] = Field(default_factory=list)
 
@@ -100,7 +92,8 @@ class TaskResponse(BaseModel):
     model_confirmed: bool = False
     task_id: str
     status: str
-    task_type: str = "writing"
+    task_type: str = "guidance"
+    read_only: bool = False
     workflow_mode: str = "standard"
     work_dir: str = ""
     auto_started: bool = False
@@ -113,7 +106,7 @@ class TaskResponse(BaseModel):
     revision_sha256: str = ""
 
 
-ALLOWED_EXTENSIONS = SUPPLEMENTARY_EXTENSIONS | QUESTION_SOURCE_EXTENSIONS | PAPER_SOURCE_EXTENSIONS
+ALLOWED_EXTENSIONS = SUPPLEMENTARY_EXTENSIONS | QUESTION_SOURCE_EXTENSIONS
 
 
 class ModelingCompatResponse(BaseModel):
@@ -143,50 +136,35 @@ async def _run_workflow_background(task_id: str, question: str) -> None:
 @router.post("/tasks", response_model=TaskResponse)
 async def create_task(req: CreateTaskRequest):
     """创建新的数学建模任务"""
-    task_type = (req.task_type or "writing").strip().lower()
     requested_workflow_mode = (req.workflow_mode or DEFAULT_WORKFLOW_MODE).strip().lower()
-    if task_type not in {"guidance", "writing", "polish"}:
-        raise HTTPException(status_code=400, detail="不支持的任务类型")
     if requested_workflow_mode not in SUPPORTED_WORKFLOW_MODES:
         raise HTTPException(status_code=400, detail="不支持的 workflow_mode")
 
     workflow_mode = normalize_workflow_mode(requested_workflow_mode)
     if req.review_requests is not None and req.modeling_mode != "guided":
         raise HTTPException(400, "方案请求次数仅用于确认建模。")
-    if req.modeling_mode == "guided" and (task_type == "polish" or req.offline_example):
+    if req.modeling_mode == "guided" and req.offline_example:
         raise HTTPException(400, "确认建模只适用于自行提交的题目。")
     if req.offline_example:
-        if (task_type == "polish" or req.question.strip() or req.source_question.strip()
-                or req.expect_files or req.expected_uploads or req.paper_content.strip() or req.polishing_requirements.strip()):
+        if req.question.strip() or req.source_question.strip() or req.expect_files or req.expected_uploads:
             raise HTTPException(status_code=400, detail="离线示例只接受内置题面。")
         req.question = QUESTIONS.get(req.offline_example, "")
 
-    if task_type in {"guidance", "writing"} and not req.question.strip() and not req.expect_files and not req.offline_example:
+    if not req.question.strip() and not req.expect_files and not req.offline_example:
         raise HTTPException(status_code=400, detail="问题不能为空")
 
-    if task_type == "polish" and not req.paper_content.strip() and not req.expect_files:
-        raise HTTPException(status_code=400, detail="润色任务需要提供论文内容")
-
-    default_question = "论文润色任务" if task_type == "polish" else ""
-    if task_type == "writing":
-        task_type = "guidance"
-    source_question = req.source_question.strip()
-    if task_type == "guidance":
-        source_question = req.source_question if source_question else req.question
-        try:
-            for text in (source_question, req.question):
-                if text.strip():
-                    validate_question_text(text)
-        except SourceIngestError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    source_question = req.source_question if req.source_question.strip() else req.question
+    try:
+        for text in (source_question, req.question):
+            if text.strip():
+                validate_question_text(text)
+    except SourceIngestError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     task_id = task_manager.create_task(
-        question=req.question.strip() or default_question,
-        task_type=task_type,
+        question=req.question.strip(),
         workflow_mode=workflow_mode,
         source_question=source_question,
-        paper_content=req.paper_content,
-        polishing_requirements=req.polishing_requirements.strip(),
-        expected_uploads=_expected_uploads(req.expected_uploads, task_type),
+        expected_uploads=_expected_uploads(req.expected_uploads, req.task_type),
         **({"offline_example": req.offline_example} if req.offline_example else {}),
         **({"modeling_mode": "guided"} if req.modeling_mode == "guided" else {}),
         **({"review_requests": req.review_requests} if req.review_requests else {}),
@@ -196,7 +174,7 @@ async def create_task(req: CreateTaskRequest):
     return TaskResponse(
         task_id=task_id,
         status=task["status"],
-        task_type=task.get("task_type", task_type),
+        task_type=task["task_type"],
         modeling_mode=task.get("modeling_mode", "automatic"),
         workflow_mode=task.get("workflow_mode", workflow_mode),
         work_dir=task["work_dir"],
@@ -235,7 +213,7 @@ class RemodelRequest(BaseModel):
 @router.post("/tasks/{task_id}/remodel", response_model=TaskResponse)
 async def remodel_task(task_id: str, req: RemodelRequest):
     parent = await _task_for_replay(task_id)
-    if parent.get("task_type") != "guidance" or parent["status"] not in {
+    if is_document_archive(parent) or parent["status"] not in {
         "completed", "partial", "blocked", "failed", "cancelled",
     }:
         raise HTTPException(status_code=409, detail="请等待建模任务结束后再补件。")
@@ -335,7 +313,8 @@ async def get_task(task_id: str):
         raise HTTPException(status_code=404, detail="任务不存在")
 
     response = TaskResponse.model_validate(task)
-    if response.status == "pending" and not response.auto_started:
+    response.read_only = is_document_archive(task)
+    if not response.read_only and response.status == "pending" and not response.auto_started:
         response.pending_inputs = pending_inputs(task)
         response.model_confirmed = model_sheet.confirmed(task)
         if not task.get("offline_example"):
@@ -387,12 +366,19 @@ async def list_active_tasks():
     return {"tasks": tasks, "total": len(tasks)}
 
 
+def _editable_task(task_id: str) -> dict:
+    task = task_manager.get_task(task_id)
+    if not task:
+        raise HTTPException(404, "任务不存在")
+    if is_document_archive(task):
+        raise HTTPException(409, "历史文稿只读。")
+    return task
+
+
 @router.delete("/tasks/{task_id}")
 async def cancel_task(task_id: str):
     """停止运行中的任务"""
-    task = task_manager.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+    _editable_task(task_id)
 
     if not await cancel_and_notify(task_id):
         raise HTTPException(status_code=400, detail="任务当前不在运行中")
@@ -413,9 +399,7 @@ async def list_history():
 @router.delete("/history/{task_id}")
 async def delete_history_task(task_id: str):
     """删除历史项目及其工作目录。"""
-    task = task_manager.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+    task = _editable_task(task_id)
 
     if task_manager.is_task_executing(task_id, task):
         raise HTTPException(status_code=400, detail="运行中的任务请先停止")
@@ -448,13 +432,12 @@ async def get_task_context(task_id: str):
             result.markdown_path = str(root / "res.md")
             result.paper_version = 1
             result.revision_sha256 = task["revision_sha256"]
-            result.wording_options = guidance_wording_options(result.paper)
         return result
     ctx = task_manager.load_task_context(task_id)
     if not ctx:
         raise HTTPException(status_code=404, detail="任务不存在")
 
-    # Only guidance.md is bound to the publication. Polishing creates a separate task.
+    # Only guidance.md is bound to this publication.
     if task.get("task_type") == "guidance":
         ctx["paper"] = ctx["latest_paper"] = ctx["latest_guidance"] = ctx["guidance"]
         ctx["paper_version"] = 1 if ctx["guidance"] else 0
@@ -469,7 +452,6 @@ async def get_task_context(task_id: str):
         latest_paper=ctx["latest_paper"],
         latest_guidance=ctx["latest_guidance"],
         paper_version=ctx["paper_version"],
-        wording_options=guidance_wording_options(ctx["guidance"]) if ctx["guidance"] else {},
         status=ctx["status"],
         created_at=ctx["created_at"],
         audit_status=ctx["audit_status"],
@@ -566,71 +548,6 @@ async def download_workspace(task_id: str):
     )
 
 # ============================================================
-# 论文修订
-# ============================================================
-
-@router.post("/tasks/{task_id}/revise")
-async def revise_paper(task_id: str, req: RevisionRequest):
-    """提交论文修订请求（创建修订子任务）"""
-    if req.task_id != task_id or not req.feedback.strip():
-        raise HTTPException(status_code=400, detail="请确认所选任务并填写润色要求。")
-    task = await _task_for_replay(task_id)
-    _require_settled_usage(task)
-    if unpublished_guidance(task) or (guidance_revision(task) and task["status"] != "completed"):
-        raise HTTPException(status_code=409, detail="当前任务没有可润色的已发布报告。")
-
-    paper = task_manager.load_paper(task_id)
-    if not paper:
-        raise HTTPException(status_code=400, detail="未找到论文，无法修订")
-
-    origin = task.get("guidance_origin")
-    report = Path(task["work_dir"]) / "guidance.md"
-    if task.get("task_type") == "guidance" or (task.get("task_type") == "writing" and report.is_file()):
-        audit = report.with_name("guidance_audit_report.json")
-        if not report.is_file() or not audit.is_file():
-            raise HTTPException(status_code=409, detail="未找到原报告或发布回执。")
-        origin = {"task_id": task_id, "status": task["status"],
-                  "guidance_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
-                  "audit_sha256": hashlib.sha256(audit.read_bytes()).hexdigest()}
-        try:
-            await asyncio.to_thread(validate_revision_source, report.parent.parent, origin, paper)
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if origin and req.revise_code:
-        raise HTTPException(status_code=400, detail="指导报告只支持文字润色，修改模型或数据请重新建模。")
-
-    # 确定修订版本号
-    task_dir = task.get("work_dir", "")
-    version = 1
-    if task_dir:
-        while os.path.exists(os.path.join(task_dir, f"res_v{version}.md")):
-            version += 1
-
-    # 创建修订子任务（feedback 存储在 question 中供工作流读取）
-    revision_task_id = task_manager.create_task(
-        question=task.get("question", ""),
-        parent_task_id=task_id,
-        revision_number=version,
-        feedback=req.feedback,
-        revise_code=req.revise_code,
-        task_type="polish",
-        workflow_mode=(req.workflow_mode or task.get("workflow_mode") or "standard"),
-        source_question=task.get("source_question", task.get("question", "")),
-        paper_content=paper,
-        polishing_requirements=req.feedback,
-        guidance_origin=origin,
-    )
-
-    return {
-        "revision_task_id": revision_task_id,
-        "model_budget": task_manager.get_task(revision_task_id).get("model_budget"),
-        "original_task_id": task_id,
-        "version": version,
-        "message": "修订任务已创建，请通过 WebSocket 连接获取实时进度",
-    }
-
-
-# ============================================================
 # 数据集上传
 # ============================================================
 
@@ -641,16 +558,12 @@ async def upload_dataset(
     purpose: str = Form(default="auto"),
     sheet_revision: Annotated[str | None, Form()] = None,
 ):
-    """上传任务相关文件，并在需要时解析题目或论文源材料。"""
-    task = task_manager.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+    """上传题面或计算所需的数据。"""
+    task = _editable_task(task_id)
 
-    if guidance_revision(task):
-        raise HTTPException(status_code=409, detail="不能替换已发布的原报告，修改题目或数据请重新建模。")
-    if task.get("task_type") == "guidance" and (task.get("status") != "pending" or task.get("auto_started")):
+    if task.get("status") != "pending" or task.get("auto_started"):
         raise HTTPException(status_code=409, detail="任务已启动，请通过补件重新建模。")
-    upload_purpose = purpose_for_upload(task.get("task_type", "writing"), file.filename or "", purpose)
+    upload_purpose = "supplementary_data" if purpose == "auto" else purpose
     try:
         target = upload_path(Path(task["work_dir"]), file.filename or "", upload_purpose)
     except ValueError as exc:
@@ -674,8 +587,8 @@ async def upload_dataset(
     else:
         content = await file.read()
     # An upload may have yielded to a simultaneous WebSocket start, cancellation or deletion.
-    task = task_manager.get_task(task_id)
-    if not task or task.get("status") != "pending" or task.get("auto_started"):
+    task = _editable_task(task_id)
+    if task.get("status") != "pending" or task.get("auto_started"):
         raise HTTPException(status_code=409, detail="该任务已不再接收附件，请通过补件重新建模。")
     if task.get("model_confirmation") or task.get("suggestion_status") == "running":
         raise HTTPException(409, "模型已确认或正在生成建议，当前无法替换附件。")
@@ -689,8 +602,6 @@ async def upload_dataset(
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
-            if upload_purpose == "paper_source":
-                task_updates = ingest_paper_source(filepath, task)
         file_size_kb = len(content) / 1024
         logger.info(f"数据集已保存: {filepath} ({file_size_kb:.1f} KB)")
     except HTTPException:
@@ -760,11 +671,9 @@ async def list_datasets(task_id: str):
 @router.delete("/tasks/{task_id}/datasets/{filename}")
 async def delete_dataset(task_id: str, filename: str):
     """删除指定数据文件"""
-    task = task_manager.get_task(task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+    task = _editable_task(task_id)
 
-    if task.get("task_type") == "guidance" and (task.get("status") != "pending" or task.get("auto_started")):
+    if task.get("status") != "pending" or task.get("auto_started"):
         raise HTTPException(status_code=409, detail="任务已启动，请通过补件重新建模。")
     if task.get("model_confirmation") or task.get("suggestion_status") == "running":
         raise HTTPException(409, "模型已确认或正在生成建议，当前无法删除附件。")

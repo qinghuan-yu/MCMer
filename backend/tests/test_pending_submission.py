@@ -46,15 +46,11 @@ def test_changed_supplement_has_a_readable_failure_before_claim_or_usage(client)
     assert detail["model_budget"]["calls_total"] == 0
 
 
-def test_polish_preflight_includes_paper_and_requested_changes(client):
-    text = "正文" * 700 + "拟合线只描述原始观测。"
-    request = "仅修订段落文字。"
-    created = client.post("/api/tasks", json={"task_type": "polish", "paper_content": text,
-                                              "source_question": "求直线。", "polishing_requirements": request}).json()
-    pending = client.get("/api/tasks/" + created["task_id"]).json()["pending_inputs"]
-    assert pending["question"] == "求直线。"
-    assert pending["paper_content"] == text and pending["polishing_requirements"] == request
-    assert pending["ready"]
+def test_legacy_paper_request_does_not_open_a_billing_preview(client):
+    result = client.post("/api/tasks", json={"task_type": "polish", "paper_content": "已有文稿",
+                                             "polishing_requirements": "只改排版"})
+    assert result.status_code == 422
+    assert client.get("/api/history").json()["tasks"] == []
 
 
 @pytest.mark.parametrize("target", ["catalog", "original"])

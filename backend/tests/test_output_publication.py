@@ -120,7 +120,7 @@ def test_an_orphaned_report_is_not_offered_after_interruption(offline, output, s
                                                "markdown_path", "audit_status", "verification_layers"))
     assert all(offline.get(url).status_code == 409
                for url in (api + "/workspace.zip", api + "/guidance.md", history + "/paper"))
-    assert offline.post(api + "/revise", json={"task_id": task_id, "feedback": "润色"}).status_code == 409
+    assert offline.post(api + "/revise", json={"task_id": task_id, "feedback": "润色"}).status_code == 404
     assert output.get(f"/output/{task_id}/guidance.md").status_code == 409
     assert output.head(f"/output/{task_id}/notebook.ipynb").status_code == 409
     assert not any(event.get("data", {}).get("status") == "completed"
@@ -138,7 +138,7 @@ def test_new_task_does_not_turn_into_an_unaudited_historical_file_when_receipts_
     assert offline.get(api + "/delivery").status_code == 409
     assert offline.get(f"/api/history/{task_id}").status_code == 409
     assert output.get(f"/output/{task_id}/guidance.md").status_code == 409
-    assert offline.post(api + "/revise", json={"task_id": task_id, "feedback": "润色"}).status_code == 409
+    assert offline.post(api + "/revise", json={"task_id": task_id, "feedback": "润色"}).status_code == 404
 
 
 def test_static_download_never_serves_task_metadata_or_an_unpublished_upload(offline, output):

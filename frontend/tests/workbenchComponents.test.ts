@@ -141,7 +141,7 @@ test('a cancelled socket can leave no result payload', async () => {
 })
 
 // A small Vue rendering host drives the actual selects and save button without a browser.
-function mount(fetch: typeof globalThis.fetch, file = 'SettingsPage.vue', browser: Record<string, any> = {}) {
+function mount(fetch: typeof globalThis.fetch, file = 'SettingsPage.vue', browser: Record<string, any> = {}, props: Record<string, any> = {}) {
   function element(tag: string, text = '') {
     return { tag, text, children: [] as any[], props: {} as Record<string, any>, parent: null as any }
   }
@@ -168,7 +168,7 @@ function mount(fetch: typeof globalThis.fetch, file = 'SettingsPage.vue', browse
     nextSibling: node => node.parent.children[node.parent.children.indexOf(node) + 1] ?? null,
   })
   const root = element('root')
-  const app = renderer.createApp(component(file, fetch, browser))
+  const app = renderer.createApp(component(file, fetch, browser), props)
   app.mount(root)
   function all(node: Node): Node[] { return [node, ...node.children.flatMap(all)] }
   const text = (node = root) => all(node).map(n => n.text).join('')
@@ -221,6 +221,7 @@ test('settings prioritize plan and explanation with a deliberate save scoped to 
   assert.equal(page.nodes('details').filter(n => !n.props.open).length, 2)
   assert.match(page.text(), /代理和其他服务商/)
   assert.match(page.text(), /默认模型与旧项目设置/)
+  assert.doesNotMatch(page.text(), /写作手模型|润色模型/)
   await page.click('选择 DeepSeek Flash')
   assert.deepEqual(updates, [])
   assert.match(page.text(), /待保存/)
@@ -303,7 +304,7 @@ function workbench(hash = '', options: {
   invalid?: boolean; invalidWorkbook?: boolean; finished?: boolean; running?: boolean
   staleMessages?: boolean; staleHistory?: boolean; messages?: unknown[]
   pending?: Record<string, any>; failUpload?: boolean; budget?: Record<string, any>; failed?: boolean
-  revision?: string; withdrawn?: boolean
+  revision?: string; withdrawn?: boolean; archivedKind?: 'writing' | 'polish'; archiveRunning?: boolean; archivedReport?: boolean
   sheet?: any; badDraft?: boolean; guidedResult?: any; invalidReview?: boolean
   preview?: (draft: any) => Promise<Response>
 } = {}) {
@@ -416,14 +417,14 @@ function workbench(hash = '', options: {
     if (path.endsWith('/workspace.zip')) {
       return new Response('bytes', { headers: { 'X-Workspace-SHA256': 'a'.repeat(64) } })
     }
-    if (options.revision) {
+    if (options.revision || options.archivedKind) {
       const details = {
-        task_id: 'child', task_type: 'polish', is_revision: true, has_paper: !options.withdrawn,
-        status: options.pending ? 'pending' : 'completed', primary_artifact_type: 'paper',
-        guidance_origin: { task_id: 'original', status: options.revision },
+        task_id: 'child', task_type: options.archivedKind ?? 'polish', is_revision: !!options.revision,
+        read_only: true, has_guidance: !!options.archivedReport, has_paper: !options.withdrawn && !options.pending && !options.archiveRunning,
+        status: options.archiveRunning ? 'running' : options.pending ? 'pending' : 'completed', primary_artifact_type: options.archivedReport ? 'guidance' : 'paper',
+        guidance_origin: options.revision ? { task_id: 'original', status: options.revision } : undefined,
         revision_sha256: 'e'.repeat(64), markdown_path: 'res.md', work_dir: 'demo',
         latest_paper: '# 建模指导', paper_version: 1, question: '原题',
-        wording_options: { '# 建模指导': ['# 建模指导方案', '# 数学建模指导报告'] },
         publication_invalid: options.withdrawn, auto_started: !options.pending,
         pending_inputs: options.pending, model_budget: options.budget,
       }
@@ -624,15 +625,14 @@ test('saved legacy tasks show the original inputs and budget before a deliberate
   page.app.unmount()
 })
 
-test('saved paper, user requirements and source error are visible before dispatch', async () => {
+test('guidance shows source errors without restoring retired document fields', async () => {
   const page = workbench('#task/original', { pending: {
     ...pendingInfo, ready: false, input_error: '原件已变化，请重新提交。',
     paper_content: '正文中的拟合公式。', polishing_requirements: '只改排版。',
   } })
   await new Promise(resolve => setImmediate(resolve))
-  for (const text of ['正文中的拟合公式。', '只改排版。', '原件已变化，请重新提交。']) {
-    assert.ok(page.text().includes(text), text)
-  }
+  assert.match(page.text(), /原件已变化，请重新提交。/)
+  assert.doesNotMatch(page.text(), /正文中的拟合公式|只改排版|待润色正文|润色要求/)
   assert.equal(page.nodes('input').filter(n => n.props.type === 'file').length, 0)
   assert.ok(page.nodes('button').find(n => page.text(n).includes('启动原任务'))?.props.disabled)
   assert.equal(page.sockets.length, 0)
@@ -1003,18 +1003,77 @@ test('history never offers a workspace for a child or an unavailable revision', 
   }
 })
 
-test('pending online wording explains original status and billing separately', async () => {
-  const page = workbench('#task/child', {
-    revision: 'completed', budget: quotedBudget, pending: {
-      ready: true, paper_content: '# 建模指导\n\n离线示例。本次无外部模型调用。',
-      files: [], missing_uploads: [], needs_source: false,
-    },
+test('archived document links never start, upload or poll even with stale pending data', async () => {
+  for (const options of [{ revision: 'completed' }, { archivedKind: 'writing' as const },
+                         { archivedKind: 'polish' as const }, { archivedKind: 'writing' as const, archiveRunning: true }]) {
+    const page = workbench('#task/child', {
+      ...options, budget: quotedBudget, pending: {
+        ready: !!options.revision, paper_content: '待润色正文', files: [], missing_uploads: [], needs_source: !options.revision,
+      },
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.match(page.text(), /历史文稿只读/)
+    if (options.revision) assert.ok(page.nodes('a').some(n => n.props.href === '#task/original'))
+    assert.doesNotMatch(page.text(), /在线润色|启动原任务|补传|待润色正文|计费|停止任务/)
+    assert.equal(page.nodes('input').filter(n => n.props.type === 'file').length, 0)
+    assert.equal(page.sockets.length + page.timers.size + page.requests.length, 0)
+    await page.click('返回历史')
+    assert.match(page.text(), /只读/)
+    assert.doesNotMatch(page.text(), /等待中|运行中|删除项目|停止任务|结果与补件/)
+    page.app.unmount()
+  }
+})
+
+test('past writing and polish results remain readable without computational or editing actions', async () => {
+  for (const archivedKind of ['writing', 'polish'] as const) {
+    const page = workbench('', { archivedKind })
+    await page.click('项目')
+    assert.match(page.text(), /只读/)
+    assert.doesNotMatch(page.text(), /删除项目|结果与补件|下载工作区|自动建模/)
+    await page.click('查看文稿')
+    assert.match(page.text(), /文稿预览/)
+    assert.doesNotMatch(page.text(), /下载工作区|结果与补件/)
+    page.app.unmount()
+    const link = workbench('#task/child', { archivedKind })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(link.nodes('a').some(n => n.props.href === '/output/child/res.md'))
+    assert.doesNotMatch(link.text(), /下载工作区|结果与补件|补充数据并重新建模/)
+    assert.equal(link.sockets.length + link.timers.size + link.requests.length, 0)
+    link.app.unmount()
+  }
+})
+
+test('legacy writing records with a verified guidance report keep downloads without remodel actions', async () => {
+  const page = workbench('', { archivedKind: 'writing', archivedReport: true })
+  await page.click('项目')
+  assert.match(page.text(), /只读/)
+  assert.doesNotMatch(page.text(), /删除项目|结果与补件/)
+  await page.click('下载工作区')
+  assert.deepEqual(page.downloads, ['child-workspace.zip'])
+  page.app.unmount()
+  const html = await chat('writing', {
+    status: 'completed', primary_artifact_type: 'guidance', markdown_path: 'guidance.md', work_dir: 'demo',
   })
+  assert.match(html, /下载工作区 ZIP/)
+  assert.doesNotMatch(html, /补充数据并重新建模/)
+})
+
+test('the archive preview and download agree on the chosen document version', async () => {
+  const page = mount(async url => {
+    assert.equal(url, '/api/history/old')
+    return Response.json({ primary_artifact_type: 'paper', paper_version: 2, paper: '第一稿', latest_paper: '第二稿' })
+  }, 'PaperView.vue', {}, { taskId: 'old' })
   await new Promise(resolve => setImmediate(resolve))
-  assert.match(page.text(), /原建模任务/)
-  assert.match(page.text(), /本次在线润色.*计费/)
-  assert.match(page.text(), /未重新验证数学结论/)
-  assert.equal(page.sockets.length, 0)
+  const preview = () => page.nodes('div').find(n => n.props.class === 'paper-content markdown-body')?.props.innerHTML
+  assert.match(preview(), /第二稿/)
+  assert.ok(page.nodes('a').some(n => n.props.href === '/output/old/res_v2.md'))
+  const selector = page.nodes('select')[0]
+  selector.props['onUpdate:modelValue'](1)
+  await selector.props.onChange()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(preview(), /第一稿/)
+  assert.ok(page.nodes('a').some(n => n.props.href === '/output/old/res.md'))
+  assert.equal(page.nodes('span').filter(n => n.props.class === 'version-badge').length, 0)
   page.app.unmount()
 })
 

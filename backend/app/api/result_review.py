@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.artifacts.workspace_archive import is_document_archive
 from app.core.llm.budget import BudgetStop
 from app.guidance import review_ai
 from app.guidance.result_review import Decision, EXPLAIN_PROMPT, Explanation, review_markdown
@@ -53,7 +54,7 @@ def _review(task_id, req=None):
     task = task_manager.get_task(task_id)
     if not task:
         raise HTTPException(404, "没有找到项目。")
-    if task["status"] != "completed" or not task.get("model_plan"):
+    if is_document_archive(task) or task["status"] != "completed" or not task.get("model_plan"):
         raise HTTPException(409, "本项目没有可供人工复核的已核验结果。")
     try:
         result = delivery_summary(task)

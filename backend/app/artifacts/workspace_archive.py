@@ -204,8 +204,13 @@ def guidance_revision(task: dict) -> bool:
     )
 
 
-def revision_bytes(root: Path, task: dict, *, expected: str | None = None) -> bytes:
-    """Check the actual exported Markdown before completion and on every subsequent read."""
+def is_document_archive(task: dict) -> bool:
+    """Only Guidance tasks can take new actions. Legacy documents remain readable."""
+    return task.get("task_type") != "guidance" or guidance_revision(task)
+
+
+def revision_bytes(root: Path, task: dict) -> bytes:
+    """Recheck the archived text and its original publication on every read."""
     path = root / "res.md"
     try:
         if path.is_symlink() or root.is_symlink():
@@ -213,47 +218,16 @@ def revision_bytes(root: Path, task: dict, *, expected: str | None = None) -> by
         raw = path.read_bytes()
         text = raw.decode("utf-8").replace("\r\n", "\n")
         origin = task["guidance_origin"]
-        if expected is not None:
-            if text != expected.replace("\r\n", "\n").strip("\n") + "\n":
-                raise ValueError("changed export")
-        else:
-            stored = _read_json(root / "task_info.json") or {}
-            for record in (stored, task):
-                if (record.get("task_id") != root.name or record.get("task_type") != "polish"
-                        or record.get("status") != "completed" or record.get("guidance_origin") != origin
-                        or record.get("revision_sha256") != hashlib.sha256(raw).hexdigest()):
-                    raise ValueError("missing or invalid revision receipt")
+        stored = _read_json(root / "task_info.json") or {}
+        for record in (stored, task):
+            if (record.get("task_id") != root.name or record.get("task_type") != "polish"
+                    or record.get("status") != "completed" or record.get("guidance_origin") != origin
+                    or record.get("revision_sha256") != hashlib.sha256(raw).hexdigest()):
+                raise ValueError("missing or invalid revision receipt")
         validate_revision_source(root.parent, origin, text)
         return raw
     except (OSError, ValueError, TypeError, LookupError) as exc:
         raise WorkspaceArchiveIncompleteError(["revision", "guidance"]) from exc
-
-
-def validate_revision_input(root: Path, task: dict) -> None:
-    """The user must see and send exactly the publication selected in the revision form."""
-    from app.artifacts.document_validation import FinalizationValidationError
-
-    try:
-        origin = task["guidance_origin"]
-        selected = task["parent_task_id"]
-        parent = _document_directory(root.parent, selected)
-        if parent == root:
-            raise ValueError("invalid parent")
-        if selected == origin["task_id"]:
-            raw = (parent / "guidance.md").read_bytes()
-            validate_revision_source(root.parent, origin, raw.decode("utf-8"))
-        else:
-            previous = _read_json(parent / "task_info.json") or {}
-            if previous.get("guidance_origin") != origin:
-                raise ValueError("different original publication")
-            raw = revision_bytes(parent, previous)
-        if raw.decode("utf-8").replace("\r\n", "\n") != task["paper_content"]:
-            raise ValueError("changed source")
-    except (OSError, ValueError, TypeError, LookupError) as exc:
-        raise FinalizationValidationError(
-            "原报告、所选版本或证据已变化，请重新核验原任务后提交。",
-            error_code="POLISH_SOURCE_CHANGED",
-        ) from exc
 
 
 def workspace_manifest(

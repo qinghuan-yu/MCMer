@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import json
 from app.config.setting import settings
-from app.core.llm.llm import LLM
-from app.core.workflow_budget import WorkflowBudget, normalize_workflow_mode
+from app.core.workflow_budget import normalize_workflow_mode
 from app.schemas.response import TaskProgress
-from app.services.config_manager import config_manager
 from app.tools.e2b_interpreter import E2BCodeInterpreter
 from app.tools.local_interpreter import LocalCodeInterpreter
 
@@ -83,17 +81,6 @@ def _json_for_prompt(payload: object, limit: int = 12000) -> str:
     if len(text) <= limit:
         return text
     return text[: limit - 16] + "\n...\n}"
-
-
-def _build_models(budget: WorkflowBudget) -> dict[str, LLM]:
-    return {
-        "breakdown": LLM(model=config_manager.get_effective_model("COORDINATOR_MODEL"), temperature=0.2, max_tokens=8192, request_timeout=budget.guidance.decomposition),
-        "modeling": LLM(model=config_manager.get_effective_model("MODELER_MODEL"), temperature=0.35, max_tokens=12288, request_timeout=budget.guidance.architecture),
-        "review": LLM(model=config_manager.get_effective_model("MODELER_MODEL"), temperature=0.2, max_tokens=8192, request_timeout=budget.guidance.review),
-        "coder": LLM(model=config_manager.get_effective_model("CODER_MODEL"), temperature=0.2, max_tokens=12288, request_timeout=budget.guidance.indexed_core),
-        "analysis": LLM(model=config_manager.get_effective_model("WRITER_MODEL"), temperature=0.35, max_tokens=12288, request_timeout=budget.writer.request_timeout),
-        "writer": LLM(model=config_manager.get_effective_model("WRITER_MODEL"), temperature=0.45, max_tokens=16384, request_timeout=budget.writer.request_timeout),
-    }
 
 
 def _resolve_workflow_mode(task: dict) -> str:

@@ -12,9 +12,8 @@ from tempfile import NamedTemporaryFile
 from typing import Optional
 
 from app.config.setting import settings
-from app.artifacts.exporters import DocumentFinalizer
 from app.artifacts.workspace_archive import (
-    WorkspaceArchiveIncompleteError, guidance_revision, revision_bytes, unpublished_guidance,
+    WorkspaceArchiveIncompleteError, guidance_revision, is_document_archive, revision_bytes, unpublished_guidance,
 )
 from app.core.workflow_budget import normalize_workflow_mode
 from app.core.llm.budget import model_policy, usage_summary
@@ -26,12 +25,11 @@ from app.schemas.response import (
 )
 from app.services.redis_manager import redis_manager
 from app.services.source_ingest import ingest_pasted_question, pending_inputs
-from app.utils.document_export import finalize_markdown_export
-from app.utils.markdown import normalize_math_markdown
 from app.utils.log_util import logger
 
 
 def _history_actions(task: dict, can_stop: bool) -> dict:
+    archived = is_document_archive(task)
     unsettled = bool((task.get("model_budget") or {}).get("unsettled"))
     return {
         "offline_example": task.get("offline_example", ""),
@@ -40,124 +38,10 @@ def _history_actions(task: dict, can_stop: bool) -> dict:
                                                or task.get("explanation_status") == "interrupted"),
         "review_status": (task.get("result_decision") or {}).get("status", "pending")
         if task.get("model_plan") and task.get("status") == "completed" else "",
-        "can_stop": can_stop,
-        "can_delete": not (can_stop or unsettled),
+        "read_only": archived,
+        "can_stop": not archived and can_stop,
+        "can_delete": not (archived or can_stop or unsettled),
     }
-
-
-def _resolve_revision_allowed_images(stages: dict | None) -> list[str] | None:
-    """Resolve revision whitelist with writer-facing semantics first.
-
-    Priority:
-    1) writer_context_round_N.allowed_image_paths / writer_context.allowed_image_paths
-    2) writer_available_images_round_N / writer_available_images
-    3) figure_bundle_round_N.available_figures / figure_bundle.available_figures
-    4) legacy paper_ready_images_round_N / paper_ready_images (backward compatibility)
-    """
-    if not isinstance(stages, dict):
-        return None
-
-    def _pick_latest_prefix(prefix: str):
-        for key in sorted(stages.keys(), reverse=True):
-            if key.startswith(prefix):
-                return stages.get(key)
-        return None
-
-    def _to_path_list(value: object) -> list[str]:
-        if not isinstance(value, list):
-            return []
-        return [str(item).strip() for item in value if str(item).strip()]
-
-    def _bundle_paths(value: object) -> list[str]:
-        if not isinstance(value, dict):
-            return []
-        available = value.get("available_figures", [])
-        if not isinstance(available, list):
-            return []
-        paths: list[str] = []
-        for item in available:
-            if not isinstance(item, dict):
-                continue
-            path = str(item.get("path") or "").strip()
-            if path:
-                paths.append(path)
-        return paths
-
-    def _writer_context_paths(value: object) -> list[str]:
-        if not isinstance(value, dict):
-            return []
-        return _to_path_list(value.get("allowed_image_paths"))
-
-    writer_context_latest = _writer_context_paths(_pick_latest_prefix("writer_context_round_"))
-    if writer_context_latest:
-        return writer_context_latest
-    writer_context_base = _writer_context_paths(stages.get("writer_context"))
-    if writer_context_base:
-        return writer_context_base
-
-    writer_latest = _to_path_list(_pick_latest_prefix("writer_available_images_round_"))
-    if writer_latest:
-        return writer_latest
-    writer_base = _to_path_list(stages.get("writer_available_images"))
-    if writer_base:
-        return writer_base
-
-    bundle_latest = _bundle_paths(_pick_latest_prefix("figure_bundle_round_"))
-    if bundle_latest:
-        return bundle_latest
-    bundle_base = _bundle_paths(stages.get("figure_bundle"))
-    if bundle_base:
-        return bundle_base
-
-    # Legacy fallback for old tasks created before FigureBundle/writer images.
-    legacy_latest = _to_path_list(_pick_latest_prefix("paper_ready_images_round_"))
-    if legacy_latest:
-        return legacy_latest
-    legacy_base = _to_path_list(stages.get("paper_ready_images"))
-    return legacy_base or None
-
-
-def _resolve_revision_required_images(stages: dict | None) -> list[str] | None:
-    """Resolve must-include image list for revision finalization."""
-    if not isinstance(stages, dict):
-        return None
-
-    def _pick_latest_prefix(prefix: str):
-        for key in sorted(stages.keys(), reverse=True):
-            if key.startswith(prefix):
-                return stages.get(key)
-        return None
-
-    def _to_path_list(value: object) -> list[str]:
-        if not isinstance(value, list):
-            return []
-        return [str(item).strip() for item in value if str(item).strip()]
-
-    writer_context_latest = _pick_latest_prefix("writer_context_round_")
-    if isinstance(writer_context_latest, dict):
-        latest_required = _to_path_list(writer_context_latest.get("required_images"))
-        if latest_required:
-            return latest_required
-
-    writer_context_base = stages.get("writer_context")
-    if isinstance(writer_context_base, dict):
-        base_required = _to_path_list(writer_context_base.get("required_images"))
-        if base_required:
-            return base_required
-
-    bundle_latest = _pick_latest_prefix("figure_bundle_round_")
-    if isinstance(bundle_latest, dict):
-        latest_required = _to_path_list(bundle_latest.get("required_images"))
-        if latest_required:
-            return latest_required
-
-    bundle_base = stages.get("figure_bundle")
-    if isinstance(bundle_base, dict):
-        base_required = _to_path_list(bundle_base.get("required_images"))
-        if base_required:
-            return base_required
-
-    return None
 
 
 class TaskManager:
@@ -175,20 +59,14 @@ class TaskManager:
         question: str,
         parent_task_id: str = "",
         revision_number: int = 0,
-        feedback: str = "",
-        revise_code: bool = False,
-        task_type: str = "writing",
         source_question: str = "",
-        paper_content: str = "",
-        polishing_requirements: str = "",
         workflow_mode: str = "",
         offline_example: str = "",
         modeling_mode: str = "automatic",
         review_requests: int | None = None,
         expected_uploads: list[dict] | None = None,
-        guidance_origin: dict | None = None,
     ) -> str:
-        """创建新任务（支持作为修订子任务）"""
+        """只创建建模任务，重算时保留父任务编号。"""
         task_id = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
         work_dir = self._task_work_dir(task_id)
         os.makedirs(work_dir, exist_ok=True)
@@ -199,8 +77,8 @@ class TaskManager:
             "task_id": task_id,
             "question": question,
             "status": TaskStatus.PENDING.value,
-            "task_type": task_type,
-            "requires_guidance_receipt": task_type in {"guidance", "writing"} or bool(guidance_origin),
+            "task_type": "guidance",
+            "requires_guidance_receipt": True,
             "expected_uploads": expected_uploads or [],
             "modeling_mode": modeling_mode,
             "workflow_mode": normalize_workflow_mode(workflow_mode or settings.WORKFLOW_MODE),
@@ -209,22 +87,12 @@ class TaskManager:
             "parent_task_id": parent_task_id,
             "revision_number": revision_number,
             "is_revision": bool(parent_task_id),
-            "feedback": feedback,
-            "revise_code": revise_code,
             "source_question": source_question,
-            "paper_content": paper_content,
-            "polishing_requirements": polishing_requirements,
             "source_question_text": "",
             "source_question_file": "",
-            "source_paper_file": "",
-            "source_bundle_dir": "",
-            "source_markdown_file": "",
-            "source_image_manifest": [],
         }
         if review_requests is not None:
             task_info["review_requests"] = review_requests
-        if guidance_origin:
-            task_info["guidance_origin"] = dict(guidance_origin)
         if offline_example:
             from app.guidance.offline_examples import QUESTIONS, WORKBOOK
             from app.guidance.public_examples import PublicCase
@@ -236,7 +104,7 @@ class TaskManager:
                 shutil.copyfile(WORKBOOK, Path(work_dir) / "data" / WORKBOOK.name)
         else:
             task_info["model_budget"] = usage_summary(model_policy(task_info), [])
-        if task_type in {"guidance", "writing"} and not parent_task_id:
+        if not parent_task_id:
             task_info.update(ingest_pasted_question(task_info))
         self._active_tasks[task_id] = task_info
 
@@ -286,6 +154,8 @@ class TaskManager:
 
     def claim_start(self, task_id: str, task: dict) -> None:
         """Claim a pending task before scheduling the workflow on the service event loop."""
+        if is_document_archive(task):
+            raise ValueError("历史文稿只读，不能启动新计算。")
         if task.get("status") != TaskStatus.PENDING.value or task.get("auto_started"):
             raise ValueError("任务已启动或已结束，不能再次启动。")
         inputs = pending_inputs(task)
@@ -294,7 +164,7 @@ class TaskManager:
         if inputs["missing_uploads"]:
             raise ValueError("尚未收到完整附件，请重新上传：" + "、".join(f["filename"] for f in inputs["missing_uploads"]))
         if inputs["needs_source"]:
-            raise ValueError("请先上传论文原件。" if task.get("task_type") == "polish" else "请先上传题面原件。")
+            raise ValueError("请先上传题面原件。")
         if task.get("modeling_mode") == "guided":
             from app.guidance.confirmation import pending_confirmation
             pending_confirmation(task)
@@ -308,7 +178,7 @@ class TaskManager:
         if task.get("work_dir") != actual_work_dir:
             task["work_dir"] = actual_work_dir
         status = str(task.get("status", "")).strip().lower()
-        if task_id in self._active_tasks:
+        if task_id in self._active_tasks or is_document_archive(task):
             return task
         if status == "completed" and task.get("explanation_status") == "running":
             task["explanation_status"] = "interrupted"
@@ -403,6 +273,8 @@ class TaskManager:
         if not task:
             return None
 
+        if is_document_archive(task):
+            raise ValueError("历史文稿只读，不能删除。")
         work_dir = task.get("work_dir", "")
         if work_dir and os.path.exists(work_dir):
             shutil.rmtree(work_dir)
@@ -428,12 +300,6 @@ class TaskManager:
             return False
 
         return task_id in self._active_tasks
-
-    def update_paper_path(self, task_id: str, paper_path: str) -> None:
-        """更新论文路径"""
-        if task_id in self._active_tasks:
-            self._active_tasks[task_id]["paper_path"] = paper_path
-            self._save_task_info(task_id, self._active_tasks[task_id])
 
     def _primary_markdown_path(self, task_dir: Path) -> Path:
         guidance_path = task_dir / "guidance.md"
@@ -622,41 +488,6 @@ class TaskManager:
             "verification_layers": extract_verification_layers(verification_report),
             "capability_coverage": extract_capability_coverage(**capability_artifacts),
         }
-
-    def save_revision(
-        self, task_id: str, paper_content: str, version: int
-    ) -> str:
-        """保存修订版论文 — 使用 DocumentFinalizer 统一出口"""
-        task_dir = os.path.join(settings.WORK_DIR, task_id)
-        allowed_images: list[str] | None = None
-        required_images: list[str] | None = None
-        result_payload: dict = {}
-        result_path = os.path.join(task_dir, "res.json")
-        if os.path.exists(result_path):
-            try:
-                with open(result_path, "r", encoding="utf-8") as f:
-                    loaded_payload = json.load(f)
-                if isinstance(loaded_payload, dict):
-                    result_payload = loaded_payload
-                stages = result_payload.get("stages", {}) if isinstance(result_payload, dict) else {}
-                allowed_images = _resolve_revision_allowed_images(stages)
-                required_images = _resolve_revision_required_images(stages)
-            except Exception:
-                allowed_images = None
-                required_images = None
-
-        paper_path, docx_path, _ = DocumentFinalizer.finalize(
-            work_dir=task_dir,
-            task_id=task_id,
-            task_type="revision",
-            paper_content=paper_content,
-            allowed_images=allowed_images,
-            required_images=required_images,
-            result_payload=result_payload,
-            version=version,
-        )
-        logger.info(f"修订版论文已保存: {paper_path}")
-        return paper_path
 
     async def send_progress(
         self,

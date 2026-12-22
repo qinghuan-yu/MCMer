@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.core.agents.coder_agent import CoderAgent
 from app.core.agents.coder_chart_language import _chart_language_guard_message
-from app.core.agents.writer_agent import _contains_tool_protocol_text
+from app.artifacts.document_validation import _contains_tool_protocol_text
 from app.artifacts.artifact_evidence import (
     generated_image_evidence_paths,
     has_generated_image_evidence,
@@ -1413,87 +1413,6 @@ def test_problem_contract_from_question_prefers_by_problem_figure_flag() -> None
     assert contract.paper_requires_figures is False
 
 
-def test_save_revision_preserves_existing_res_payload(tmp_path: Path, monkeypatch) -> None:
-    """save_revision must keep existing res.json fields (stages/coverage/images)."""
-    from app.config.setting import settings
-    from app.services.task_service import TaskManager
-
-    monkeypatch.setattr(settings, "WORK_DIR", str(tmp_path))
-    task_id = "rev-task"
-    task_dir = tmp_path / task_id
-    task_dir.mkdir(parents=True, exist_ok=True)
-
-    original_payload = {
-        "task_id": task_id,
-        "task_type": "writing",
-        "stages": {
-            "paper_ready_images": ["output/keep.png"],
-            "paper_ready_images_round_2": ["output/round2.png"],
-        },
-        "paper_ready_images": ["output/keep.png"],
-        "result_coverage": {"verified": 3, "blocked": 1},
-    }
-    (task_dir / "res.json").write_text(json.dumps(original_payload, ensure_ascii=False), encoding="utf-8")
-
-    manager = TaskManager()
-    manager.save_revision(task_id=task_id, paper_content="# Revised\n\nUpdated content.\n", version=1)
-
-    updated = json.loads((task_dir / "res.json").read_text(encoding="utf-8"))
-    assert updated.get("stages", {}) == original_payload["stages"]
-    assert updated.get("paper_ready_images", []) == original_payload["paper_ready_images"]
-    assert updated.get("result_coverage", {}) == original_payload["result_coverage"]
-    assert "Updated content" in updated.get("paper", "")
-
-
-def test_save_revision_prefers_writer_context_allowed_images(tmp_path: Path, monkeypatch) -> None:
-    """Revision whitelist must prioritize writer_context over legacy image lists."""
-    from app.config.setting import settings
-    from app.services.task_service import TaskManager
-
-    monkeypatch.setattr(settings, "WORK_DIR", str(tmp_path))
-    task_id = "rev-writer-images"
-    task_dir = tmp_path / task_id
-    task_dir.mkdir(parents=True, exist_ok=True)
-
-    payload = {
-        "task_id": task_id,
-        "task_type": "writing",
-        "stages": {
-            "paper_ready_images": ["output/legacy_diag.png"],
-            "paper_ready_images_round_3": ["output/legacy_round.png"],
-            "writer_available_images": ["output/writer_base.png"],
-            "writer_available_images_round_2": ["output/writer_round2.png"],
-            "writer_context": {
-                "allowed_image_paths": ["output/context_base.png"],
-                "required_images": ["output/context_base.png"],
-            },
-            "writer_context_round_4": {
-                "allowed_image_paths": ["output/context_round4.png"],
-                "required_images": ["output/context_round4.png"],
-            },
-        },
-    }
-    (task_dir / "res.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-
-    captured: dict = {}
-
-    def _fake_finalize(**kwargs):
-        captured["allowed_images"] = kwargs.get("allowed_images")
-        captured["required_images"] = kwargs.get("required_images")
-        result_payload = kwargs.get("result_payload", {})
-        result_payload["paper"] = kwargs.get("paper_content", "")
-        (task_dir / "res.json").write_text(json.dumps(result_payload, ensure_ascii=False), encoding="utf-8")
-        return str(task_dir / "res_v1.md"), "", ""
-
-    monkeypatch.setattr("app.services.task_service.DocumentFinalizer.finalize", _fake_finalize)
-
-    manager = TaskManager()
-    manager.save_revision(task_id=task_id, paper_content="# Revised\n", version=1)
-
-    assert captured.get("allowed_images") == ["output/context_round4.png"]
-    assert captured.get("required_images") == ["output/context_round4.png"]
-
-
 def test_deterministic_renderer_requires_cjk_font(monkeypatch) -> None:
     """Chinese deterministic rendering must hard-fail when no CJK font is available."""
     from app.artifacts import plotting as renderers
@@ -1507,36 +1426,6 @@ def test_deterministic_renderer_requires_cjk_font(monkeypatch) -> None:
         assert False, "Expected RuntimeError when no CJK font is available"
     except RuntimeError as exc:
         assert "No CJK font available" in str(exc)
-
-
-def test_polish_contract_prefers_parent_contract(tmp_path: Path, monkeypatch) -> None:
-    """Polish should inherit parent ProblemContract before fallback text detection."""
-    from app.artifacts.contracts import ProblemContract
-    from app.polish.workflow import _resolve_polish_contract
-
-    parent_dir = tmp_path / "parent"
-    parent_dir.mkdir(parents=True, exist_ok=True)
-    parent_contract = ProblemContract.from_question("Please solve this in English.", workflow_mode="standard")
-    parent_contract.save(parent_dir)
-
-    def _fake_get_task(task_id: str):
-        if task_id == "parent-1":
-            return {"work_dir": str(parent_dir)}
-        return None
-
-    monkeypatch.setattr("app.polish.workflow.task_manager.get_task", _fake_get_task)
-
-    # question intentionally misleading Chinese; should still inherit English from parent
-    contract = _resolve_polish_contract(
-        task={"parent_task_id": "parent-1"},
-        workflow_mode="strict",
-        question="请输出中文图表",
-        paper_content="正文是中文也不应覆盖父任务已锁定语言",
-    )
-
-    assert contract.chart_language == "English"
-    assert contract.document_language == "English"
-    assert contract.workflow_mode == "strict"
 
 
 def test_artifact_registry_reports_bare_string_generated_file_rejection(tmp_path: Path) -> None:
@@ -1895,55 +1784,6 @@ def test_render_required_requests_rejects_weak_required_data_contract(tmp_path: 
     assert report["satisfied"] == []
     assert report["missing"]
     assert report["missing"][0]["reason"] == "insufficient_semantic_required_data_contract"
-
-
-def test_build_failed_task_result_with_failure_report_paths(tmp_path: Path) -> None:
-    """Failure result builder should carry failure report paths without undefined vars."""
-    from app.core.workflow import _build_failed_task_result
-
-    md_path = str(tmp_path / "failure_report.md")
-    docx_path = str(tmp_path / "failure_report.docx")
-    notebook_path = str(tmp_path / "notebook.ipynb")
-
-    payload = _build_failed_task_result(
-        task_id="t1",
-        task_type="writing",
-        work_dir=str(tmp_path),
-        error_message="verified_count=0",
-        error_code="QUALITY_GATE_FAILED",
-        error_type="quality_gate",
-        error_details={"gate_reason": "verified_count=0"},
-        paper_path=md_path,
-        docx_path=docx_path,
-        notebook_path=notebook_path,
-    )
-
-    assert payload["type"] == "result"
-    data = payload["data"]
-    assert data["status"] == "failed"
-    assert data["paper_path"] == md_path
-    assert data["docx_path"] == docx_path
-    assert data["notebook_path"] == notebook_path
-    assert data["error_code"] == "QUALITY_GATE_FAILED"
-    assert data["error_type"] == "quality_gate"
-    assert data["error_details"] == {"gate_reason": "verified_count=0"}
-
-
-def test_classify_failure_maps_finalizer_error() -> None:
-    from app.artifacts.document_validation import FinalizationValidationError
-    from app.core.workflow import _classify_failure
-
-    exc = FinalizationValidationError(
-        "missing image",
-        error_code="FINALIZER_MISSING_IMAGE_REF",
-        details={"paths": ["output/a.png"]},
-    )
-    message, code, failure_type, details = _classify_failure(exc)
-
-    assert message == "missing image"
-    assert code == "FINALIZER_MISSING_IMAGE_REF"
-    assert failure_type == "finalizer_validation"
-    assert details == {"paths": ["output/a.png"]}
 
 
 def test_figure_plan_builder_backfills_optical_domain_requests(tmp_path: Path) -> None:

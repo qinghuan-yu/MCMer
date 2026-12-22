@@ -59,7 +59,7 @@ def remodel(manager, parent: dict, replacement: str, *, expected_uploads: list[d
     if not source.strip() and not original:
         raise ValueError("缺少原始题面")
     tid = manager.create_task(
-        question=question, source_question=source, task_type="guidance",
+        question=question, source_question=source,
         workflow_mode=parent.get("workflow_mode", "standard"), parent_task_id=parent["task_id"],
         revision_number=int(parent.get("revision_number", 0)) + 1,
         expected_uploads=expected_uploads, offline_example=parent.get("offline_example", ""),

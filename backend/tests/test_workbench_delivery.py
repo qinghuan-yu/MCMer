@@ -90,15 +90,14 @@ def test_guidance_history_cannot_substitute_a_paper_revision(offline):
 
 
 def test_polish_versions_and_cancelled_replay_do_not_require_guidance(offline):
-    from app.schemas.enums import TaskStatus
+    from test_document_retirement import archived_task
 
-    task = offline.post("/api/tasks", json={"task_type": "polish", "paper_content": "draft"}).json()
+    task = archived_task("polish", "completed")
     task_id = task["task_id"]
     root = Path(task["work_dir"])
     (root / "res.md").write_bytes(b"paper")
     (root / "res_v2.md").write_bytes(b"revision")
     (root / "workspace_runtime.json").write_bytes(b"{}")
-    routes.task_manager.update_status(task_id, TaskStatus.COMPLETED)
     history = f"/api/history/{task_id}"
     assert offline.get(history).json()["latest_paper"] == "revision"
     assert offline.get(history + "/paper?version=2").json()["content"] == "revision"

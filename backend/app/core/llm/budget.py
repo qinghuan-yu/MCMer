@@ -12,6 +12,8 @@ import os
 import time
 from urllib.parse import urlsplit
 
+from app.artifacts.workspace_archive import is_document_archive
+
 ACTIVE_BUDGET: ContextVar[TaskBudget | None] = ContextVar("task_model_budget", default=None)
 FLASH = "deepseek/deepseek-flash"
 OFFICIAL = "https://api.deepseek.com"
@@ -75,16 +77,11 @@ def _clients(task: dict):
     from app.core.llm.llm import LLM
     from app.services.config_manager import config_manager
 
+    if is_document_archive(task):
+        raise ValueError("历史文稿只读，不能配置模型请求。")
     keys = ["COORDINATOR_MODEL"]
     if task.get("modeling_mode") != "guided":
         keys.append("MODELER_MODEL")
-    if task.get("task_type") == "polish":
-        if task.get("guidance_origin") or task.get("workflow_mode") == "fast":
-            if task.get("workflow_mode") != "strict":
-                keys.remove("MODELER_MODEL")
-        else:
-            keys.append("CODER_MODEL")
-        keys.append("WRITER_MODEL")
     return [LLM(model=config_manager.get_effective_model(key)) for key in keys]
 
 

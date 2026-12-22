@@ -31,6 +31,7 @@
         <div class="task-card-header">
           <div class="task-title-block">
             <span v-if="task.offline_example" class="revision-badge">离线示例</span>
+            <span v-if="isArchive(task)" class="revision-badge">历史文稿只读</span>
             <span v-if="task.guidance_origin" class="revision-badge">文字修订</span>
             <span v-else-if="task.is_revision && task.modeling_mode !== 'guided'" class="revision-badge">修订</span>
             <span class="task-title">{{ getProjectTitle(task) }}</span>
@@ -46,7 +47,7 @@
 
         <div class="task-meta">
           <span v-if="task.status" class="meta-item task-status" :class="task.status">
-            {{ task.publication_invalid ? '交付材料待复核' : (task.review_status && reviewLabels[task.review_status]) || statusMap[task.status] || task.status }}
+            {{ statusLabel(task) }}
           </span>
           <span v-if="task.created_at" class="meta-item">
             {{ formatDate(task.created_at) }}
@@ -64,7 +65,7 @@
             {{ task.needs_reconciliation ? '打开项目核对账单' : task.review_status === 'pending' ? '复核结果' : task.modeling_mode === 'guided' && task.status === 'pending' ? '继续核对' : '打开项目' }}
           </button>
           <button
-            v-if="task.can_stop"
+            v-if="!isArchive(task) && task.can_stop"
             class="btn-stop"
             :disabled="stoppingTaskId === task.task_id"
             @click.stop="stopTask(task)"
@@ -76,21 +77,21 @@
             class="btn-view"
             @click.stop="$emit('viewPaper', task.task_id)"
           >
-            {{ task.guidance_origin ? '查看修订稿' : '查看方案' }}
+            {{ task.guidance_origin ? '查看修订稿' : hasWorkspace(task) ? '查看方案' : '查看文稿' }}
           </button>
-          <button v-if="!task.review_status && task.task_type !== 'polish' && !task.needs_reconciliation && !['pending', 'running'].includes(task.status)"
+          <button v-if="!task.review_status && !isArchive(task) && !task.needs_reconciliation && !['pending', 'running'].includes(task.status)"
             class="btn-view" @click.stop="expandedId = expandedId === task.task_id ? '' : task.task_id">
             {{ expandedId === task.task_id ? '收起结果' : '结果与补件' }}
           </button>
-          <details v-if="task.has_paper || task.can_delete !== false" class="more-actions">
+          <details v-if="(task.has_paper && task.guidance_origin) || hasWorkspace(task) || canDelete(task)" class="more-actions">
             <summary>更多操作</summary>
             <div>
           <WorkspaceDownload v-if="task.has_paper && task.guidance_origin" :filename="task.guidance_origin.task_id + '-workspace.zip'"
             :href="`/api/tasks/${encodeURIComponent(task.guidance_origin.task_id)}/workspace.zip`">下载原任务复算包</WorkspaceDownload>
-          <WorkspaceDownload v-else-if="task.has_paper && task.task_type !== 'polish'" :filename="task.task_id + '-workspace.zip'"
+          <WorkspaceDownload v-else-if="hasWorkspace(task)" :filename="task.task_id + '-workspace.zip'"
             :href="`/api/tasks/${encodeURIComponent(task.task_id)}/workspace.zip`">下载工作区</WorkspaceDownload>
           <button
-            v-if="task.can_delete !== false"
+            v-if="canDelete(task)"
             class="btn-delete"
             :disabled="deletingTaskId === task.task_id"
             @click.stop="deleteTask(task)"
@@ -132,6 +133,7 @@ interface HistoryTask {
   revision_count: number
   is_revision: boolean
   parent_task_id: string
+  read_only?: boolean
   can_stop?: boolean
   can_delete?: boolean
   offline_example?: string
@@ -183,7 +185,26 @@ function formatDate(isoStr: string): string {
   }
 }
 
+function isArchive(task: HistoryTask) {
+  return task.read_only || task.task_type !== 'guidance'
+}
+
+function hasWorkspace(task: HistoryTask) {
+  return task.has_paper && (task.task_type === 'guidance' || (task.task_type === 'writing' && task.has_guidance))
+}
+
+function canDelete(task: HistoryTask) {
+  return !isArchive(task) && task.can_delete !== false
+}
+
+function statusLabel(task: HistoryTask) {
+  if (task.publication_invalid) return '交付材料待复核'
+  if (isArchive(task) && ['pending', 'running'].includes(task.status)) return '未完成，已停用'
+  return (task.review_status && reviewLabels[task.review_status]) || statusMap[task.status] || task.status
+}
+
 function getProjectTitle(task: HistoryTask) {
+  if (task.task_type === 'writing') return task.has_guidance ? '历史建模报告' : '历史写作项目'
   if (task.task_type === 'polish') {
     return task.is_revision ? '润色修订项目' : '论文润色项目'
   }

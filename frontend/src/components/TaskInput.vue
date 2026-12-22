@@ -64,8 +64,8 @@ const isDragging = ref(false)
 const fileInput = ref<HTMLInputElement>()
 const fileWarning = ref('')
 
-const writingSourceExtensions = ['.pdf', '.docx', '.txt', '.md']
-const allowedExtensions = [...writingSourceExtensions, '.csv', '.xlsx']
+const questionSourceExtensions = ['.pdf', '.docx', '.txt', '.md']
+const allowedExtensions = [...questionSourceExtensions, '.csv', '.xlsx']
 const primarySource = ref('')
 const questionSources = computed(() => uploadedFiles.value.filter(isWritingSourceFile))
 watch(questionSources, sources => {
@@ -119,7 +119,7 @@ function addFiles(newFiles: File[]) {
 
 function isWritingSourceFile(file: File) {
   const ext = '.' + (file.name.split('.').pop()?.toLowerCase() || '')
-  return writingSourceExtensions.includes(ext)
+  return questionSourceExtensions.includes(ext)
 }
 
 function removeFile(index: number) {

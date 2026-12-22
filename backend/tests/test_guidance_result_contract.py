@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from app.core.workflow import _build_completed_task_result
 from app.schemas.response import TaskResult
 
 
@@ -88,20 +87,19 @@ def test_guidance_history_context_preserves_verification_layers(
 
 
 def test_guidance_completed_result_exposes_guidance_path_and_legacy_paper_path() -> None:
-    payload = _build_completed_task_result(
+    data = TaskResult(
         task_id="task-1",
-        task_type="writing",
+        status="completed",
+        task_type="guidance",
         work_dir="work/task-1",
         paper_path="work/task-1/guidance.md",
-        docx_path="work/task-1/guidance.docx",
+        guidance_path="work/task-1/guidance.md",
         notebook_path="work/task-1/notebook.ipynb",
         primary_artifact_type="guidance",
         audit_status="BLOCK",
         audit_summary="parameter provenance is incomplete",
         audit_blocks=[{"type": "missing_parameter_registry_coverage"}],
-    )
-
-    data = payload["data"]
+    ).model_dump()
     assert data["primary_artifact_type"] == "guidance"
     assert data["markdown_path"] == "work/task-1/guidance.md"
     assert data["guidance_path"] == "work/task-1/guidance.md"
@@ -500,24 +498,19 @@ def test_workflow_dispatches_guidance_without_legacy_writing_runner(monkeypatch)
     assert messages == [{"type": "guidance-runner", "task_id": "task-1", "task": task}]
 
 
-def test_workflow_dispatches_polish_through_independent_polish_boundary(monkeypatch) -> None:
+@pytest.mark.parametrize("kind", ["writing", "polish"])
+def test_documents_never_dispatch_through_the_modeling_workflow(monkeypatch, kind):
     from app.core import workflow
-    from app.polish import workflow as polish_workflow
 
-    task = {"task_id": "task-polish", "task_type": "polish"}
+    task = {"task_id": "archive", "task_type": kind, "status": "pending"}
     monkeypatch.setattr(workflow.task_manager, "get_task", lambda task_id: task)
 
-    async def fake_polish_runner(task_id, current_task):
-        yield {"type": "polish-runner", "task_id": task_id, "task": current_task}
+    async def collect():
+        return [event async for event in workflow.run_workflow("archive", "")]
 
-    monkeypatch.setattr(polish_workflow, "run_polish_workflow", fake_polish_runner)
-
-    async def collect_messages():
-        return [message async for message in workflow.run_workflow("task-polish", "ignored")]
-
-    messages = asyncio.run(collect_messages())
-
-    assert messages == [{"type": "polish-runner", "task_id": "task-polish", "task": task}]
+    with pytest.raises(ValueError, match="只读"):
+        asyncio.run(collect())
+    assert task["status"] == "pending"
 
 
 def test_core_workflow_no_longer_exposes_legacy_paper_writing_runner() -> None:

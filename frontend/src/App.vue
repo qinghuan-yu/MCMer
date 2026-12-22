@@ -105,7 +105,14 @@
           </section>
 
           <section v-else-if="currentView === 'running'" class="content-area" :aria-label="statusText" data-layout-anchor="running-content">
-            <ModelSheet v-if="guidedTask && pendingInputs?.ready" :key="currentTaskId" :task-id="currentTaskId"
+            <section v-if="archivedUnfinished" class="pending-submission" aria-labelledby="archive-heading">
+              <small>任务 {{ currentTaskId }}</small>
+              <h2 id="archive-heading">历史文稿只读</h2>
+              <p>写作与润色功能已停用。这项任务未完成，也不会继续执行。</p>
+              <a v-if="guidanceOrigin" :href="'#task/' + encodeURIComponent(guidanceOrigin.task_id)">查看原建模任务</a>
+              <button type="button" @click="switchView('history')">返回历史</button>
+            </section>
+            <ModelSheet v-else-if="guidedTask && pendingInputs?.ready" :key="currentTaskId" :task-id="currentTaskId"
               :pending-error="pendingError" :budget="modelBudget" @start="runConfirmed" @refresh="refreshGuided"
               @dirty="sheetChanged = $event" @back="handleRunningBack" @budget="updateBudget" />
             <section v-else-if="pendingInputs" class="pending-submission" aria-labelledby="pending-heading">
@@ -114,11 +121,7 @@
               <p v-if="guidedTask">请补齐原件后核对模型。计算在本机完成，不需要模型密钥。</p>
               <template v-else>
               <p v-if="pendingInputs.offline_example">离线示例，使用本地求解和复核，不调用外部模型。</p>
-              <template v-else-if="guidanceOrigin">
-                <RevisionNotice :origin="guidanceOrigin" />
-                <p>本次在线润色会将下列题面、文稿和要求发送给所列模型服务商，按服务商计费。仅可修改列出的标题和说明，不能更改条件或答案。</p>
-              </template>
-              <p v-else>请核对本次材料。启动后会将题面、文稿、相关数据、任务要求及工具上下文发送给配置的模型，按服务商计费。</p>
+              <p v-else>请核对本次材料。启动后会将题面、相关数据、任务要求及工具上下文发送给配置的模型，按服务商计费。</p>
               <ModelBudgetPanel v-if="modelBudget" :budget="modelBudget" :status="taskStatus" :task-id="currentTaskId" />
               <p v-else-if="!pendingInputs.offline_example" role="alert">未获取任务费用上限，请刷新状态。</p>
               <p v-if="pendingInputs.destinations?.length"><strong>模型服务地址</strong>　{{ pendingInputs.destinations.join('、') }}</p>
@@ -132,21 +135,13 @@
                 <strong>题面及补充要求</strong>
                 <p class="pending-question" tabindex="0">{{ pendingInputs.question }}</p>
               </div>
-              <div v-if="pendingInputs.paper_content">
-                <strong>待润色正文</strong>
-                <p class="pending-question" tabindex="0">{{ pendingInputs.paper_content }}</p>
-              </div>
-              <div v-if="pendingInputs.polishing_requirements">
-                <strong>润色要求</strong>
-                <p class="pending-question" tabindex="0">{{ pendingInputs.polishing_requirements }}</p>
-              </div>
               <p v-if="pendingInputs.files.length"><strong>已保存数据</strong>　{{ pendingInputs.files.join('、') }}</p>
               <p v-if="pendingInputs.input_error" role="alert">{{ pendingInputs.input_error }}</p>
               <p v-else-if="pendingInputs.missing_uploads.length" class="pending-missing">
                 本次仍需上传 {{ pendingInputs.missing_uploads.map(item => item.filename).join('、') }}。同名旧文件不能代替本次上传。
               </p>
               <p v-else-if="pendingInputs.needs_source" class="pending-missing">
-                请补传{{ currentTaskType === 'polish' ? '论文' : '题面' }}原件。
+                请补传题面原件。
               </p>
               <label v-if="!pendingInputs.ready && !pendingInputs.input_error" class="pending-file">补传文件
                 <input type="file" :disabled="submitting" @change="uploadPendingFile" />
@@ -209,7 +204,6 @@ import TaskDelivery from './components/TaskDelivery.vue'
 import ModelBudgetPanel, { type ModelBudget } from './components/ModelBudgetPanel.vue'
 import ChatView from './components/ChatView.vue'
 import HistoryView from './components/HistoryView.vue'
-import RevisionNotice from './components/RevisionNotice.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import type { WorkflowMode } from './constants/workflowModes'
 import type { Draft, FormulaDraft, ScienceDraft, SheetState } from './modelSheet'
@@ -272,8 +266,6 @@ interface PendingInputs {
   ready: boolean
   input_error?: string
   question: string
-  paper_content?: string
-  polishing_requirements?: string
   destinations?: string[]
   missing_credentials?: string[]
   model_config_changed?: boolean
@@ -290,6 +282,7 @@ interface TaskDetail {
   guidance_origin?: { task_id: string; status: string }
   status: string
   task_type: TaskType
+  read_only?: boolean
   workflow_mode?: WorkflowMode
   work_dir: string
   auto_started?: boolean
@@ -369,6 +362,7 @@ const progress = ref(0)
 const currentStage = ref('')
 const taskStatus = ref('idle')
 const statusText = computed(() => {
+  if (archivedUnfinished.value) return '历史文稿只读'
   const labels: Record<string, string> = {
     pending: '待确认', running: '运行中', partial: '部分子题已完成',
     blocked: '流程已阻断', completed: '流程已结束', failed: '任务失败', cancelled: '任务已停止',
@@ -380,7 +374,8 @@ const replayInvalid = computed(() => taskResult.value?.error_code === 'publicati
 const selectedTaskId = ref('')
 const runtimeSourceView = ref<'new' | 'history'>('new')
 const isStoppingTask = ref(false)
-const currentTaskType = ref<TaskType>('writing')
+const currentTaskType = ref<TaskType>('guidance')
+const archivedUnfinished = ref(false)
 
 let activeSocket: WebSocket | null = null
 let messagePoller: number | null = null
@@ -475,6 +470,7 @@ function resetRuntimeState() {
   sheetChanged.value = false
   guidedTask.value = false
   pendingInputs.value = null
+  archivedUnfinished.value = false
   pendingError.value = ''
   if (window.location.hash.startsWith('#task/')) {
     window.history.replaceState(null, '', window.location.pathname + window.location.search)
@@ -515,9 +511,10 @@ function prepareRuntimeView(
   isRev: boolean,
   source: 'new' | 'history',
   status: string = 'running',
-  taskType: TaskType = 'writing'
+  taskType: TaskType = 'guidance'
 ) {
   stopRuntimeTracking()
+  archivedUnfinished.value = false
   pendingInputs.value = null
   pendingError.value = ''
   runtimeSourceView.value = source
@@ -591,7 +588,7 @@ async function uploadPendingFile(event: Event) {
     pendingError.value = '请选择 ' + missing.map(item => item.filename).join('、')
     return
   }
-  const purpose = expected?.purpose || (currentTaskType.value === 'polish' ? 'paper_source' : 'question_source')
+  const purpose = expected?.purpose || 'question_source'
   submitting.value = true
   try {
     await uploadTaskFile(taskId, file, purpose)
@@ -718,7 +715,7 @@ async function restoreTerminalResult(detail: TaskDetail, task?: HistoryTask) {
   taskStatus.value = detail.status
   currentStage.value = 'done'
   progress.value = 1
-  const primaryArtifactType = context?.primary_artifact_type || (detail.task_type === 'polish' ? 'paper' : 'guidance')
+  const primaryArtifactType = context?.primary_artifact_type || (detail.task_type === 'guidance' ? 'guidance' : 'paper')
   const markdownPath = context?.markdown_path || (task?.has_paper ? `${detail.work_dir}\\${primaryArtifactType === 'guidance' ? 'guidance.md' : 'res.md'}` : '')
   taskResult.value = {
     task_id: detail.task_id,
@@ -838,6 +835,11 @@ async function openExistingTask(taskId: string, task?: HistoryTask) {
     guidedTask.value = detail.modeling_mode === 'guided'
     guidanceOrigin.value = detail.guidance_origin
     taskStatus.value = detail.status
+    if ((detail.read_only || detail.task_type !== 'guidance') && !terminalTaskStatuses.has(detail.status)) {
+      isRunning.value = false
+      archivedUnfinished.value = true
+      return
+    }
     if (showPending(detail)) return
     isRunning.value = !terminalTaskStatuses.has(detail.status)
     if (isRunning.value) {

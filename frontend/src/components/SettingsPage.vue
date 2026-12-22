@@ -88,7 +88,6 @@ const modelFields = [
   { key: 'DEFAULT_MODEL', label: '默认模型', fallback: '使用 .env 配置' },
   { key: 'COORDINATOR_MODEL', label: '拆题模型', fallback: '不单独指定' },
   { key: 'MODELER_MODEL', label: '建模与审核模型', fallback: '不单独指定' },
-  { key: 'WRITER_MODEL', label: '写作手模型', fallback: '不单独指定' },
 ] as const
 const form = reactive(Object.fromEntries(modelFields.map(({ key }) => [key, ''])))
 const saved = ref<Record<string, string>>({})

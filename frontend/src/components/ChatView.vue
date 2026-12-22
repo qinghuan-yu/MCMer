@@ -20,7 +20,7 @@
       </p>
       <slot name="model-budget" />
       <RevisionNotice v-if="guidanceOrigin && !deliveryInvalid" :origin="guidanceOrigin" />
-      <slot v-if="isGuidanceResult" name="guidance-actions" />
+      <slot v-if="taskType === 'guidance'" name="guidance-actions" />
       <div v-if="result && !interrupted && !deliveryInvalid" class="result-files">
         <a
           v-if="primaryMarkdownPath"
@@ -92,7 +92,7 @@
     </div>
 
     <details class="trace" :open="!result && !interrupted">
-      <summary>{{ taskType === 'polish' ? '润色过程' : '计算过程' }}
+      <summary>{{ taskType === 'polish' ? '润色过程' : taskType === 'writing' ? '历史记录' : '计算过程' }}
         <span v-if="taskStatus === 'completed'"> · {{ stageLabel }}</span>
       </summary>
       <div class="agent-overview" role="group" aria-label="按阶段筛选">
@@ -239,7 +239,7 @@ const taskStatus = computed(() => props.result?.status || props.status || (props
 const interrupted = computed(() => taskStatus.value === 'failed' || taskStatus.value === 'cancelled')
 const isRunning = computed(() => !interrupted.value && !props.result && props.progress < 1)
 const primaryMarkdownPath = computed(() => props.result?.markdown_path || props.result?.guidance_path || props.result?.paper_path || '')
-const isGuidanceResult = computed(() => props.taskType !== 'polish' || props.result?.primary_artifact_type === 'guidance')
+const isGuidanceResult = computed(() => props.taskType === 'guidance' || props.result?.primary_artifact_type === 'guidance')
 const guidanceDownloadUrl = computed(() => {
   if (isGuidanceResult.value && props.taskId) {
     return `/api/tasks/${encodeURIComponent(props.taskId)}/guidance.md`
@@ -266,9 +266,10 @@ const resultTitle = computed(() => {
   if (taskStatus.value === 'blocked' || auditStatus.value === 'BLOCK') return '任务已阻断'
   if (props.guidanceOrigin && taskStatus.value === 'completed') return '文字修订完成'
   if (props.taskType === 'polish') return taskStatus.value === 'completed' ? '润色完成' : '润色状态待确认'
+  if (props.taskType === 'writing' && !isGuidanceResult.value) return '历史文稿只读'
   return guidanceResultTitle(props.result?.verification_layers, props.result?.status, props.guided)
 })
-const showDocxLink = computed(() => Boolean(props.taskType === 'polish' && props.result?.docx_path && props.result?.primary_artifact_type !== 'guidance'))
+const showDocxLink = computed(() => Boolean(!isGuidanceResult.value && props.result?.docx_path))
 
 const normalizedMessages = computed<NormalizedMessage[]>(() => {
   let activeAgent = normalizeAgentKey(props.stage, '', props.taskType)

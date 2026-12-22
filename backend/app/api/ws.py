@@ -1,6 +1,4 @@
-"""
-WebSocket 路由 - 支持普通任务和修订任务
-"""
+"""WebSocket startup, progress and read-only replay."""
 import asyncio
 import json
 from pathlib import Path
@@ -11,7 +9,7 @@ from app.artifacts.workspace_archive import (
     WorkspaceArchiveIncompleteError, guidance_revision, revision_bytes, validate_publication,
 )
 from app.config.setting import settings
-from app.core.workflow import run_workflow, run_revision_workflow
+from app.core.workflow import run_workflow
 from app.services.task_service import task_manager
 from app.services.redis_manager import redis_manager
 from app.schemas.enums import TaskStatus
@@ -157,10 +155,8 @@ async def websocket_endpoint(websocket: WebSocket, task_id: str):
         await websocket.close()
         return
 
-    is_revision = task.get("is_revision", False) and task.get("task_type") == "polish"
     relay_only = task_manager.is_task_executing(task_id, task) and task.get("suggestion_status") != "running"
 
-    # 在后台启动工作流（普通 or 修订）
     if relay_only:
         workflow_task = asyncio.create_task(
             _relay_existing_task_stream(websocket, task_id)
@@ -176,8 +172,7 @@ async def websocket_endpoint(websocket: WebSocket, task_id: str):
             })
             await websocket.close()
             return
-        worker = (_run_revision_and_stream(websocket, task_id, task) if is_revision
-                  else _run_and_stream(websocket, task_id, task["question"]))
+        worker = _run_and_stream(websocket, task_id, task["question"])
         workflow_task = asyncio.create_task(worker)
         task_manager.register_workflow_task(task_id, workflow_task)
 
@@ -190,7 +185,7 @@ async def websocket_endpoint(websocket: WebSocket, task_id: str):
                 msg = json.loads(data)
                 if msg.get("action") == "cancel":
                     if await cancel_and_notify(task_id) and relay_only:
-                        await _safe_send_json(websocket, _cancel_payload(task_id, is_revision))
+                        await _safe_send_json(websocket, _cancel_payload(task_id))
                     break
             except asyncio.TimeoutError:
                 pass
@@ -226,31 +221,6 @@ async def _run_and_stream(websocket: WebSocket, task_id: str, question: str):
     except asyncio.CancelledError:
         task_manager.update_status(task_id, TaskStatus.CANCELLED)
         payload = _cancel_payload(task_id)
-        await redis_manager.publish_message(task_id, payload)
-        if client_connected:
-            await _safe_send_json(websocket, payload)
-    except Exception as e:
-        error_payload = workflow_failure(task_id, e)
-        await redis_manager.publish_message(task_id, error_payload)
-        if client_connected:
-            await _safe_send_json(websocket, error_payload)
-    finally:
-        task_manager.cleanup(task_id)
-
-
-async def _run_revision_and_stream(
-    websocket: WebSocket, task_id: str, task: dict
-):
-    """运行论文修订工作流"""
-    client_connected = True
-    try:
-        async for message in run_revision_workflow(task_id, task):
-            await redis_manager.publish_message(task_id, message)
-            if client_connected:
-                client_connected = await _safe_send_json(websocket, message)
-    except asyncio.CancelledError:
-        task_manager.update_status(task_id, TaskStatus.CANCELLED)
-        payload = _cancel_payload(task_id, is_revision=True)
         await redis_manager.publish_message(task_id, payload)
         if client_connected:
             await _safe_send_json(websocket, payload)

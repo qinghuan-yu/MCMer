@@ -48,20 +48,16 @@ def create(client, **fields):
     return response.json()
 
 
-def probe(monkeypatch, *, count=1, kind="guidance", output=100):
+def probe(monkeypatch, *, count=1, output=100):
     async def run(task_id, task):
         for _ in range(count):
             model = llm.LLM(model=config_manager.get_effective_model("MODELER_MODEL"), max_tokens=output)
             await model.chat(history=[{"role": "user", "content": "private prompt"}],
                              tools=[{"name": "example", "description": "private tool"}])
         yield {"type": "result", "data": {"task_id": task_id, "status": "failed",
-                                         "error_code": "PROBE_ENDED", "task_type": kind}}
+                                         "error_code": "PROBE_ENDED", "task_type": "guidance"}}
 
-    if kind == "polish":
-        from app.polish import workflow as polish
-        monkeypatch.setattr(polish, "run_polish_workflow", run)
-    else:
-        monkeypatch.setattr(workflow, "run_guidance_workflow", run)
+    monkeypatch.setattr(workflow, "run_guidance_workflow", run)
 
 
 def read_task(task):
@@ -90,10 +86,9 @@ def test_missing_credential_review_updates_without_recreating_task_or_disclosing
     assert len(account) == 1
 
 
-@pytest.mark.parametrize("kind", ["guidance", "polish"])
-def test_key_removed_after_preview_does_not_reserve_or_send(client, account, monkeypatch, kind):
-    probe(monkeypatch, kind=kind)
-    task = create(client, task_type=kind, paper_content="正文" if kind == "polish" else "")
+def test_key_removed_after_preview_does_not_reserve_or_send(client, account, monkeypatch):
+    probe(monkeypatch)
+    task = create(client)
     _clear_flash_key(monkeypatch)
     event = run_task(client, task["task_id"])
     assert not account
@@ -159,13 +154,12 @@ def test_persist_before_dispatch_settle_and_share_between_clients(client, accoun
     ("MODEL_MAX_TOKENS", 1125, 0, "MODEL_TOKEN_LIMIT"),
     ("MODEL_MAX_CNY", "0.008", 0, "MODEL_COST_LIMIT"),
 ])
-@pytest.mark.parametrize("kind", ["guidance", "polish"])
 def test_refuse_before_overspending_and_never_recharge_on_reconnect(
-    client, account, monkeypatch, field, limit, allowed, code, kind,
+    client, account, monkeypatch, field, limit, allowed, code,
 ):
     monkeypatch.setattr(settings, field, limit)
-    probe(monkeypatch, count=2, kind=kind)
-    task = create(client, task_type=kind, paper_content="稿件" if kind == "polish" else "")
+    probe(monkeypatch, count=2)
+    task = create(client)
     first = run_task(client, task["task_id"])
     assert first["data"]["error_code"] == code
     assert first["data"]["status"] == "failed" and "上限" in first["data"]["error_message"]

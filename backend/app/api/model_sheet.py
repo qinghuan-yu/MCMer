@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
+from app.artifacts.workspace_archive import is_document_archive
 from app.core.llm.budget import BudgetStop
 from app.guidance import review_ai, sheet_suggestion
 from app.guidance.confirmation import confirm_sheet, pending_confirmation, source_digest
@@ -65,7 +66,8 @@ def _current(task_id, revision=None, *, unlock=False):
     task = task_manager.get_task(task_id)
     if not task:
         raise HTTPException(404, "任务不存在。")
-    if task.get("modeling_mode") != "guided" or task["status"] != "pending" or task.get("auto_started"):
+    if (is_document_archive(task) or task.get("modeling_mode") != "guided"
+            or task["status"] != "pending" or task.get("auto_started")):
         raise HTTPException(409, "只能编辑尚未启动的确认建模任务。")
     try:
         digest = source_digest(task)

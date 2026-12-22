@@ -90,7 +90,11 @@ def test_changed_public_inputs_never_get_a_scripted_approval(offline, filename):
 
 
 def test_offline_replay_is_not_a_way_to_send_custom_material(offline):
-    for invalid in ({"expect_files": True}, {"question": "new question"}, {"source_question": "new source"},
-                    {"paper_content": "private"}, {"polishing_requirements": "other"}):
+    for invalid in ({"expect_files": True}, {"question": "new question"}, {"source_question": "new source"}):
         resp = offline.post("/api/tasks", json={"task_type": "guidance", "offline_example": "pails", **invalid})
         assert resp.status_code == 400
+    for field in ("paper_content", "polishing_requirements"):
+        resp = offline.post("/api/tasks", json={"task_type": "guidance", "offline_example": "pails", field: "private"})
+        assert resp.status_code == 422
+        error, = resp.json()["detail"]
+        assert error["type"] == "extra_forbidden" and error["loc"] == ["body", field]

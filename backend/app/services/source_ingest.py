@@ -3,10 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-import posixpath
-import re
 import shutil
-import zipfile
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -15,7 +12,6 @@ from app.artifacts.input_catalog import build_input_catalog
 
 
 QUESTION_SOURCE_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
-PAPER_SOURCE_EXTENSIONS = {".zip", ".md", ".docx", ".pdf"}
 SUPPLEMENTARY_EXTENSIONS = {
     ".csv",
     ".xlsx",
@@ -31,8 +27,6 @@ SUPPLEMENTARY_EXTENSIONS = {
     ".svg",
     ".webp",
 }
-IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".bmp"}
-MARKDOWN_IMAGE_PATTERN = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
 
 PRIMARY_QUESTION_HINTS = ("problem", "question", "题目", "原题", "赛题")
 SECONDARY_QUESTION_HINTS = ("附录", "appendix", "术语", "说明")
@@ -48,7 +42,7 @@ def upload_path(root: Path, filename: str, purpose: str) -> Path:
     if (not filename or name.name != filename or name.is_reserved() or any(c in filename for c in ':/\\\0<>|"*?')
             or filename.endswith((" ", "."))):
         raise ValueError("文件名无效，请使用不含路径的普通文件名。")
-    folder = {"question_source": "inputs/question", "paper_source": "inputs/paper",
+    folder = {"question_source": "inputs/question",
               "supplementary_data": "data", "data": "data"}.get(purpose)
     if not folder:
         raise ValueError("附件用途无效。")
@@ -67,36 +61,21 @@ def pending_inputs(task: dict) -> dict:
                 if hashlib.file_digest(stream, "sha256").hexdigest() == digest:
                     continue
         missing.append(item)
-    polish = task.get("task_type") == "polish"
-    primary = task.get("source_paper_file" if polish else "source_question_file") or ""
+    primary = task.get("source_question_file") or ""
     input_error = ""
     question = ""
-    if polish:
-        from app.artifacts.workspace_archive import guidance_revision, validate_revision_input
-        from app.core.workflow_runtime import _resolve_question
-
-        question = _resolve_question(task)
-        if guidance_revision(task):
-            try:
-                validate_revision_input(root, task)
-            except ValueError as exc:
-                input_error = str(exc)
-    else:
-        try:
-            question = guidance_question_text(task)
-            if primary and not any(item["purpose"] == "question_source" for item in missing):
-                _check_pending_source(task, root, Path(primary))
-        except (SourceIngestError, OSError, ValueError):
-            input_error = "题面原件或来源目录缺失，或与已登记的摘要不符。请核对原件后重新提交。"
-    content = task.get("paper_content") if polish else question
-    needs_source = not str(content or "").strip() or (bool(primary) and not Path(primary).is_file())
+    try:
+        question = guidance_question_text(task)
+        if primary and not any(item["purpose"] == "question_source" for item in missing):
+            _check_pending_source(task, root, Path(primary))
+    except (SourceIngestError, OSError, ValueError):
+        input_error = "题面原件或来源目录缺失，或与已登记的摘要不符。请核对原件后重新提交。"
+    needs_source = not question.strip() or (bool(primary) and not Path(primary).is_file())
     return {
         "ready": not missing and not needs_source and not input_error,
         "input_error": input_error,
         "primary": Path(primary).name if primary else "",
         "question": question,
-        "paper_content": task.get("paper_content", "") if polish and not input_error else "",
-        "polishing_requirements": (task.get("polishing_requirements") or task.get("feedback", "")) if polish else "",
         "files": sorted(p.name for p in (root / "data").glob("*") if p.is_file() and not p.is_symlink()),
         "missing_uploads": missing,
         "needs_source": needs_source,
@@ -118,16 +97,6 @@ def _check_pending_source(task: dict, root: Path, source: Path) -> None:
     with source.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != catalog.source_sha256:
             raise SourceIngestError("题面原件摘要不一致。")
-
-
-def _safe_extract_zip(zip_path: str, dest_dir: str) -> None:
-    dest_root = Path(dest_dir).resolve()
-    with zipfile.ZipFile(zip_path, "r") as archive:
-        for member in archive.infolist():
-            member_path = (dest_root / member.filename).resolve()
-            if not str(member_path).startswith(str(dest_root)):
-                raise SourceIngestError("压缩包包含非法路径")
-        archive.extractall(dest_root)
 
 
 def _extract_pdf_text(filepath: str) -> str:
@@ -190,61 +159,6 @@ def _read_text_like_file(filepath: str) -> str:
         raise SourceIngestError("文件含无效文本，请转成 UTF-8 后重新上传。") from exc
     except Exception as exc:
         raise SourceIngestError(f"文件读取失败: {exc}") from exc
-
-
-def _pick_primary_markdown(bundle_dir: Path) -> Path:
-    preferred_names = ["res.md", "paper.md", "main.md", "index.md", "README.md"]
-    markdown_files = sorted(bundle_dir.rglob("*.md"))
-    if not markdown_files:
-        raise SourceIngestError("压缩包中未找到 Markdown 文档")
-
-    for preferred in preferred_names:
-        for candidate in markdown_files:
-            if candidate.name.lower() == preferred.lower():
-                return candidate
-    return markdown_files[0]
-
-
-def _normalize_markdown_refs(markdown_text: str, markdown_path: Path, bundle_dir: Path, bundle_prefix: str) -> tuple[str, list[str]]:
-    referenced_assets: list[str] = []
-
-    def replace(match: re.Match[str]) -> str:
-        raw_path = match.group(1).strip()
-        if not raw_path or raw_path.startswith(("http://", "https://", "data:", "#")):
-            return match.group(0)
-
-        candidate = raw_path.split("?", 1)[0].split("#", 1)[0].strip()
-        resolved = (markdown_path.parent / candidate).resolve()
-        try:
-            relative_in_bundle = resolved.relative_to(bundle_dir.resolve()).as_posix()
-        except ValueError:
-            return match.group(0)
-
-        normalized = posixpath.join(bundle_prefix, relative_in_bundle)
-        referenced_assets.append(normalized)
-        return match.group(0).replace(raw_path, normalized)
-
-    normalized_text = MARKDOWN_IMAGE_PATTERN.sub(replace, markdown_text)
-    return normalized_text, referenced_assets
-
-
-def _build_image_manifest(bundle_dir: Path, bundle_prefix: str, referenced_assets: set[str]) -> list[dict[str, Any]]:
-    manifest: list[dict[str, Any]] = []
-    for image_path in sorted(bundle_dir.rglob("*")):
-        if not image_path.is_file() or image_path.suffix.lower() not in IMAGE_EXTENSIONS:
-            continue
-
-        relative_path = image_path.relative_to(bundle_dir).as_posix()
-        normalized = posixpath.join(bundle_prefix, relative_path)
-        manifest.append(
-            {
-                "path": normalized,
-                "filename": image_path.name,
-                "size_kb": round(image_path.stat().st_size / 1024, 1),
-                "referenced": normalized in referenced_assets,
-            }
-        )
-    return manifest
 
 
 def _score_question_source(path: str, text: str = "") -> int:
@@ -378,52 +292,3 @@ def guidance_question_text(task: dict) -> str:
     texts = (question, data.decode("utf-8").strip(), str(task.get("question") or "").strip())
     primary, *notes = dict.fromkeys(text.replace("\r\n", "\n") for text in texts if text)
     return "\n\n".join([primary, *(f"用户补充要求（题面事实以来源目录中的原件为准）：\n{text}" for text in notes)])
-
-
-def ingest_paper_source(saved_path: str, task: dict) -> dict[str, Any]:
-    ext = Path(saved_path).suffix.lower()
-    if ext == ".zip":
-        bundle_dir = Path(task["work_dir"]) / "source_bundle"
-        if bundle_dir.exists():
-            shutil.rmtree(bundle_dir)
-        bundle_dir.mkdir(parents=True, exist_ok=True)
-
-        _safe_extract_zip(saved_path, str(bundle_dir))
-        markdown_path = _pick_primary_markdown(bundle_dir)
-        raw_markdown = _read_text_like_file(str(markdown_path)).strip()
-        normalized_markdown, referenced_assets = _normalize_markdown_refs(
-            raw_markdown,
-            markdown_path,
-            bundle_dir,
-            "source_bundle",
-        )
-        manifest = _build_image_manifest(bundle_dir, "source_bundle", set(referenced_assets))
-        return {
-            "paper_content": normalized_markdown,
-            "source_paper_file": saved_path,
-            "source_bundle_dir": str(bundle_dir),
-            "source_markdown_file": str(markdown_path),
-            "source_image_manifest": manifest,
-        }
-
-    paper_text = _read_text_like_file(saved_path).strip()
-    updates = {
-        "paper_content": paper_text,
-        "source_paper_file": saved_path,
-        "source_bundle_dir": "",
-        "source_markdown_file": saved_path if ext == ".md" else "",
-        "source_image_manifest": [],
-    }
-    return updates
-
-
-def purpose_for_upload(task_type: str, filename: str, declared_purpose: str = "auto") -> str:
-    if declared_purpose and declared_purpose != "auto":
-        return declared_purpose
-
-    ext = Path(filename or "").suffix.lower()
-    if task_type == "writing" and ext in QUESTION_SOURCE_EXTENSIONS:
-        return "question_source"
-    if task_type == "polish" and ext in PAPER_SOURCE_EXTENSIONS:
-        return "paper_source"
-    return "supplementary_data"

@@ -12,11 +12,13 @@
       <div v-if="!loading && !error" class="header-actions">
         <a v-if="origin" class="btn-download" :download="taskId + '-wording.md'"
           :href="`/output/${encodeURIComponent(taskId)}/res.md`">下载修订稿 MD</a>
+        <a v-else-if="!isGuidance && paperContent" class="btn-download" :download="taskId + '-v' + paperVersion + '.md'"
+          :href="`/output/${encodeURIComponent(taskId)}/${paperVersion === 1 ? 'res.md' : 'res_v' + paperVersion + '.md'}`">下载文稿 MD</a>
         <WorkspaceDownload v-if="origin" :key="origin.task_id" :filename="origin.task_id + '-workspace.zip'"
           :href="`/api/tasks/${encodeURIComponent(origin.task_id)}/workspace.zip`">下载原任务复算包</WorkspaceDownload>
         <WorkspaceDownload v-else-if="isGuidance" :key="taskId" :filename="taskId + '-workspace.zip'"
           :href="`/api/tasks/${encodeURIComponent(props.taskId)}/workspace.zip`">下载工作区 ZIP</WorkspaceDownload>
-        <a v-if="isGuidance" class="btn-download" :href="'#task/' + encodeURIComponent(taskId)">结果与补件</a>
+        <a v-if="isGuidance" class="btn-download" :href="'#task/' + encodeURIComponent(taskId)">查看建模项目</a>
       </div>
     </div>
 
@@ -39,7 +41,7 @@
       <div class="paper-preview">
         <RevisionNotice v-if="origin" :origin="origin" :digest="digest" />
         <div class="paper-toolbar">
-          <span class="section-label">{{ origin ? '修订稿预览' : '方案预览' }}</span>
+          <span class="section-label">{{ origin ? '修订稿预览' : isGuidance ? '方案预览' : '历史文稿只读' }}</span>
           <div class="version-selector" v-if="!isGuidance && versions.length > 1">
             <label>版本:</label>
             <select v-model="selectedVersion" @change="loadVersion">
@@ -135,21 +137,19 @@ async function loadPaper(version?: number) {
       paperVersion.value = ctx.paper_version || 1
       return
     }
-    paperVersion.value = ctx.paper_version || 1
     latestVersion.value = ctx.paper_version || 1
-    paperContent.value = ctx.latest_guidance || ctx.guidance || ctx.latest_paper || ctx.paper || ''
-
-    // 如果需要加载特定版本
-    const ver = version || 1
-    if (ver > 1 || version !== undefined) {
-      const paperRes = await fetch(`/api/history/${props.taskId}/paper?version=${ver}`)
-      if (paperRes.ok) {
-        const data = await paperRes.json()
-        paperContent.value = data.content || ''
-      }
+    const ver = version ?? latestVersion.value
+    if (ver === 1) {
+      paperContent.value = ctx.paper || ctx.latest_paper || ''
+    } else if (ver === latestVersion.value) {
+      paperContent.value = ctx.latest_paper || ''
+    } else {
+      const paperRes = await fetch(`/api/history/${encodeURIComponent(props.taskId)}/paper?version=${ver}`)
+      if (!paperRes.ok) throw new Error('无法读取所选版本。')
+      paperContent.value = (await paperRes.json()).content || ''
     }
-
-    selectedVersion.value = ver
+    if (!paperContent.value) throw new Error('没有可读取的历史文稿。')
+    paperVersion.value = selectedVersion.value = ver
   } catch (e: any) {
     error.value = e.message || '加载失败'
   } finally {

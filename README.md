@@ -1,6 +1,8 @@
-# MCMer 数学建模与科学计算工作台
+# MCMer 科学计算与数学建模工作台
 
-从题面和数据出发，与 AI 讨论方案，逐条核对假设，再用本机工具计算。你可以追溯每个结果用到的原始列、公式和中间值，下载工作区离线复算，最后采纳结果或退回修改。论文由你撰写。
+从题面和数据出发，与 AI 讨论建模方案，逐条核对假设，再用本机工具计算。你可以追溯每个结果用到的原始列、公式和中间值，下载工作区离线复算，最后采纳结果或退回修改。
+
+**论文由你自己撰写。** 工作台提供计算报告、数据明细、复核记录和可复算的工作区。AI 可以解释已经核验的结果，不能代写论文、润色全文或改写报告。
 
 [启动工作台](#启动工作台) · [用自己的题目试算](#用自己的题目试算) · [模型外发范围](#何时会发送给-ai) · [公开数据与复算](#公开数据与复算) · [验收记录](docs/compute_first_guidance_plan.md)
 
@@ -31,7 +33,7 @@
 
 ### Docker Compose
 
-已有版本在 Windows 主机的 Docker Desktop Linux 引擎验证过。这个实验版用 Windows 本地进程验收。若使用容器，请先启动 Docker 引擎，再在 PowerShell 运行。
+已有版本在 Windows 主机的 Docker Desktop Linux 引擎验证过。本次使用 Windows 本地进程验收。若使用容器，请先启动 Docker 引擎，再在 PowerShell 运行。
 
 ```powershell
 if (!(Test-Path backend/.env.dev)) { Copy-Item backend/.env.example backend/.env.dev }
@@ -179,7 +181,7 @@ x 和 y 分别为甲、乙两种产品的生产件数。
 
 ## 配置在线模型
 
-新项目的拟方案、修订、工具调用和解读都使用 **拆题模型**，本实验版仅支持官方 `deepseek/deepseek-flash`。请在新建项目前完成配置。
+新项目的拟案、方案修改、工具调用和解读都使用 **拆题模型**，网页确认建模仅支持官方 `deepseek/deepseek-flash`。请在新建项目前完成配置。
 
 1. 在 **设置 → DeepSeek 密钥** 填入密钥，点 **保存 API Key**。在 **方案与解读** 中查看当前拆题模型。若有 **选择 DeepSeek Flash** 按钮，点选后再点 **保存模型设置**。快捷选择只更改 `COORDINATOR_MODEL`。需要切换默认模型或旧项目配置时再展开下方设置。
 2. 也可在启动前设置 `backend/.env.dev` 的 `DEEPSEEK_API_KEY` 和 `COORDINATOR_MODEL=deepseek/deepseek-flash`。模型优先级从高到低为网页专用模型、网页默认模型、环境专用模型、环境默认模型。网页配置保存在 `backend/.local/runtime_config.json`。请勿公开密钥或将配置提交到仓库。[环境配置示例](backend/.env.example) · [运行时配置示例](backend/runtime_config.example.json)
@@ -187,7 +189,13 @@ x 和 y 分别为甲、乙两种产品的生产件数。
 
 网页新建项目最多 **4 次模型请求**。按[示例配置](backend/.env.example)，上限同时包括 250,000 tokens、累计模型请求时间 720 秒和估算费用 2 元，取更严格的配置。退回改方案沿用已发生的用量。系统按输入、完整输出上限和封装余量预留，收到回执后按实际 tokens 重计。官方 Flash 至少按每百万 tokens 8 元保守估算，实际扣费以服务商为准。用量未知会暂停请求，不能通过重复点击清零。
 
-旧项目仍可从 **项目** 回看和导出。旧客户端传入的 `writing` 类型归入 Guidance，已清理旧整篇论文生成流程的专用代理和模板。历史自动建模和文档润色仍有独立的配置与外发范围，新建页面不提供这些入口。
+## 历史文稿与旧客户端
+
+在 **项目** 中可以查看和下载已保存的历史文稿。标为 **历史文稿只读** 的项目不能再启动、补传、修改或删除。旧链接只展示已有记录，待启动和中途中断的文稿任务不会恢复执行。
+
+以前对建模报告做过的文字修订仍关联原任务。打开修订稿时，系统重新核对原报告、发布证据和修订稿摘要。证据不一致就停止展示和下载。复算包来自原建模任务，文字修订没有产生新的数学结论。
+
+新建任务只接受 `guidance`，省略 `task_type` 时也使用该类型。对 `POST /api/tasks` 显式传入 `writing`、`polish`、`paper_content` 或 `polishing_requirements` 会收到 HTTP 422。文稿上传用途 `paper_source` 已停用，原 `POST /api/tasks/{task_id}/revise` 接口已移除。要调整计算，请从建模项目退回方案、修改条件并重新核验。
 
 ## 确认建模接口
 
@@ -379,7 +387,9 @@ Pop-Location
 
 ## 离线复现
 
-2026 年 12 月 22 日在 Windows 本机验证[此版代码](https://github.com/qinghuan-yu/MCMer/commit/c4a92c774c68afd5e8e05b06db134e493bff40de)。后端 **2,370 项**、前端 **93 项** 全部通过，类型检查和生产构建通过。另从该提交导出干净副本，不带本机运行配置，五项实测资料检查均通过。这些检查已计入后端总数。
+本次退役写作和润色功能后，Windows 本机离线回归通过 **2,355 项后端测试**和 **96 项前端测试**，没有跳过用例。类型检查与生产构建通过。另在本机独立目录中用仓库公开的三份 ZIP 和回执完成五项检查，复算覆盖 81 份文件。本轮未调用真实模型。
+
+2026 年 12 月 22 日在 Windows 本机验证[退役写作功能前的版本](https://github.com/qinghuan-yu/MCMer/commit/c4a92c774c68afd5e8e05b06db134e493bff40de)。后端 **2,370 项**、前端 **93 项** 全部通过，类型检查和生产构建通过。另从该提交导出干净副本，不带本机运行配置，五项实测资料检查均通过。这些检查已计入后端总数。两版的测试数量不同，因为新版移除了文稿生成流程的专属测试，增加了旧客户端、只读访问、防篡改和重连检查。
 
 从完成上述本地依赖安装的仓库根目录运行以下命令。测试同时覆盖本地确认建模和旧版自动流程。需要模型回复的测试使用模拟服务或公开回放，实际运行求解、验证与报告导出，无需配置 API Key。
 
@@ -412,6 +422,6 @@ SciPy 例题用穷举核对最优解，`(1, 2)` 和 `(2, 2)` 都使目标 y 达�
 
 ## 项目与许可证
 
-当前说明对应 [codex/reviewed-workbench](https://github.com/qinghuan-yu/MCMer/tree/codex/reviewed-workbench) 实验分支。`main` 为数学建模工作台。原主分支保存为 [main-before-modeling-workbench-20261120](https://github.com/qinghuan-yu/MCMer/tree/main-before-modeling-workbench-20261120)。感谢 MathModelAgent 对本项目早期方向的启发。
+科学计算与数学建模工作台已于 2026 年 12 月 22 日提升到 [main](https://github.com/qinghuan-yu/MCMer/tree/main)。提升前的主分支保存在 [codex/main-before-reviewed-workbench-20261222](https://github.com/qinghuan-yu/MCMer/tree/codex/main-before-reviewed-workbench-20261222)，更早的主分支保存在 [main-before-modeling-workbench-20261120](https://github.com/qinghuan-yu/MCMer/tree/main-before-modeling-workbench-20261120)。感谢 MathModelAgent 对本项目早期方向的启发。
 
 MCMer 采用 GPL-3.0-only 许可证。[许可证全文](LICENSE)

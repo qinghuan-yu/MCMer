@@ -52,8 +52,8 @@ def test_ordinary_entry_still_automatic_and_examples_or_polish_cannot_use_confir
     old = client.post("/api/tasks", json={"question": INTEGER}).json()
     assert old["modeling_mode"] == "automatic"
     assert client.get(sheet_url(old["task_id"])).status_code == 409
-    for other in ({"offline_example": "integer"}, {"task_type": "polish", "paper_content": "稿件"}):
-        assert client.post("/api/tasks", json={"modeling_mode": "guided", **other}).status_code == 400
+    assert client.post("/api/tasks", json={"modeling_mode": "guided", "offline_example": "integer"}).status_code == 400
+    assert client.post("/api/tasks", json={"modeling_mode": "guided", "task_type": "polish"}).status_code == 422
     assert not account
 
 

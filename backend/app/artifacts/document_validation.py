@@ -115,15 +115,6 @@ GUIDANCE_WORDING = (
 _WORDING_KEYS = {choice: variants[0] for variants in GUIDANCE_WORDING for choice in variants}
 
 
-def guidance_wording_options(markdown: str) -> dict[str, list[str]]:
-    """Offer the same alternatives to readers and to the writer."""
-    lines = set(markdown.splitlines())
-    return {
-        current: [other for other in variants if other != current]
-        for variants in GUIDANCE_WORDING for current in variants if current in lines
-    }
-
-
 def validate_guidance_wording(source: str, proposed: str) -> None:
     """Treat the audited publication as immutable except for equivalent editorial lines."""
     def protected(text: str):

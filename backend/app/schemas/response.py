@@ -239,7 +239,6 @@ class PaperContent(BaseModel):
     paper_version: int = 0
     guidance_origin: dict | None = None
     revision_sha256: str = ""
-    wording_options: dict[str, list[str]] = {}
     status: str = "unknown"
     created_at: str = ""
     audit_status: str = ""
@@ -247,22 +246,3 @@ class PaperContent(BaseModel):
     audit_blocks: Optional[Any] = None
     verification_layers: Optional[VerificationLayers] = None
     capability_coverage: list[SubproblemCapability] = []
-
-
-class RevisionRequest(BaseModel):
-    """用户修订请求"""
-    task_id: str
-    feedback: str  # 用户的修改建议
-    revise_code: bool = False  # 是否需要修改代码
-    workflow_mode: str = "standard"
-    sections: Optional[list[str]] = None  # 指定修订的章节
-
-
-class RevisionResult(BaseModel):
-    """修订结果"""
-    task_id: str
-    original_task_id: str
-    paper_content: str = ""
-    paper_path: str = ""
-    version: int = 1
-    status: str = "completed"
