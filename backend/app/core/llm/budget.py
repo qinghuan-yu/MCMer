@@ -73,15 +73,35 @@ def _fingerprint(target) -> str:
     return hashlib.sha256(json.dumps(target).encode("utf-8")).hexdigest()
 
 
+def official_flash(model: str, base: str) -> bool:
+    return model == FLASH and base in {OFFICIAL, OFFICIAL + "/v1", OFFICIAL + "/beta"}
+
+
+def guided_destination(task: dict) -> str:
+    """只展示官方地址或用户专门为确认建模保存的地址，避免暴露旧配置里的私有路径。"""
+    from app.services.config_manager import config_manager
+
+    client, = _clients(task)
+    model, base = _target(client.model, client.base_url)
+    pair = config_manager.guidance_connection()
+    if official_flash(model, base) or (pair and model == FLASH and pair[0] == base):
+        return base
+    return ""
+
+
 def _clients(task: dict):
     from app.core.llm.llm import LLM
     from app.services.config_manager import config_manager
 
     if is_document_archive(task):
         raise ValueError("历史文稿只读，不能配置模型请求。")
-    keys = ["COORDINATOR_MODEL"]
-    if task.get("modeling_mode") != "guided":
-        keys.append("MODELER_MODEL")
+    if task.get("modeling_mode") == "guided":
+        pair = config_manager.guidance_connection()
+        if pair:
+            return [LLM(model=FLASH, base_url=pair[0], api_key=pair[1])]
+        keys = ["COORDINATOR_MODEL"]
+    else:
+        keys = ["COORDINATOR_MODEL", "MODELER_MODEL"]
     return [LLM(model=config_manager.get_effective_model(key)) for key in keys]
 
 
@@ -91,8 +111,7 @@ def model_policy(task: dict, *, clients=None) -> dict:
 
     clients = _clients(task) if clients is None else clients
     targets = [_target(client.model, client.base_url) for client in clients]
-    official = [model == FLASH and base in {OFFICIAL, OFFICIAL + "/v1", OFFICIAL + "/beta"}
-                for model, base in targets]
+    official = [official_flash(model, base) for model, base in targets]
     rate = settings.MODEL_RATE_CNY_PER_MILLION
     if all(official) or (any(official) and rate is not None):
         rate = max(FLASH_RATE, Decimal(str(rate or 0)))

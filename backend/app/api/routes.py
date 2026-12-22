@@ -2,13 +2,17 @@
 import os
 import asyncio
 import hashlib
+import json
+import re
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 
+import httpx
 from starlette.background import BackgroundTask
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app.api import model_sheet, result_review
 from app.api.ws import REPLAY_ERROR, cancel_and_notify, replay_issues, replay_messages, workflow_failure
@@ -19,7 +23,7 @@ from app.guidance.offline_examples import QUESTIONS, WORKBOOK
 from app.guidance.public_examples import RECEIPTS
 from app.services.redis_manager import redis_manager
 from app.core.workflow_budget import DEFAULT_WORKFLOW_MODE, SUPPORTED_WORKFLOW_MODES, normalize_workflow_mode
-from app.core.llm.budget import reconcile_usage, review_model_settings
+from app.core.llm.budget import FLASH, OFFICIAL, official_flash, reconcile_usage, review_model_settings
 from app.services.source_ingest import (
     QUESTION_SOURCE_EXTENSIONS,
     SUPPLEMENTARY_EXTENSIONS,
@@ -688,6 +692,116 @@ async def delete_dataset(task_id: str, filename: str):
 # ============================================================
 # 配置管理 (API Keys)
 # ============================================================
+
+
+class ConnectionDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    base_url: str
+    api_key: SecretStr = SecretStr("")
+
+    def resolve(self) -> tuple[str, str]:
+        value = self.base_url.strip().rstrip("/")
+        try:
+            parsed = urlsplit(value)
+            host = parsed.hostname
+            local = host in {"localhost", "127.0.0.1", "::1"}
+            if (not host or len(value) > 1024 or parsed.port == 0 or parsed.username is not None
+                    or not (parsed.scheme == "https" or (local and parsed.scheme == "http"))
+                    or any(ch in value for ch in "\\?#%") or not value.isascii()
+                    or any(ch.isspace() or not ch.isprintable() for ch in value)
+                    or not re.fullmatch(r"[A-Za-z0-9._~/-]*", parsed.path)
+                    or any(part in {".", ".."} for part in parsed.path.split("/"))
+                    or parsed.path.endswith(("/chat/completions", "/models"))):
+                raise ValueError
+            base = str(httpx.URL(value)).rstrip("/")
+        except (ValueError, httpx.InvalidURL):
+            raise HTTPException(400, "请填写有效的 HTTPS Base URL，不含凭据、请求参数或接口名。") from None
+        key = self.api_key.get_secret_value().strip()
+        if not key:
+            previous, stored_key = _connection()
+            if base != previous:
+                raise HTTPException(400, "地址已更改，请重新填写 API Key。")
+            key = stored_key
+        if not key or len(key) > 4096 or "****" in key or not re.fullmatch(r"[!-~]+", key):
+            raise HTTPException(400, "请填写有效的 API Key。")
+        return base, key
+
+
+def _connection() -> tuple[str, str]:
+    pair = config_manager.guidance_connection()
+    if pair:
+        return pair
+    # 旧网页的 DeepSeek 密钥只能在原官方地址复用，不能带到手填网关。
+    legacy = config_manager.get_effective_key("OPENAI_BASE_URL") or os.environ.get("DEEPSEEK_API_BASE") or OFFICIAL
+    base = legacy.rstrip("/")
+    if official_flash(FLASH, base):
+        return base, config_manager.get_effective_key("DEEPSEEK_API_KEY") or ""
+    return OFFICIAL, ""
+
+
+def _connection_info(base: str, key: str) -> dict:
+    from app.config.setting import settings
+
+    return {"base_url": base, "has_key": bool(key),
+            "needs_rate": not official_flash(FLASH, base) and settings.MODEL_RATE_CNY_PER_MILLION is None}
+
+
+@router.get("/config/connection")
+async def read_connection():
+    return _connection_info(*_connection())
+
+
+@router.put("/config/connection")
+async def save_connection(draft: ConnectionDraft):
+    base, key = draft.resolve()
+    try:
+        config_manager.save_guidance_connection(base, key)
+    except OSError:
+        raise HTTPException(500, "保存失败，请检查本机配置目录的写入权限。") from None
+    return _connection_info(base, key)
+
+
+@router.post("/config/connection/test")
+async def test_connection(draft: ConnectionDraft):
+    """仅查询模型列表。禁止重定向，不回显远端正文、凭据和底层异常。"""
+    from app.core.llm.llm import _get_llm_proxy_url
+
+    base, key = draft.resolve()
+    messages = {
+        401: "密钥无效，请检查 API Key。", 403: "密钥没有访问权限。",
+        404: "未找到模型列表，请检查 Base URL 地址和版本路径。",
+        429: "请求频率过高，请稍后再试。",
+    }
+    try:
+        async with asyncio.timeout(8), httpx.AsyncClient(
+            timeout=6, trust_env=False, follow_redirects=False, proxy=_get_llm_proxy_url() or None,
+        ) as client:
+            async with client.stream("GET", base + "/models", headers={
+                "Authorization": "Bearer " + key, "Accept": "application/json", "Accept-Encoding": "identity",
+            }) as response:
+                if response.is_redirect:
+                    return {"ok": False, "message": "服务要求重定向，请直接填写最终地址。"}
+                if response.status_code != 200:
+                    return {"ok": False, "message": messages.get(response.status_code, "服务未能响应，请检查地址或稍后重试。")}
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(body) + len(chunk) > 1_048_576:
+                        return {"ok": False, "message": "模型列表过大，无法确认连接。"}
+                    body.extend(chunk)
+        payload = json.loads(body)
+        models = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(models, list):
+            raise ValueError
+    except (TimeoutError, httpx.TimeoutException):
+        return {"ok": False, "message": "连接超时，请检查地址和网络。"}
+    except httpx.HTTPError:
+        return {"ok": False, "message": "无法连接服务，请检查地址、证书和网络。"}
+    except (ValueError, RecursionError):
+        return {"ok": False, "message": "服务未返回有效的模型列表，请检查 Base URL。"}
+    if not any(isinstance(row, dict) and row.get("id") == "deepseek-flash" for row in models):
+        return {"ok": False, "message": "已连接，但模型列表中没有 deepseek-flash。"}
+    return {"ok": True, "message": "连接成功，已找到 deepseek-flash。"}
+
 
 @router.get("/config/keys")
 async def get_api_keys():

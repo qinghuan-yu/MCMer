@@ -188,7 +188,7 @@
           </section>
 
           <section v-else class="content-area">
-            <SettingsPage @new-task="switchView('new')" />
+            <SettingsPage />
           </section>
         </section>
       </Transition>

@@ -5,7 +5,7 @@ from decimal import Decimal
 import json
 
 from app.core.llm.budget import (
-    ERRORS, FLASH, OFFICIAL, TaskBudget, _clients, _cost, _target, reserve_tokens, review_model_settings,
+    ERRORS, FLASH, TaskBudget, _clients, _cost, guided_destination, reserve_tokens, review_model_settings,
 )
 from app.guidance.model_sheet import DRAFT
 from app.services.source_ingest import guidance_question_text
@@ -24,13 +24,13 @@ def messages(task, tables):
     return [{"role": "system", "content": PROMPT}, {"role": "user", "content": json.dumps(content, ensure_ascii=False)}]
 
 
-def _unavailable(task, policy, target, reserved):
+def _unavailable(task, policy, destination, reserved):
     if task.get("suggestion_status") or policy.get("calls_total"):
         return "本项目已申请过建议，不会重复发送。"
     if task.get("model_confirmation"):
         return "如需修改，请先返回编辑。"
-    if target[0] != FLASH or target[1] not in {OFFICIAL, OFFICIAL + "/v1", OFFICIAL + "/beta"}:
-        return "可选建议仅支持官方 deepseek-flash。可以继续在本机编辑。"
+    if not destination:
+        return "请在 AI 设置中保存 deepseek-flash 的连接。可以继续在本机编辑。"
     settings = review_model_settings(task)
     if settings["model_config_changed"]:
         return ERRORS["MODEL_CONFIG_CHANGED"]
@@ -47,14 +47,13 @@ def _unavailable(task, policy, target, reserved):
 
 def preview(task, payload):
     policy = task["model_budget"]
-    client, = _clients(task)
-    target = _target(client.model, client.base_url)
+    destination = guided_destination(task)
     reserved = reserve_tokens(payload, None, OUTPUT_LIMIT)
-    reason = _unavailable(task, policy, target, reserved)
+    reason = _unavailable(task, policy, destination, reserved)
     rate = policy.get("rate_cny_per_million")
     return {
         "available": not reason, "reason": reason, "status": task.get("suggestion_status", "unused"),
-        "model": FLASH, "destination": OFFICIAL, "reserved_tokens": reserved,
+        "model": FLASH, "destination": destination, "reserved_tokens": reserved,
         "reserved_cny": format(_cost(reserved, rate), "f") if rate else None,
     }
 

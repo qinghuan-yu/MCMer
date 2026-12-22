@@ -1,473 +1,171 @@
 <template>
-  <section class="settings-page">
-    <div class="settings-shell" data-layout-anchor="settings-shell">
-      <header class="page-header">
-        <div>
-          <h1>AI 设置</h1>
-          <p class="page-desc">请 AI 拟方案、调用计算工具或解读结果时需要配置。本地计算无需密钥。</p>
-        </div>
-        <button class="page-action" @click="$emit('new-task')">返回首页</button>
-      </header>
+  <section class="settings-shell" data-layout-anchor="settings-shell" aria-labelledby="settings-title">
+    <header>
+      <h1 id="settings-title">AI 设置</h1>
+      <p>建模与解读使用 <strong>deepseek-flash</strong>。本地计算无需配置。</p>
+    </header>
 
-      <div class="page-grid">
-        <ApiKeySettings @saved="refreshEffectiveModels" />
-
-        <section class="model-card">
-          <div class="card-head model-head">
-            <h2>方案与解读</h2>
-            <p class="model-hint">新项目只使用官方 DeepSeek Flash，发送前会列出内容和费用。</p>
-          </div>
-
-          <div v-if="saveMsg" role="status" class="save-toast" :class="saveType">{{ saveMsg }}</div>
-
-          <section aria-label="方案与解读当前模型" class="selection" aria-live="polite">
-            <span>当前拆题模型</span>
-            <strong>{{ ready ? activeStages[0]?.model || '未配置' : '读取中…' }}</strong>
-            <small v-if="ready && form.COORDINATOR_MODEL !== saved.COORDINATOR_MODEL">
-              待保存　{{ form.COORDINATOR_MODEL || '恢复默认模型' }}
-            </small>
-            <button v-if="ready && activeStages[0]?.model !== flash && form.COORDINATOR_MODEL !== flash"
-              class="choose" type="button" :disabled="saving" @click="form.COORDINATOR_MODEL = flash">
-              选择 DeepSeek Flash
-            </button>
-          </section>
-
-          <details>
-            <summary>默认模型与旧项目设置</summary>
-            <section aria-label="当前生效模型" class="effective-models" aria-live="polite">
-              <h3>当前生效模型</h3>
-              <dl v-if="ready">
-                <div v-for="stage in activeStages" :key="stage.label">
-                  <dt>{{ stage.label }}</dt>
-                  <dd>
-                    <strong>{{ stage.model || '未配置' }}</strong>
-                    <small v-if="stage.key">
-                      {{ stage.source === 'runtime' ? '网页设置' : '环境配置' }} · {{ stage.key }}
-                    </small>
-                    <small v-if="stage.configured_model && stage.configured_model !== stage.model">
-                      兼容端点已转换原模型 {{ stage.configured_model }}
-                    </small>
-                  </dd>
-                </div>
-              </dl>
-              <p class="model-hint">旧项目的自动建模会向对应服务商发送题面、相关数据和工具调用上下文。</p>
-            </section>
-
-            <div class="model-stack">
-              <div class="field-group" v-for="field in modelFields" :key="field.key">
-                <label>{{ field.label }}</label>
-                <BaseSelect v-model="form[field.key]" :disabled="!ready || saving"
-                  :options="[{ value: '', label: field.fallback }, ...modelOptions]" />
-              </div>
-              <p class="model-hint">优先使用网页中的专用模型，其次是网页默认模型。清除这两项并保存后，恢复环境中的专用或默认模型。</p>
-            </div>
-          </details>
-
-          <div class="model-actions">
-            <button class="btn-primary" @click="saveModels" :disabled="!ready || saving || !changes.length">
-              <span v-if="saving" class="spinner"></span>
-              {{ saving ? '保存中...' : '保存模型设置' }}
-            </button>
-          </div>
-        </section>
-      </div>
+    <div v-if="loadFailed" class="load-error" role="alert">
+      无法读取 AI 设置，请检查后端连接。
+      <button type="button" @click="load">重新加载</button>
     </div>
+    <p v-else-if="!saved" role="status">正在读取设置…</p>
+    <form v-else @submit.prevent="run('save')" :aria-busy="!!busy" novalidate>
+      <div class="field">
+        <label for="ai-base">Base URL</label>
+        <input id="ai-base" v-model="base" type="url" inputmode="url" :disabled="!!busy"
+          autocomplete="off" spellcheck="false" placeholder="https://api.deepseek.com" />
+      </div>
+      <div class="field">
+        <label for="ai-key">API Key</label>
+        <div class="key-field">
+          <input id="ai-key" v-model="key" :type="visible ? 'text' : 'password'" :disabled="!!busy"
+            :placeholder="canReuse ? '已配置，留空保留原密钥' : '请输入 API Key'"
+            autocomplete="off" spellcheck="false" aria-describedby="key-note" />
+          <button type="button" class="reveal" :aria-label="visible ? '隐藏密钥' : '显示密钥'"
+            :disabled="!key || !!busy" @click="visible = !visible">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+              stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+              <circle cx="12" cy="12" r="3" />
+              <path v-if="visible" d="M3 3l18 18" />
+            </svg>
+          </button>
+        </div>
+        <p id="key-note">{{ changed && !key ? '地址已更改，请重新填写密钥。' : '密钥保存在本机后端。测试只查询模型列表，不发送项目内容。' }}</p>
+      </div>
+      <div class="actions">
+        <button type="button" :disabled="!ready" @click="run('test')">{{ busy === 'test' ? '测试中…' : '测试连接' }}</button>
+        <button class="primary" type="submit" :disabled="!ready" @click.prevent="run('save')">
+          {{ busy === 'save' ? '保存中…' : '保存设置' }}
+        </button>
+      </div>
+      <p v-if="message" :role="failed ? 'alert' : 'status'" :class="failed ? 'error' : 'success'">{{ message }}</p>
+      <p v-if="!changed && saved.needs_rate" class="warning">
+        此网关尚未设置费率。可测试连接，计费请求需先在后端配置 MODEL_RATE_CNY_PER_MILLION。
+      </p>
+    </form>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import ApiKeySettings from './settings/ApiKeySettings.vue'
-import BaseSelect from './ui/BaseSelect.vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
-defineEmits<{ 'new-task': [] }>()
-
-const flash = 'deepseek/deepseek-flash'
-const models = ref<Array<{ id: string; name: string; provider: string }>>([])
-const modelFields = [
-  { key: 'DEFAULT_MODEL', label: '默认模型', fallback: '使用 .env 配置' },
-  { key: 'COORDINATOR_MODEL', label: '拆题模型', fallback: '不单独指定' },
-  { key: 'MODELER_MODEL', label: '建模与审核模型', fallback: '不单独指定' },
-] as const
-const form = reactive(Object.fromEntries(modelFields.map(({ key }) => [key, ''])))
-const saved = ref<Record<string, string>>({})
-const changes = computed(() => modelFields.filter(({ key }) => form[key] !== saved.value[key]))
-type StageModel = { model: string; configured_model: string; source: string; key: string }
-const activeStages = ref<Array<StageModel & { label: string }>>([])
-const ready = ref(false)
-const saving = ref(false)
-const saveMsg = ref('')
-const saveType = ref<'success' | 'error'>('success')
-
-const modelOptions = computed(() => models.value.map((model) => ({
-  value: model.id,
-  label: `${model.name} (${model.provider})`,
-})))
-
-function inferProvider(modelId: string): string {
-  const raw = (modelId || '').split('/', 1)[0]?.toLowerCase() || 'custom'
-  const labelMap: Record<string, string> = {
-    openai: 'OpenAI',
-    anthropic: 'Anthropic',
-    deepseek: 'DeepSeek',
-    mimo: 'MiMo',
-    gemini: 'Google',
-    ollama: 'Ollama',
-    custom: 'Custom',
-  }
-  return labelMap[raw] || raw
+interface Connection {
+  base_url: string
+  has_key: boolean
+  needs_rate?: boolean
 }
 
-function ensureSavedModelVisible(modelId: string) {
-  if (!modelId || models.value.some((item) => item.id === modelId)) {
-    return
-  }
+const endpoint = '/api/config/connection'
+const saved = ref<Connection>()
+const base = ref('')
+const key = ref('')
+const visible = ref(false)
+const busy = ref<'' | 'test' | 'save'>('')
+const loadFailed = ref(false)
+const message = ref('')
+const failed = ref(false)
+const url = computed(() => base.value.trim().replace(/\/+$/, ''))
+const changed = computed(() => url.value !== saved.value?.base_url)
+const canReuse = computed(() => !changed.value && saved.value?.has_key)
+const ready = computed(() => !busy.value && saved.value && url.value && (key.value.trim() || canReuse.value))
 
-  const fallbackName = modelId.includes('/') ? modelId.split('/').slice(1).join('/') : modelId
-  models.value = [
-    ...models.value,
-    {
-      id: modelId,
-      name: `${fallbackName}（当前已保存）`,
-      provider: inferProvider(modelId),
-    },
-  ]
+watch(url, () => { key.value = ''; visible.value = false }, { flush: 'sync' })
+watch([base, key], () => { message.value = '' }, { flush: 'sync' })
+
+function restore(data: Connection) {
+  if (typeof data.base_url !== 'string' || typeof data.has_key !== 'boolean') throw new Error()
+  saved.value = data
+  base.value = data.base_url
+  key.value = ''
+  visible.value = false
 }
 
-function hintForBackendMismatch(status: number, detail: string): string {
-  if (status === 404) {
-    return '后端接口不存在，请确认已启动 MCMer backend。'
-  }
-  if (status === 0) {
-    return '无法连接后端，请检查 backend 是否运行。'
-  }
-  if (detail) {
-    return detail
-  }
-  return `请求失败 (HTTP ${status})`
-}
-
-async function fetchJsonOrThrow(url: string, init?: RequestInit) {
-  const res = await fetch(url, init)
-  const text = await res.text()
-  let parsed: any = null
-  if (text) {
-    try {
-      parsed = JSON.parse(text)
-    } catch {
-      parsed = null
-    }
-  }
-
-  if (!res.ok) {
-    const detail = parsed?.detail || parsed?.message || text || ''
-    throw new Error(hintForBackendMismatch(res.status, String(detail)))
-  }
-
-  return parsed ?? {}
-}
-
-function showEffectiveModels(modelData: { effective_models: Record<string, StageModel> }) {
-  const stages = modelData.effective_models
-  activeStages.value = [
-    { label: '拆题', ...stages.breakdown },
-    { label: '建模', ...stages.modeling },
-    { label: '审核', ...stages.review },
-  ]
-}
-
-async function refreshEffectiveModels() {
+async function load() {
+  loadFailed.value = false
   try {
-    showEffectiveModels(await fetchJsonOrThrow('/api/config/models'))
+    const response = await fetch(endpoint, { cache: 'no-store' })
+    if (!response.ok) throw new Error()
+    restore(await response.json())
   } catch {
-    activeStages.value = []
-    saveType.value = 'error'
-    saveMsg.value = '无法刷新生效模型，请检查服务商配置或重新加载。'
+    loadFailed.value = true
   }
 }
 
-async function loadSettings() {
-  const [modelData, keyData] = await Promise.all([
-    fetchJsonOrThrow('/api/config/models'),
-    fetchJsonOrThrow('/api/config/keys'),
-  ])
-  models.value = modelData.models || []
-  showEffectiveModels(modelData)
-  for (const { key } of modelFields) {
-    form[key] = keyData[key] || ''
-    ensureSavedModelVisible(form[key])
-  }
-  saved.value = { ...form }
-  ready.value = true
-}
-
-onMounted(async () => {
+async function run(action: 'test' | 'save') {
+  if (!ready.value) return
+  const testing = action === 'test'
+  busy.value = action
+  message.value = ''
+  failed.value = false
+  visible.value = false
   try {
-    await loadSettings()
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '加载设置失败'
-    saveMsg.value = message
-    saveType.value = 'error'
-    console.error('加载模型设置失败:', error)
-  }
-})
-
-async function saveModels() {
-  if (!ready.value || saving.value || !changes.value.length) return
-  saving.value = true
-  saveMsg.value = ''
-  const payload = Object.fromEntries(changes.value.map(({ key }) => [key, form[key]]))
-
-  try {
-    await fetchJsonOrThrow('/api/config/keys', {
-      method: 'POST',
+    const response = await fetch(testing ? endpoint + '/test' : endpoint, {
+      method: testing ? 'POST' : 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ base_url: url.value, api_key: key.value.trim() }),
     })
-    await loadSettings()
-    saveMsg.value = '模型设置已保存。'
-    saveType.value = 'success'
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '保存失败，请重试'
-    saveMsg.value = message
-    saveType.value = 'error'
+    const data = await response.json()
+    if (!response.ok) {
+      failed.value = true
+      message.value = response.status === 400 && typeof data.detail === 'string'
+        ? data.detail : testing ? '测试失败，请检查服务地址和密钥。' : '保存失败，请检查本机后端。'
+    } else if (testing) {
+      failed.value = data.ok !== true
+      message.value = data.message || '未收到有效的测试结果。'
+    } else {
+      restore(data)
+      message.value = '设置已保存。'
+    }
+  } catch {
+    failed.value = true
+    message.value = testing ? '测试失败，请检查后端连接。' : '保存失败，请检查后端连接。'
   } finally {
-    saving.value = false
-    window.setTimeout(() => {
-      saveMsg.value = ''
-    }, 3000)
+    busy.value = ''
   }
 }
+
+onMounted(load)
 </script>
 
 <style scoped>
-.settings-page {
-  position: relative;
-  z-index: 3;
-  width: 100%;
-  min-width: 0;
+.settings-shell { width: min(100%, 600px); margin: clamp(12px, 5vh, 64px) auto 0; }
+header { margin-bottom: 24px; }
+h1 { font-size: clamp(26px, 3vw, 32px); letter-spacing: -.03em; font-weight: 680; }
+p { font-size: 14px; line-height: 1.65; color: var(--muted); overflow-wrap: anywhere; }
+header p { margin-top: 8px; font-size: 15px; }
+strong { color: var(--text); font-weight: 560; }
+form, .load-error {
+  display: grid; gap: 22px; padding: clamp(20px, 4vw, 32px); background: white;
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-sm);
 }
-
-.settings-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  width: 100%;
-  min-width: 0;
+.field { display: grid; gap: 8px; min-width: 0; }
+label { font-weight: 600; font-size: 14px; }
+input {
+  width: 100%; min-width: 0; border: 1px solid #cbd4e0; border-radius: 9px;
+  color: var(--text); background: white; padding: 0 13px; height: 46px; font-size: 16px;
 }
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 24px;
+input:focus { outline: 3px solid var(--blue-light); border-color: var(--blue); }
+input::placeholder { color: #758195; font-size: 14px; }
+.key-field { position: relative; }
+.key-field input { padding-right: 48px; }
+button {
+  min-height: 42px; padding: 0 20px; border: 1px solid #cbd4e0; border-radius: 9px;
+  background: white; color: var(--text); cursor: pointer; font-size: 14px; font-weight: 560;
 }
-
-summary, .choose {
-  color: var(--blue);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-summary { padding: 4px 0; }
-details[open] summary { margin-bottom: 12px; }
-.selection { display: grid; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
-.selection span, .selection small { color: var(--muted); }
-.choose {
-  justify-self: start;
-  background: white;
-  border: 1px solid var(--line, #ccd8ee);
-  border-radius: 9px;
-  padding: 9px 12px;
-}
-
-.page-header h1,
-.model-head h2 {
-  margin: 0;
-  font-size: 38px;
-  letter-spacing: -0.05em;
-}
-
-.page-desc,
-.model-note,
-.model-hint {
-  margin: 10px 0 0;
-  color: var(--muted);
-  line-height: 1.7;
-}
-
-.page-action,
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 0 22px;
-  border-radius: 14px;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.page-action {
-  border: 1px solid rgba(20, 28, 45, 0.12);
-  background: rgba(255, 255, 255, 0.82);
-  color: var(--text);
-}
-
-.page-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  align-items: start;
-  min-width: 0;
-}
-
-.model-card {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  min-width: 0;
-  padding: 22px 20px 20px;
-  border: 1px solid rgba(20, 28, 45, 0.09);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 14px 36px rgba(18, 31, 58, 0.06);
-}
-
-.card-head {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.model-head h2 {
-  font-size: 22px;
-  letter-spacing: -0.03em;
-}
-
-.model-note {
-  max-width: 320px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-.model-stack {
-  display: grid;
-  gap: 14px;
-}
-
-.effective-models {
-  padding: 16px;
-  border: 1px solid rgba(20, 28, 45, 0.09);
-  border-radius: 14px;
-  background: #fbfcfe;
-}
-
-.effective-models h3 { margin: 0; font-size: 15px; }
-.effective-models dl { margin: 0; }
-.effective-models dl > div {
-  display: grid;
-  grid-template-columns: 3em minmax(0, 1fr);
-  gap: 8px;
-  margin-top: 12px;
-  font-size: 13px;
-}
-.effective-models dd { margin: 0; overflow-wrap: anywhere; }
-.effective-models small { display: block; margin-top: 3px; color: var(--muted); }
-.model-hint { font-size: 13px; }
-
-.save-toast {
-  padding: 12px 16px;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.save-toast.success {
-  background: rgba(22, 163, 74, 0.08);
-  color: var(--success);
-}
-
-.save-toast.error {
-  background: rgba(220, 38, 38, 0.08);
-  color: var(--error);
-}
-
-.field-group label {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.model-actions {
-  display: flex;
-  justify-content: stretch;
-}
-
-.btn-primary {
-  border: none;
-  background: linear-gradient(135deg, var(--blue), var(--blue-dark));
-  color: white;
-  width: 100%;
-  min-height: 44px;
-  border-radius: 12px;
-}
-
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (max-width: 1080px) {
-  .page-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 720px) {
-  .page-header {
-    flex-direction: column;
-  }
-
-  .page-header h1 { font-size: 27px; }
-  .model-head h2 { font-size: 21px; }
-
-  .model-note {
-    max-width: none;
-  }
-
-  .page-action,
-  .btn-primary {
-    width: 100%;
-  }
-
-  .model-card {
-    padding: 20px 16px 16px;
-  }
-
-  .effective-models {
-    padding: 14px;
-  }
+button:hover:not(:disabled) { background: #f2f5fa; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.reveal { position: absolute; right: 3px; top: 3px; min-height: 40px; width: 40px; padding: 0;
+  display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); }
+.actions { display: flex; justify-content: flex-end; gap: 12px; }
+.primary { color: white; background: var(--blue); border-color: var(--blue); }
+.primary:hover:not(:disabled) { background: var(--blue-dark); }
+.error, .load-error { color: #a33129; }
+.success { color: #167044; }
+.warning { color: #88520b; }
+@media (max-width: 520px) {
+  .settings-shell { width: 96%; }
+  .actions button { flex: 1; padding: 0 8px; min-height: 46px; }
 }
 </style>

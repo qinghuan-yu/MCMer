@@ -34,7 +34,6 @@ function component(file: string, fetch?: typeof globalThis.fetch, browser: Recor
       if (id === '../constants/workflowModes') return modes
       if (id.endsWith('.css')) return {}
       if (id === 'marked-katex-extension') return { default: require(id) }
-      if (id === '../ui/BaseSelect.vue') return { default: component('ui/BaseSelect.vue') }
       if (id.endsWith('.vue')) return { __esModule: true, default: component(id.replace(/^\.\/(components\/)?/, ''), fetch, browser) }
       return require(id)
     },
@@ -193,104 +192,88 @@ function mount(fetch: typeof globalThis.fetch, file = 'SettingsPage.vue', browse
   return { text, click, action, app, nodes, upload }
 }
 
-test('settings prioritize plan and explanation with a deliberate save scoped to the coordinator', async () => {
-  let saved: Record<string, string> = {
-    DEFAULT_MODEL: 'mimo/previous', MODELER_MODEL: 'older/model', WRITER_MODEL: 'older/writer',
-  }
-  const updates: Record<string, string>[] = []
+function connectionPage(options: { fail?: boolean; wait?: Promise<void>; unavailable?: boolean } = {}) {
+  const calls: { method: string; url: string; body: any }[] = []
   const page = mount(async (url, init) => {
-    if (init?.method === 'POST') {
-      assert.equal(url, '/api/config/keys')
-      const values = JSON.parse(String(init.body))
-      updates.push(values)
-      saved = { ...saved, ...values }
-      return Response.json({})
+    if (url === '/api/config/connection' && !init?.method) {
+      if (options.unavailable) return new Response('private error', { status: 500 })
+      return Response.json({ base_url: 'https://api.deepseek.com', has_key: true })
     }
-    if (url === '/api/config/keys') return Response.json(saved)
-    assert.equal(url, '/api/config/models')
-    const stage = { model: saved.COORDINATOR_MODEL || saved.DEFAULT_MODEL, source: 'runtime',
-                    key: saved.COORDINATOR_MODEL ? 'COORDINATOR_MODEL' : 'DEFAULT_MODEL' }
-    return Response.json({
-      models: [{ id: 'deepseek/deepseek-flash', name: 'DeepSeek Flash', provider: 'DeepSeek' }],
-      effective_models: { breakdown: stage, modeling: stage, review: stage },
-    })
+    if (init?.method && init.body) calls.push({ method: init.method, url: String(url), body: JSON.parse(String(init.body)) })
+    if (options.wait) await options.wait
+    if (options.fail) return Response.json({ ok: false, message: '密钥无效。' })
+    if (init?.method === 'PUT') return Response.json({ base_url: calls.at(-1)?.body.base_url, has_key: true })
+    return Response.json({ ok: true, message: '连接成功，模型可用。' })
   })
-  await new Promise(resolve => setImmediate(resolve))
-  assert.match(page.text(), /方案与解读.*mimo\/previous/)
-  assert.ok(page.nodes('input').find(n => n.props['aria-label'] === 'DeepSeek API Key' && n.props.type === 'password'))
-  assert.equal(page.nodes('details').filter(n => !n.props.open).length, 2)
-  assert.match(page.text(), /代理和其他服务商/)
-  assert.match(page.text(), /默认模型与旧项目设置/)
-  assert.doesNotMatch(page.text(), /写作手模型|润色模型/)
-  await page.click('选择 DeepSeek Flash')
-  assert.deepEqual(updates, [])
-  assert.match(page.text(), /待保存/)
-  await page.click('保存模型设置')
-  assert.deepEqual(updates, [{ COORDINATOR_MODEL: 'deepseek/deepseek-flash' }])
-  assert.match(page.text(), /方案与解读.*deepseek\/deepseek-flash/)
-  assert.equal(saved.DEFAULT_MODEL, 'mimo/previous')
-  assert.equal(saved.WRITER_MODEL, 'older/writer')
+  const field = (type: string) => page.nodes('input').find(n => n.props.type === type)!
+  return { ...page, calls, field }
+}
+
+const settled = () => new Promise(resolve => setImmediate(resolve))
+
+test('AI settings have exactly two fields and test unsaved credentials without persisting them', async () => {
+  const page = connectionPage()
+  await settled()
+  assert.equal(page.nodes('input').length, 2)
+  assert.equal(page.nodes('select').length + page.nodes('details').length, 0)
+  assert.doesNotMatch(page.text(), /选择模型|拆题模型|代理和其他服务商|默认模型|写作手/)
+  assert.match(page.text(), /deepseek-flash/)
+  assert.match(page.field('password').props.placeholder, /已保存|已配置/)
+  assert.equal(page.calls.length, 0)
+  page.field('url').props['onUpdate:modelValue']('https://gateway.example/v1/')
+  await nextTick()
+  assert.match(page.text(), /重新填写/)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('测试连接'))?.props.disabled)
+  page.field('password').props['onUpdate:modelValue']('new-secret')
+  await nextTick()
+  await page.click('测试连接')
+  const draft = { base_url: 'https://gateway.example/v1', api_key: 'new-secret' }
+  assert.deepEqual(page.calls, [{ method: 'POST', url: '/api/config/connection/test', body: draft }])
+  assert.match(page.text(), /连接成功/)
+  assert.doesNotMatch(page.text(), /new-secret/)
+  page.field('password').props['onUpdate:modelValue']('another-secret')
+  await nextTick()
+  assert.doesNotMatch(page.text(), /连接成功/)
+  await page.click('保存设置')
+  assert.deepEqual(page.calls[1], { method: 'PUT', url: '/api/config/connection', body: { ...draft, api_key: 'another-secret' } })
+  assert.match(page.text(), /已保存/)
+  assert.equal(page.calls.length, 2)
   page.app.unmount()
 })
 
-test('the settings form clears saved models and refreshes the effective guidance configuration', async () => {
-  let saved: Record<string, string> = { DEFAULT_MODEL: 'openai/gpt-4.1' }
-  const updates: Record<string, string>[] = []
-  const page = mount(async (url, init) => {
-    if (init?.method === 'POST') {
-      const values = JSON.parse(String(init.body))
-      updates.push(values)
-      saved = { ...saved, ...values }
-      return Response.json({ keys: saved })
-    }
-    if (url === '/api/config/keys') return Response.json(saved)
-    assert.equal(url, '/api/config/models')
-    const stage = {
-      model: saved.DEFAULT_MODEL || 'deepseek/deepseek-flash',
-      source: saved.DEFAULT_MODEL ? 'runtime' : 'environment',
-      key: 'DEFAULT_MODEL',
-    }
-    return Response.json({
-      models: [{ id: 'openai/gpt-4.1', name: 'GPT-4.1', provider: 'OpenAI' }],
-      effective_models: { breakdown: stage, modeling: stage, review: stage },
-    })
-  })
-  await new Promise(resolve => setImmediate(resolve))
-  await page.click('GPT-4.1')
-  await page.click('使用 .env 配置')
-  await page.click('保存模型设置')
-  assert.equal(updates.length, 1)
-  assert.equal(updates[0].DEFAULT_MODEL, '')
-  assert.match(page.text(), /拆题.*deepseek\/deepseek-flash.*建模.*deepseek\/deepseek-flash.*审核.*deepseek\/deepseek-flash/)
-  assert.match(page.text(), /环境配置/)
-  assert.match(page.text(), /题面.*数据.*工具/)
+test('testing a saved key does not send a mask or change settings after an error', async () => {
+  const page = connectionPage({ fail: true })
+  await settled()
+  await page.click('测试连接')
+  assert.deepEqual(page.calls, [{ method: 'POST', url: '/api/config/connection/test',
+    body: { base_url: 'https://api.deepseek.com', api_key: '' } }])
+  assert.match(page.text(), /密钥无效/)
+  assert.doesNotMatch(page.text(), /连接成功/)
   page.app.unmount()
 })
 
-test('clearing a saved compatibility URL immediately refreshes dispatch while retaining API keys', async () => {
-  let endpoint = 'https://api.deepseek.com'
-  let update: Record<string, string> = {}
-  const page = mount(async (url, init) => {
-    if (init?.method === 'POST') {
-      update = JSON.parse(String(init.body))
-      endpoint = update.OPENAI_BASE_URL ?? endpoint
-      return Response.json({})
-    }
-    if (url === '/api/config/keys') return Response.json({ OPENAI_BASE_URL: endpoint, OPENAI_API_KEY: '****' })
-    const stage = {
-      model: endpoint ? 'deepseek/deepseek-v4-flash' : 'openai/gpt-4.1',
-      configured_model: 'openai/gpt-4.1', source: 'environment', key: 'DEFAULT_MODEL',
-    }
-    return Response.json({ models: [], effective_models: { breakdown: stage, modeling: stage, review: stage } })
-  })
-  await new Promise(resolve => setImmediate(resolve))
-  assert.match(page.text(), /deepseek-v4-flash/)
-  const field = page.nodes('input').find(n => n.props.placeholder === 'https://api.openai.com/v1')
-  assert.ok(field)
-  field.props['onUpdate:modelValue']('')
-  await page.click('保存 API Key')
-  assert.deepEqual(update, { OPENAI_BASE_URL: '' })
-  assert.doesNotMatch(page.text(), /deepseek-v4-flash/)
+test('connection check ignores double clicks and prevents saving during the request', async () => {
+  let finish!: () => void
+  const page = connectionPage({ wait: new Promise<void>(resolve => { finish = resolve }) })
+  await settled()
+  const click = page.action('测试连接')
+  const results = [click(), click()]
+  await nextTick()
+  assert.equal(page.calls.length, 1)
+  assert.ok(page.nodes('button').find(n => page.text(n).includes('保存设置'))?.props.disabled)
+  finish()
+  await Promise.all(results)
+  await settled()
+  assert.match(page.text(), /连接成功/)
+  page.app.unmount()
+})
+
+test('settings load failure shows a retry without exposing backend response text', async () => {
+  const page = connectionPage({ unavailable: true })
+  await settled()
+  assert.match(page.text(), /重新加载/)
+  assert.doesNotMatch(page.text(), /private error/)
+  assert.equal(page.calls.length, 0)
   page.app.unmount()
 })
 

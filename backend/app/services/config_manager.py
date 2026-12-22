@@ -62,6 +62,8 @@ class ConfigManager:
         """获取所有 API Key 配置（脱敏显示）"""
         masked = {}
         for k, v in self._config.items():
+            if k == "guidance_connection":
+                continue
             if self._should_mask(k, v):
                 val = str(v)
                 if len(val) > 8:
@@ -110,9 +112,23 @@ class ConfigManager:
             else:
                 os.environ[k] = original
         for k, v in self._config.items():
-            if not k.endswith("_MODEL"):
+            if k != "guidance_connection" and not k.endswith("_MODEL"):
                 self._original_env.setdefault(k, os.environ.get(k))
                 os.environ[k] = str(v)
+
+    def guidance_connection(self) -> tuple[str, str] | None:
+        """地址和密钥成对读取，不向旧客户端或其他服务商导出。"""
+        pair = self._config.get("guidance_connection")
+        if pair is None:
+            return None
+        if not isinstance(pair, dict) or not pair.get("base_url") or not pair.get("api_key"):
+            raise ValueError("AI 连接配置不完整，请重新设置。")
+        return pair["base_url"], pair["api_key"]
+
+    def save_guidance_connection(self, base_url: str, api_key: str) -> None:
+        updated = {**self._config, "guidance_connection": {"base_url": base_url, "api_key": api_key}}
+        self._save(updated)
+        self._config = updated
 
     def get_effective_key(self, key_name: str) -> Optional[str]:
         """获取有效 API Key（运行时配置优先于 .env）"""

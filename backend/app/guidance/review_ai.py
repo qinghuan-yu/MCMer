@@ -7,7 +7,7 @@ from decimal import Decimal
 from pydantic import ValidationError
 
 from app.core.llm.budget import (
-    ERRORS, FLASH, OFFICIAL, TaskBudget, _clients, _cost, _target, reserve_tokens, review_model_settings,
+    ERRORS, FLASH, TaskBudget, _clients, _cost, guided_destination, reserve_tokens, review_model_settings,
 )
 from app.guidance.recovery import canonical_digest
 from app.guidance.review_plan import Proposal
@@ -49,11 +49,9 @@ def _payload(prompt, content):
             {"role": "user", "content": json.dumps(content, ensure_ascii=False)}]
 
 
-def _reason(task, budget, reserved):
-    client, = _clients(task)
-    model, base = _target(client.model, client.base_url)
-    if model != FLASH or base not in {OFFICIAL, OFFICIAL + "/v1", OFFICIAL + "/beta"}:
-        return "只支持 DeepSeek 官方 deepseek-flash。可继续本地操作。"
+def _reason(task, budget, reserved, destination):
+    if not destination:
+        return "请在 AI 设置中保存 deepseek-flash 的连接。可继续本地操作。"
     settings = review_model_settings(task)
     if settings["model_config_changed"]:
         return ERRORS["MODEL_CONFIG_CHANGED"]
@@ -77,12 +75,13 @@ def preflight(task, prompt, content, *, tools=None, max_tokens=OUTPUT_LIMIT):
     budget = task["model_budget"]
     messages = _payload(prompt, content)
     reserved = reserve_tokens(messages, tools, max_tokens)
-    reason = _reason(task, budget, reserved)
+    destination = guided_destination(task)
+    reason = _reason(task, budget, reserved, destination)
     rate = budget.get("rate_cny_per_million")
     return {
         "available": not reason, "reason": reason, "input": content,
         "request_key": canonical_digest([task["task_id"], messages, budget]),
-        "model": FLASH, "destination": OFFICIAL, "reserved_tokens": reserved,
+        "model": FLASH, "destination": destination, "reserved_tokens": reserved,
         "reserved_cny": format(_cost(reserved, rate), "f") if rate else None,
         "budget": {k: budget[k] for k in ("max_calls", "calls_total", "max_tokens", "charged_tokens",
                                           "max_seconds", "max_cny", "conservative_cny")},
