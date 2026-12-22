@@ -4,7 +4,7 @@
 
 ## 科学计算工作区 · 2026-12-22
 
-CURRENT　S6.3 核对离线回归与构建，提交并推送实验分支。五一 A 既往整题仍为 0/5。
+CURRENT　S6 已归档，当前无活动步骤。五一 A 既往整题仍为 0/5，跨机验收与独立用户盲测仍未完成。
 
 ### S6 公开实测依据与清理旧写作逻辑 · 2026-12-22
 
@@ -12,7 +12,7 @@ CURRENT　S6.3 核对离线回归与构建，提交并推送实验分支。五�
 
 - [x] S6.1 核对 214 个应用模块的导入关系。屏蔽旧模块、消息、模板及导出后，Guidance、Polish、复核、计费与图表等离线测试 305 项通过。新增守卫先复现四个旧模块仍可导入，再移除旧 flows、CoordinatorAgent、ModelerAgent、重复的 figure_gate 及专用提示和消息。架构、修订和写作边界回归 92 项通过。保留在用的 Writer、Coder、图表门控、历史阅读与复算，五个润色阶段及相关提示的合并指纹前后一致。
 - [x] S6.2 更新 README 的试用、能力、外发、导出和实测说明。新增[精简回执及三个原始工作区](../backend/tests/fixtures/reviewed_live)与[五项离线检查](../backend/tests/test_reviewed_live_trials.py)。先确认缺少证据时测试失败，再逐包核对原始摘要、工具请求与结果，共复算 81 份材料。核查 24 个指派排列、双泵拒绝记录和 10 次用量。README 中两条复算命令实跑通过，48 个不同的仓库内链接目标均存在。公开材料已核对，不含整批运行日志、凭据和本机配置。代审结果仅限 S4、S5 列出的任务。
-- [ ] S6.3 验证离线回归和构建，提交并推送 `codex/reviewed-workbench`，核对远端和原主分支。
+- [x] S6.3 [清理旧链路](https://github.com/qinghuan-yu/MCMer/commit/b1a9f92)与[实测资料及说明](https://github.com/qinghuan-yu/MCMer/commit/c4a92c774c68afd5e8e05b06db134e493bff40de)已随 S4、S5 记录推送至 `codex/reviewed-workbench`。远端核对为 `c4a92c7`，`main` 保持 `43926fc`。全量后端 2,370 项通过，0 失败、错误或跳过，511.85 秒。前端 93 项通过，类型检查与生产构建通过。仅从该提交导出应用、核验器和公开样例，在本机独立目录、不带运行配置复算，五项检查均通过。S6 无模型外呼，新增模型费用 0 元。
 
 - [x] S5 [Google OR-Tools 四人四任务指派题](https://github.com/google/or-tools/blob/main/ortools/graph/samples/assignment_linear_sum_assignment.py)完整求解。基线 `25687ae`，题源 Git blob `50430fd9e0ded284d5c9ce3d0a99cfa876f104fb`。将原题的 16 个费用和双向一一指派要求用中文陈述，沿用原编号，不给模型变量、约束式、参考程序或答案。逐项审核拟案与工具预览。核对 16 个费用、每人及每项任务均恰好一次、四项指派和分项成本、最低总成本。独立枚举 24 种排列，比对全部可行方案和最优集合，复算下载件，保留失败和代审记录。
 
